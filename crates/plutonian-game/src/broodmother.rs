@@ -1,5 +1,5 @@
 use crate::{
-    content::{Areas, ContentId, EnemyDefinition},
+    content::{Areas, ContentId, EnemyDefinition, enemy_melee, natural_regeneration},
     enemy::{self, ChamberBounds, EnemyClip, EnemyModel, MeleeProfile},
     loading::EnemyVisuals,
     world::AreaId,
@@ -65,7 +65,7 @@ pub(crate) fn spawn(
         home,
         area,
         class,
-        definition.melee(GROUND_OFFSET),
+        enemy_melee(definition, GROUND_OFFSET),
         collider(),
         MeleeProfile {
             sight_range: CHAMBER_SIGHT_RANGE_M,
@@ -78,7 +78,7 @@ pub(crate) fn spawn(
     commands
         .entity(entity)
         .insert(crate::worm::WindupThroatFlare::new(WINDUP_EMISSIVE_BOOST));
-    if let Some(regeneration) = definition.natural_regeneration() {
+    if let Some(regeneration) = natural_regeneration(definition) {
         commands.entity(entity).insert(regeneration);
     }
     entity

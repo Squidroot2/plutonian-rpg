@@ -10,53 +10,7 @@ use crate::{
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
-#[derive(Clone, Copy, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-/// Configuration for a ranged enemy's spit attack.
-///
-/// Distances are in meters, durations in seconds, and speed in meters per
-/// second. The muzzle offset is relative to the enemy's origin and is rotated
-/// with its heading.
-pub struct Spit {
-    /// Maximum distance at which the enemy can begin aiming.
-    pub(crate) sight_m: f32,
-    /// Time spent aiming before the projectile is launched.
-    pub windup_seconds: f32,
-    /// Minimum delay after launching before another attack can begin.
-    pub recovery_seconds: f32,
-    /// Projectile travel speed.
-    pub(crate) speed_mps: f32,
-    /// Maximum distance the projectile travels before disappearing.
-    pub travel_m: f32,
-    /// Projectile collision radius.
-    pub radius_m: f32,
-    /// Damage dealt if the projectile hits its target.
-    pub damage: u16,
-    /// Projectile spawn offset from the enemy's origin, in local coordinates.
-    #[serde(deserialize_with = "deserialize_muzzle")]
-    pub muzzle: Vec3,
-}
-
-fn deserialize_muzzle<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec3, D::Error> {
-    <[f32; 3] as serde::Deserialize>::deserialize(deserializer).map(Vec3::from)
-}
-
-impl Spit {
-    pub(crate) fn is_valid(self) -> bool {
-        self.damage != 0
-            && self.muzzle.is_finite()
-            && [
-                self.sight_m,
-                self.windup_seconds,
-                self.recovery_seconds,
-                self.speed_mps,
-                self.travel_m,
-                self.radius_m,
-            ]
-            .into_iter()
-            .all(crate::content::positive)
-    }
-}
+pub use plutonian_content::Spit;
 
 #[derive(Component)]
 pub(crate) struct RangedAttack {
@@ -232,7 +186,7 @@ fn aim_shot(
         return Phase::Idle;
     }
     let heading = ground_heading(toward);
-    let muzzle = transform.translation + heading * spit.muzzle;
+    let muzzle = transform.translation + heading * Vec3::from(spit.muzzle);
     let Ok(aim) = Dir3::new(player.translation - muzzle) else {
         return Phase::Idle;
     };
@@ -272,13 +226,15 @@ pub(crate) fn spawn_spit(
             },
             Mesh3d(visuals.mesh.clone()),
             MeshMaterial3d(visuals.material.clone()),
-            Transform::from_translation(transform.translation + transform.rotation * spit.muzzle)
-                .with_rotation(ground_heading(*aim))
-                .with_scale(Vec3::new(
-                    spit.radius_m,
-                    spit.radius_m,
-                    spit.radius_m * 1.55,
-                )),
+            Transform::from_translation(
+                transform.translation + transform.rotation * Vec3::from(spit.muzzle),
+            )
+            .with_rotation(ground_heading(*aim))
+            .with_scale(Vec3::new(
+                spit.radius_m,
+                spit.radius_m,
+                spit.radius_m * 1.55,
+            )),
         ))
         .id();
     crate::world::own_in_area(commands, projectile, area);

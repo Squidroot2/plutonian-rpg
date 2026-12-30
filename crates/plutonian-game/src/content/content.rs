@@ -23,8 +23,8 @@ use bevy::{
     ecs::system::SystemParam,
     prelude::*,
 };
-pub(crate) use enemies::CLAN_CASTER_POWERS;
-pub use enemies::{ClanCasterConfig, ClanHunterConfig, Enemies, EnemyArchetype, EnemyDefinition};
+pub use enemies::{clan_loadout, enemy_body, enemy_melee};
+pub(crate) use enemies::{guard_role, natural_regeneration};
 pub use locations::RegionCache;
 #[cfg(any(test, feature = "test-support"))]
 pub use locations::test_locations;
@@ -43,14 +43,15 @@ use plutonian_content::parse_ron;
 pub use plutonian_content::{
     ActorCapability, ActorKind, ActorRanks, AreaBackdropDefinition, AreaDefinition, AreaId,
     AreaKind, AreaPointLightDefinition, AreaScene, AreaStationDefinition, AreaTransition, Areas,
-    BedDefinition, CROSSING_INN_BED, Catalog, CatalogDiagnostic, ContentId, DiagnosticSeverity,
-    Landmark, LandmarkKind, LightingProfileId, LocationDefinition, LocationId, LocationKind,
-    Locations, ModifierPolicy, MouthHook, MouthInteraction, MouthObstruction, MouthVisual,
-    PointLightProfileDefinition, PowerDefinition, PowerTargeting, Powers, REQUIRED_MOUTH_HOOKS,
-    REQUIRED_STORY_BINDINGS, RegionBounds, RegionDefinition, RequiredMouthHook,
-    RequiredStoryBinding, ResolvedBed, ResolvedTransition, STARTING_TENT_BED, SheetBorder,
-    SkillCondition, SkillDefinition, SkillEffect, SkillModifierTarget, SkillRank, Skills,
-    StatusAttackKind, StatusCombinationPolicy, StatusDefinition, StatusDirection,
+    BedDefinition, CLAN_CASTER_POWERS, CROSSING_INN_BED, Catalog, CatalogDiagnostic,
+    ClanCasterConfig, ClanHunterConfig, ContentId, DiagnosticSeverity, Enemies, EnemyArchetype,
+    EnemyBehavior, EnemyDefinition, Landmark, LandmarkKind, LightingProfileId, LocationDefinition,
+    LocationId, LocationKind, Locations, ModifierPolicy, MouthHook, MouthInteraction,
+    MouthObstruction, MouthVisual, PointLightProfileDefinition, PowerDefinition, PowerTargeting,
+    Powers, REQUIRED_MOUTH_HOOKS, REQUIRED_STORY_BINDINGS, RegionBounds, RegionDefinition,
+    RequiredMouthHook, RequiredStoryBinding, ResolvedBed, ResolvedTransition, STARTING_TENT_BED,
+    SheetBorder, SkillCondition, SkillDefinition, SkillEffect, SkillModifierTarget, SkillRank,
+    Skills, StatusAttackKind, StatusCombinationPolicy, StatusDefinition, StatusDirection,
     StatusEventCondition, StatusGroupDefinition, StatusQuantity, StatusReapplicationPolicy,
     StatusRecipient, StatusStrength, StatusTriggerEvent, StatusUnit, Statuses, StoryEffect,
     TransitionEnd, TransitionMouth, catalog_relative_path, is_model_path, positive, read_catalog,
@@ -570,14 +571,11 @@ pub fn add_test_worm_nest_bed(areas: &mut Areas) {
         });
 }
 #[cfg(any(test, feature = "test-support"))]
-pub use enemies::test_enemies;
-
-#[cfg(any(test, feature = "test-support"))]
 pub use placements::{test_consequential_placements, test_placements, test_relocated_guard_post};
 #[cfg(any(test, feature = "test-support"))]
 pub use plutonian_content::test_support::{
-    SkillBuilder, SkillsBuilder, test_backgrounds, test_conditional_modifier, test_items,
-    test_modifier, test_npcs, test_powers, test_recipes, test_requirement, test_shops,
+    SkillBuilder, SkillsBuilder, test_backgrounds, test_conditional_modifier, test_enemies,
+    test_items, test_modifier, test_npcs, test_powers, test_recipes, test_requirement, test_shops,
     test_skill_mut, test_skills, test_statuses,
 };
 /// The shipped quest catalog, composed once for read-only lookups.

@@ -22,7 +22,7 @@ use crate::{
     content::{
         ActorCapability, ActorKind, AppearanceChoices, CLAN_CASTER_POWERS, ClanCasterConfig,
         ClanHunterConfig, ContentId, Enemies, EnemyArchetype, EnemyDefinition, Items, Placements,
-        PlutonianAppearance, Powers, SurfaceRole,
+        PlutonianAppearance, Powers, SurfaceRole, clan_loadout,
     },
     dialogue::Dialogue,
     enemy::{self, DESTINATION_EPSILON_SQUARED, EncounterClass, Enemy, GroundMovement, LootTable},
@@ -382,9 +382,8 @@ pub(crate) fn spawn_fighter(
     class: EncounterClass,
     group: DefenseGroup,
 ) -> Entity {
-    let (ranks, inventory, equipment) = definition
-        .clan_loadout(items)
-        .expect("validated clan loadout");
+    let (ranks, inventory, equipment) =
+        clan_loadout(definition, items).expect("validated clan loadout");
     match definition.archetype() {
         EnemyArchetype::ClanCaster => {
             let config = definition.clan_caster_config();
