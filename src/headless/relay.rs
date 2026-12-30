@@ -10,8 +10,9 @@ use crate::{
     experience::{Experience, ExperienceNotice, ExperienceReward, test_support::earned},
     headless_harness::{
         LevelGains, click_allocation_control, open_allocation_at_bed, record_level_gains,
+        take_corpse_item,
     },
-    interaction::{CorpseLoot, InteractionTarget, Nearby, SkillInspect, pointer_click},
+    interaction::{CorpseLoot, InteractionTarget, Nearby, SkillInspect},
     inventory::{Inventory, ItemKind},
     level::Level,
     player::{CharacterProgress, Player, PlayerName, PlayerWorldExt},
@@ -21,7 +22,6 @@ use crate::{
     },
     save::{CheckpointBed, EncounterId, RespawnClock, RunSave, SaveAtBed, SaveNotice},
     skills::SkillRanks,
-    ui::loot_ui::LootAction,
     ui::sleep_allocation::{AllocationAction, AllocationControl},
     weapon::{GRIP_SIDE, WeaponAttack},
     world::{AreaId, AreaInstance, AreaMember, WorldLayout},
@@ -544,15 +544,8 @@ fn loot(app: &mut App, entity: Entity, offset: Vec3, item: ItemKind) {
     );
     let before = app.world().actor_data::<Inventory>().count(item);
     tap_key(app, KeyCode::KeyE, "e");
+    take_corpse_item(app, entity, item);
     let world = app.world_mut();
-    let button = world
-        .query::<(Entity, &LootAction)>()
-        .iter(world)
-        .find(|(_, action)| **action == LootAction::Take(0))
-        .expect("corpse loot button")
-        .0;
-    world.trigger(pointer_click(button));
-    world.flush();
     assert!(world.actor_data::<Inventory>().count(item) > before);
     assert!(
         world

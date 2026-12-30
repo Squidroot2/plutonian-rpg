@@ -15,7 +15,6 @@ use crate::{
     },
     text_style,
 };
-pub use plutonian_game::storage::TransferAmount;
 use plutonian_game::{
     GameState,
     content::Items,
@@ -26,7 +25,7 @@ use plutonian_game::{
     player::{Player, PlayerRead},
     storage::{
         ChestId, ChestMove, ChestStorage, RackMove, StorageDestination, StorageError,
-        StorageTransfer, StorageTransferResolved, WeaponRack, WeaponRackStorage,
+        StorageTransfer, StorageTransferResolved, TransferAmount, WeaponRack, WeaponRackStorage,
         resolve_active_destination,
     },
     world::AreaId,
@@ -35,32 +34,32 @@ use plutonian_game::{
 pub struct StorageUiPlugin;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
-pub enum StorageSide {
+enum StorageSide {
     Backpack,
     #[default]
     Chest,
 }
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StorageAction {
+enum StorageAction {
     Transfer(StorageRow, TransferAmount),
     Close,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum StorageRow {
+enum StorageRow {
     Entry(StorageSide, ItemKind, InventoryKey),
     Rack(usize, ItemKind),
 }
 
 impl StorageRow {
-    pub fn item(self) -> ItemKind {
+    fn item(self) -> ItemKind {
         match self {
             Self::Entry(_, item, _) | Self::Rack(_, item) => item,
         }
     }
 
-    pub fn side(self) -> StorageSide {
+    fn side(self) -> StorageSide {
         match self {
             Self::Entry(side, ..) => side,
             Self::Rack(..) => StorageSide::Chest,
@@ -84,7 +83,7 @@ pub(crate) struct StorageUiState {
 
 impl StorageUiState {
     #[cfg(test)]
-    pub(crate) fn selected(&self) -> Option<StorageRow> {
+    fn selected(&self) -> Option<StorageRow> {
         self.selected
     }
 
