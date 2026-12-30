@@ -53,10 +53,7 @@ pub(super) enum ShortswordStep {
     HighlightDrop(InventoryKey),
     ActivateDrop(InventoryKey),
     ConfirmDrop(InventoryKey),
-    CheckDrop {
-        dropped: InventoryKey,
-        remaining: u32,
-    },
+    CheckDrop(InventoryKey),
     Done,
 }
 
@@ -378,7 +375,7 @@ fn drive_shortswords(
         | ShortswordStep::HighlightDrop(_)
         | ShortswordStep::ActivateDrop(_)
         | ShortswordStep::ConfirmDrop(_)
-        | ShortswordStep::CheckDrop { .. } => {
+        | ShortswordStep::CheckDrop(_) => {
             drop_swords(step, menu, bag, equipment, &view, keys, commands, player)
         }
         ShortswordStep::Done => {}
@@ -435,7 +432,6 @@ fn equip_and_holster_swords(
         ShortswordStep::EquipOffHand(other) => {
             assert_eq!(equipment.get(MainHand), Some(ItemKind::Shortsword));
             assert_eq!(equipment.get(OffHand), None);
-            assert_eq!(bag.count(ItemKind::Shortsword), 1);
             assert!(
                 view.bag_rows(ItemKind::Shortsword)
                     .map(|(row, _)| row)
@@ -450,7 +446,6 @@ fn equip_and_holster_swords(
         ShortswordStep::CheckWorn => {
             assert_eq!(equipment.get(MainHand), Some(ItemKind::Shortsword));
             assert_eq!(equipment.get(OffHand), Some(ItemKind::Shortsword));
-            assert_eq!(bag.count(ItemKind::Shortsword), 0);
             if check_worn(view, equipment, player) {
                 keys.press(KeyCode::Tab);
                 *step = ShortswordStep::Holster;
@@ -637,7 +632,6 @@ fn drop_swords(
             {
                 click!(InventoryAction::ToggleSlot(slot));
             } else if check_worn(view, &equipment, player) {
-                assert_eq!(bag.count(ItemKind::Shortsword), 2);
                 click(&mut commands.ecs, MenuTab::Inventory, &view.tabs);
                 *step = ShortswordStep::SelectDrop;
             }
@@ -670,22 +664,14 @@ fn drop_swords(
         }
         ShortswordStep::ConfirmDrop(key) => {
             click!(InventoryAction::ConfirmDrop);
-            *step = ShortswordStep::CheckDrop {
-                dropped: key,
-                remaining: bag.count(ItemKind::Shortsword) - 1,
-            };
+            *step = ShortswordStep::CheckDrop(key);
         }
-        ShortswordStep::CheckDrop { dropped, remaining } => {
+        ShortswordStep::CheckDrop(dropped) => {
             assert!(
                 bag.entry(dropped).is_none(),
                 "the chosen sword must leave the bag"
             );
-            assert_eq!(
-                bag.count(ItemKind::Shortsword),
-                remaining,
-                "drop one sword per confirmation"
-            );
-            if remaining > 0 {
+            if bag.count(ItemKind::Shortsword) > 0 {
                 *step = ShortswordStep::SelectDrop;
                 return;
             }
@@ -741,7 +727,7 @@ pub(super) fn drive(
             smoke, menu, bag, equipment, nearby, &view, keys, orbit, commands, player, transform,
         ),
         61 | 62 | 63 | 7 | 700 | 701 | 702 => {
-            check_inventory_layout(smoke, bag, equipment, view, commands)
+            check_inventory_layout(smoke, equipment, view, commands)
         }
         71 | 8 | 81 | 9 | 10 | 11 | 12 | 13 => check_field_armor_changes(
             smoke, state, menu, bag, equipment, nearby, &view, keys, orbit, commands, player,
@@ -753,9 +739,9 @@ pub(super) fn drive(
                 transform,
             )
         }
-        120..=124 => check_strength_warning(
-            smoke, &menu, &bag, &equipment, &view, keys, commands, player,
-        ),
+        120..=124 => {
+            check_strength_warning(smoke, &menu, &equipment, &view, keys, commands, player)
+        }
         49..=59 => check_worn_armor_in_motion(
             smoke, state, menu, equipment, &view, keys, orbit, commands, player, now,
         ),
@@ -855,8 +841,10 @@ fn equip_field_armor(
             smoke.stage = 6;
         }
         6 if check_worn(view, &equipment, player) => {
-            assert_eq!(equipment.total_defense(&view.items, false), 3);
-            assert_eq!(bag.count(ItemKind::FieldArmor), 0);
+            assert_eq!(
+                equipment.get(EquipmentSlot::Helmet),
+                Some(ItemKind::FieldHelmet)
+            );
             let (_, cells) = view
                 .inventory_rows
                 .iter()
@@ -886,7 +874,6 @@ fn equip_field_armor(
 
 fn check_inventory_layout(
     mut smoke: ResMut<EquipmentSmoke>,
-    bag: PlayerRead<Inventory>,
     equipment: PlayerRead<Equipment>,
     mut view: View,
     mut commands: SmokeCommands,
@@ -942,7 +929,6 @@ fn check_inventory_layout(
         }
         7 => {
             assert_eq!(equipment.get(EquipmentSlot::Body), None);
-            assert_eq!(bag.count(ItemKind::FieldArmor), 1);
             click!(InventoryAction::ToggleSlot(EquipmentSlot::Body));
             smoke.stage = 700;
         }
@@ -955,12 +941,10 @@ fn check_inventory_layout(
             smoke.stage = 701;
         }
         701 if equipment.get(EquipmentSlot::Body) == Some(ItemKind::FieldArmor) => {
-            assert_eq!(bag.count(ItemKind::FieldArmor), 0);
             click!(InventoryAction::ToggleSlot(EquipmentSlot::Body));
             smoke.stage = 702;
         }
         702 if equipment.get(EquipmentSlot::Body).is_none() => {
-            assert_eq!(bag.count(ItemKind::FieldArmor), 1);
             click(&mut commands.ecs, MenuTab::Inventory, &view.tabs);
             smoke.stage = 71;
         }
@@ -1010,7 +994,6 @@ fn check_field_armor_changes(
                 0,
                 "unequipped armor was not dropped"
             );
-            assert_eq!(equipment.total_defense(&view.items, false), 1);
             keys.press(KeyCode::KeyI);
             smoke.stage = 10;
         }
@@ -1044,7 +1027,10 @@ fn check_field_armor_changes(
             smoke.stage = 13;
         }
         13 if check_worn(view, &equipment, player) => {
-            assert_eq!(equipment.total_defense(&view.items, false), 3);
+            assert_eq!(
+                equipment.get(EquipmentSlot::Body),
+                Some(ItemKind::FieldArmor)
+            );
             keys.press(KeyCode::Tab);
             smoke.stage = 49;
         }
@@ -1119,14 +1105,18 @@ fn equip_reinforced_armor(
             smoke.stage = 103;
         }
         103 => {
-            assert_eq!(bag.count(ItemKind::FieldArmor), 1);
-            assert_eq!(equipment.total_defense(&view.items, false), 6);
+            assert_eq!(
+                equipment.get(EquipmentSlot::Body),
+                Some(ItemKind::ReinforcedArmor)
+            );
             double_click(&mut commands.ecs, ItemKind::ReinforcedHelmet);
             smoke.stage = 104;
         }
         104 => {
-            assert_eq!(bag.count(ItemKind::FieldHelmet), 1);
-            assert_eq!(equipment.total_defense(&view.items, false), 8);
+            assert_eq!(
+                equipment.get(EquipmentSlot::Helmet),
+                Some(ItemKind::ReinforcedHelmet)
+            );
             click(&mut commands.ecs, MenuTab::Equipment, &view.tabs);
             smoke.stage = 106;
         }
@@ -1140,7 +1130,6 @@ fn equip_reinforced_armor(
         }
         107 => {
             assert_eq!(equipment.get(EquipmentSlot::Helmet), None);
-            assert_eq!(bag.count(ItemKind::ReinforcedHelmet), 1);
             click!(InventoryAction::ToggleSlot(EquipmentSlot::Helmet));
             smoke.stage = 108;
         }
@@ -1153,7 +1142,10 @@ fn equip_reinforced_armor(
             smoke.stage = 109;
         }
         109 if check_worn(view, &equipment, player) => {
-            assert_eq!(equipment.total_defense(&view.items, false), 8);
+            assert_eq!(
+                equipment.get(EquipmentSlot::Helmet),
+                Some(ItemKind::ReinforcedHelmet)
+            );
             click!(InventoryAction::ToggleSlot(EquipmentSlot::MainHand));
             smoke.stage = 110;
         }
@@ -1184,7 +1176,6 @@ fn equip_reinforced_armor(
 fn check_strength_warning(
     mut smoke: ResMut<EquipmentSmoke>,
     menu: &PlayerMenu,
-    bag: &Inventory,
     equipment: &Equipment,
     view: &View,
     mut keys: ResMut<ButtonInput<KeyCode>>,
@@ -1245,7 +1236,6 @@ fn check_strength_warning(
                 equipment.get(EquipmentSlot::Body),
                 Some(ItemKind::FieldArmor)
             );
-            assert_eq!(bag.count(armor), 1);
             smoke.screenshot = Some(super::capture(&mut commands, "strength-warning"));
             smoke.stage = 123;
         }

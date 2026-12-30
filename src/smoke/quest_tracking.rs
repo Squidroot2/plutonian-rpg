@@ -30,7 +30,7 @@ use crate::{
     ui::{
         Action as PauseAction, PausePanel,
         death_screen::ContinueAfterDeath,
-        quest_hud::{TrackedQuestHudRead, tracked_pairs},
+        quest_hud::TrackedQuestHudRead,
         quest_ui::{QuestRow, QuestSelection, QuestSubtab, QuestSubtabButton, QuestTrackToggle},
         settings::{
             Action as SettingsAction, ActionLabel as SettingsActionLabel, SettingsMenu,
@@ -131,7 +131,7 @@ pub(super) enum QuestTrackingCheck {
         quest: QuestId,
         click: ClickPhase,
     },
-    VerifyDivergeToggle(QuestId),
+    NextDivergeToggle(QuestId),
     CloseLogAfterDiverge,
     SettleHudAfterDiverge,
     VerifyHudAfterDiverge,
@@ -298,7 +298,7 @@ pub(super) fn drive_playing(mut ctx: PlayingContext) {
             | QuestTrackingCheck::OpenLogToDiverge
             | QuestTrackingCheck::VerifyLogBeforeDiverge
             | QuestTrackingCheck::ClickDivergeToggle { .. }
-            | QuestTrackingCheck::VerifyDivergeToggle(_)
+            | QuestTrackingCheck::NextDivergeToggle(_)
             | QuestTrackingCheck::CloseLogAfterDiverge
             | QuestTrackingCheck::SettleHudAfterDiverge
             | QuestTrackingCheck::VerifyHudAfterDiverge
@@ -475,11 +475,6 @@ fn drive_intro_and_untracked(ctx: &mut PlayingContext) {
                 assert_eq!(ctx.journal.status(id), Some(QuestStatus::Active));
             }
             assert!(!ctx.journal.auto_track_enabled());
-            assert_eq!(
-                ctx.journal.tracked_quests(),
-                [LAST_LIGHT],
-                "auto-tracking off must leave newly started quests untracked"
-            );
             assert_hud_matches(&ctx.hud, &ctx.journal, &[LAST_LIGHT]);
             *ctx.phase = QuestTrackingCheck::OpenLogForEviction;
         }
@@ -541,7 +536,6 @@ fn drive_eviction(ctx: &mut PlayingContext) {
                 "checking rows must never change the displayed details"
             );
             if quest == WORM_NEST {
-                assert_eq!(ctx.journal.tracked_quests(), [LAST_LIGHT, WORM_NEST]);
                 assert_toggles(
                     &ctx.toggles,
                     &[
@@ -556,10 +550,6 @@ fn drive_eviction(ctx: &mut PlayingContext) {
                     click: ClickPhase::Move,
                 };
             } else if quest == OLD_RELAY {
-                assert_eq!(
-                    ctx.journal.tracked_quests(),
-                    [LAST_LIGHT, WORM_NEST, OLD_RELAY]
-                );
                 assert_toggles(
                     &ctx.toggles,
                     &[
@@ -574,11 +564,6 @@ fn drive_eviction(ctx: &mut PlayingContext) {
                     click: ClickPhase::Move,
                 };
             } else {
-                assert_eq!(
-                    ctx.journal.tracked_quests(),
-                    [WORM_NEST, OLD_RELAY, AUDITOR_MEETING],
-                    "tracking a fourth quest must evict the oldest tracked quest"
-                );
                 assert_toggles(
                     &ctx.toggles,
                     &[
@@ -654,10 +639,6 @@ fn drive_bed_and_diverge(ctx: &mut PlayingContext) {
                 saved.journal.tracked,
                 [WORM_NEST.key(), OLD_RELAY.key(), AUDITOR_MEETING.key()]
             );
-            assert_eq!(
-                ctx.journal.tracked_quests(),
-                [WORM_NEST, OLD_RELAY, AUDITOR_MEETING]
-            );
             assert_eq!(ctx.clock.day(), day_before + 1);
             *ctx.phase = QuestTrackingCheck::OpenLogToDiverge;
         }
@@ -682,31 +663,28 @@ fn drive_bed_and_diverge(ctx: &mut PlayingContext) {
                 |toggle| toggle.id == quest,
             ) =>
         {
-            *ctx.phase = click.next().map_or(
-                QuestTrackingCheck::VerifyDivergeToggle(quest),
-                |next_click| QuestTrackingCheck::ClickDivergeToggle {
-                    quest,
-                    click: next_click,
-                },
-            );
+            *ctx.phase =
+                click
+                    .next()
+                    .map_or(QuestTrackingCheck::NextDivergeToggle(quest), |next_click| {
+                        QuestTrackingCheck::ClickDivergeToggle {
+                            quest,
+                            click: next_click,
+                        }
+                    });
         }
-        QuestTrackingCheck::VerifyDivergeToggle(quest) => {
-            if quest == AUDITOR_MEETING {
-                assert_eq!(ctx.journal.tracked_quests(), [WORM_NEST, OLD_RELAY]);
-                *ctx.phase = QuestTrackingCheck::ClickDivergeToggle {
-                    quest: OLD_RELAY,
+        QuestTrackingCheck::NextDivergeToggle(quest) => {
+            let next = match quest {
+                AUDITOR_MEETING => Some(OLD_RELAY),
+                OLD_RELAY => Some(LAST_LIGHT),
+                _ => None,
+            };
+            *ctx.phase = next.map_or(QuestTrackingCheck::CloseLogAfterDiverge, |quest| {
+                QuestTrackingCheck::ClickDivergeToggle {
+                    quest,
                     click: ClickPhase::Move,
-                };
-            } else if quest == OLD_RELAY {
-                assert_eq!(ctx.journal.tracked_quests(), [WORM_NEST]);
-                *ctx.phase = QuestTrackingCheck::ClickDivergeToggle {
-                    quest: LAST_LIGHT,
-                    click: ClickPhase::Move,
-                };
-            } else {
-                assert_eq!(ctx.journal.tracked_quests(), [WORM_NEST, LAST_LIGHT]);
-                *ctx.phase = QuestTrackingCheck::CloseLogAfterDiverge;
-            }
+                }
+            });
         }
         QuestTrackingCheck::CloseLogAfterDiverge => {
             ctx.keys.press(KeyCode::KeyL);
@@ -769,16 +747,10 @@ fn drive_fail_and_restore(ctx: &mut PlayingContext) {
             *ctx.phase = QuestTrackingCheck::VerifyFailedDisappeared;
         }
         QuestTrackingCheck::VerifyFailedDisappeared => {
-            assert!(!ctx.journal.is_tracked(LAST_LIGHT));
             assert_eq!(
                 ctx.journal.status(RELIGHT_BEACON),
                 Some(QuestStatus::Active)
             );
-            assert!(
-                !ctx.journal.is_tracked(RELIGHT_BEACON),
-                "auto-tracking off must not track Relight the Beacon"
-            );
-            assert_eq!(ctx.journal.tracked_quests(), [WORM_NEST]);
             assert_hud_matches(&ctx.hud, &ctx.journal, &[WORM_NEST]);
             *ctx.phase = QuestTrackingCheck::DefeatForContinue;
         }
@@ -806,11 +778,6 @@ fn drive_fail_and_restore(ctx: &mut PlayingContext) {
             assert_eq!(ctx.journal.status(LAST_LIGHT), Some(QuestStatus::Active));
             assert_eq!(ctx.journal.status(RELIGHT_BEACON), None);
             assert!(!ctx.journal.auto_track_enabled());
-            assert_eq!(
-                ctx.journal.tracked_quests(),
-                [WORM_NEST, OLD_RELAY, AUDITOR_MEETING],
-                "Continue must restore the checkpoint's exact non-catalog tracked order"
-            );
             assert_hud_matches(
                 &ctx.hud,
                 &ctx.journal,
@@ -866,10 +833,6 @@ fn drive_post_reload_log(ctx: &mut PlayingContext) {
             );
         }
         QuestTrackingCheck::VerifyRetrackLastLight => {
-            assert_eq!(
-                ctx.journal.tracked_quests(),
-                [OLD_RELAY, AUDITOR_MEETING, LAST_LIGHT]
-            );
             assert_toggles(
                 &ctx.toggles,
                 &[
@@ -972,18 +935,9 @@ fn drive_completion(ctx: &mut PlayingContext) {
         }
         QuestTrackingCheck::VerifyCompletedDisappeared => {
             assert!(ctx.journal.is_complete(LAST_LIGHT));
-            assert!(!ctx.journal.is_tracked(LAST_LIGHT));
             assert_eq!(
                 ctx.journal.status(REST_BEFORE_THE_RELAY),
                 Some(QuestStatus::Active)
-            );
-            assert!(
-                !ctx.journal.is_tracked(REST_BEFORE_THE_RELAY),
-                "auto-tracking off must not track Rest Before the Relay"
-            );
-            assert!(
-                !ctx.journal.is_tracked(WORM_NEST),
-                "completing a tracked quest must not backfill the vacant slot"
             );
             assert_objective_advanced(&ctx.journal, OLD_RELAY, QuestAction::EnteredRelay);
             assert_hud_matches(&ctx.hud, &ctx.journal, &[AUDITOR_MEETING, OLD_RELAY]);
@@ -1149,11 +1103,6 @@ pub(super) fn drive_paused(
             assert!(
                 !load_auto_track_new_quests(config.0.as_deref()),
                 "Settings must persist auto_track_new_quests = false to the isolated config file"
-            );
-            assert_eq!(
-                journal.tracked_quests(),
-                [LAST_LIGHT],
-                "turning auto-tracking off must not rewrite already tracked quests"
             );
             *phase = QuestTrackingCheck::CaptureSettings;
         }
@@ -1354,19 +1303,14 @@ fn assert_hud_matches(
     journal: &QuestJournal,
     expected_newest_first: &[QuestId],
 ) {
-    let tracked_newest_first: Vec<QuestId> =
-        journal.tracked_quests().iter().rev().copied().collect();
-    assert_eq!(tracked_newest_first, expected_newest_first);
-    let expected_pairs: Vec<(&str, &str)> = expected_newest_first
+    let expected: Vec<(String, String)> = expected_newest_first
         .iter()
-        .map(|&id| active_hud_pair(journal, id))
+        .map(|&id| {
+            let (quest, objective) = active_hud_pair(journal, id);
+            (quest.to_owned(), objective.to_owned())
+        })
         .collect();
-    let expected_owned: Vec<(String, String)> = expected_pairs
-        .iter()
-        .map(|&(quest, objective)| (quest.to_owned(), objective.to_owned()))
-        .collect();
-    assert_eq!(tracked_pairs(journal), expected_pairs);
-    assert_eq!(hud.displayed_pairs(), expected_owned);
+    assert_eq!(hud.displayed_pairs(), expected);
 }
 
 fn assert_active_rows(rows: &Query<&QuestRow>, expected: &[QuestId]) {

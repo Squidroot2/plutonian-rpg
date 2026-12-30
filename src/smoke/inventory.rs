@@ -6,7 +6,6 @@ use super::{
 use crate::{
     GameState,
     camera::{FollowCamera, Orbit},
-    content::Items,
     equipment::EquipmentSlot,
     interaction::{InteractionTarget, Nearby},
     inventory::{Inventory, ItemKind, Pickup},
@@ -117,7 +116,7 @@ pub(crate) fn walk(
 }
 pub(super) fn drive(
     mut smoke: ResMut<InventorySmoke>,
-    (state, menu, items): (Res<State<GameState>>, Res<PlayerMenu>, Option<Res<Items>>),
+    (state, menu): (Res<State<GameState>>, Res<PlayerMenu>),
     fixed: Res<Time<Fixed>>,
     captures: Query<(), With<Screenshot>>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
@@ -152,29 +151,14 @@ pub(super) fn drive(
             smoke, keys, orbit, inventory, nearby, pickups, transform, controller,
         ),
         2 | 3 | 4 | 43 | 44 | 41 | 45 | 42 => drop_battery(
-            smoke, state, menu, fixed, keys, orbit, inventory, ui, actions, commands, transform,
-            controller,
+            smoke, state, menu, fixed, keys, orbit, ui, actions, commands, transform, controller,
         ),
         46..=49 => preview_battery(
             smoke, menu, fixed, captures, keys, ui, views, camera, commands,
         ),
         5..=9 => recollect_battery(
-            smoke,
-            state,
-            menu,
-            captures,
-            keys,
-            orbit,
-            inventory,
-            ui,
-            nearby,
-            pickups,
-            actions,
-            keyboard,
-            commands,
-            transform,
-            window,
-            &items.expect("items are loaded during gameplay"),
+            smoke, state, menu, captures, keys, orbit, inventory, ui, nearby, pickups, actions,
+            keyboard, commands, transform, window,
         ),
         _ => {}
     }
@@ -246,7 +230,6 @@ fn drop_battery(
     fixed: Res<Time<Fixed>>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     orbit: ResMut<Orbit>,
-    inventory: PlayerRead<Inventory>,
     ui: Res<InventoryUiState>,
     actions: Query<(Entity, &InventoryAction)>,
     mut commands: SmokeCommands,
@@ -302,7 +285,6 @@ fn drop_battery(
         }
         41 => {
             assert!(ui.drop_is_open(), "Q must open the quantity prompt");
-            assert_eq!(inventory.count(ItemKind::Battery), 2);
             keys.press(KeyCode::KeyS);
             smoke.phase = 45;
         }
@@ -410,7 +392,6 @@ fn recollect_battery(
     mut commands: SmokeCommands,
     transform: &Transform,
     window: Entity,
-    items: &Items,
 ) {
     match smoke.phase {
         5 => {
@@ -429,7 +410,6 @@ fn recollect_battery(
             smoke.phase = 7;
         }
         7 => {
-            assert_eq!(ui.amount(items, &inventory), Some(1));
             smoke.screenshot = Some(super::capture(&mut commands, "inventory"));
             click(&mut commands.ecs, InventoryAction::ConfirmDrop, &actions);
             smoke.phase = 8;

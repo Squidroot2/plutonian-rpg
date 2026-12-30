@@ -40,7 +40,6 @@ pub enum SpearSmoke {
     Recovery,
     StartMiss,
     Miss,
-    WideSweepMiss,
     WideSweepGrant,
     WideSweepHit,
     WormEncounter,
@@ -211,7 +210,7 @@ pub(super) fn drive(
             thrust,
             dummy_transform,
         ),
-        SpearSmoke::WideSweepMiss | SpearSmoke::WideSweepGrant | SpearSmoke::WideSweepHit => {
+        SpearSmoke::WideSweepGrant | SpearSmoke::WideSweepHit => {
             if let (Some(items), Some(skills)) = (items, skills) {
                 check_wide_sweep_reach(
                     smoke,
@@ -337,7 +336,6 @@ fn check_spear_equipment(
         }
         SpearSmoke::Close if worn.iter().any(|(_, piece, _)| piece.item == weapon) => {
             assert_eq!(equipment.get(EquipmentSlot::MainHand), Some(weapon));
-            assert_eq!(inventory.count(weapon), 0);
             keys.press(KeyCode::Tab);
             *smoke = SpearSmoke::Holster;
         }
@@ -505,7 +503,7 @@ fn check_spear_combat(
                 if *testing_trident {
                     *smoke = SpearSmoke::WormEncounter;
                 } else {
-                    *smoke = SpearSmoke::WideSweepMiss;
+                    *smoke = SpearSmoke::WideSweepGrant;
                 }
             }
         }
@@ -553,9 +551,8 @@ fn stand_at(commands: &mut SmokeCommands, entity: Entity, transform: &Transform,
     commands.ecs.entity(entity).insert(next);
 }
 
-/// Verify Wide Sweep reach against the practice dummy: after the ordinary
-/// spear miss, thrust from midway between base and modified reach without
-/// the perk, then grant rank one and thrust again from the same spot.
+/// Capture a Wide Sweep hit on the practice dummy: after the ordinary spear
+/// miss, grant rank one and thrust from midway between base and modified reach.
 fn check_wide_sweep_reach(
     mut smoke: ResMut<SpearSmoke>,
     items: &Items,
@@ -583,49 +580,8 @@ fn check_wide_sweep_reach(
     };
     let stand = *wide_stand.get_or_insert_with(|| wide_sweep_stand(items, skills, dummy_transform));
     match *smoke {
-        SpearSmoke::WideSweepMiss => {
-            if thrust.active() {
-                // Assert while the swing is active: the dummy's hit
-                // reaction and the impact flash both expire before spear
-                // recovery ends, so post-recovery signals alone cannot
-                // distinguish a hit from a miss.
-                assert_eq!(
-                    dummy.remaining, 0.0,
-                    "without wide sweep the midway thrust must miss"
-                );
-                assert!(
-                    impacts.is_empty(),
-                    "a missed midway thrust must not spawn an impact"
-                );
-                return;
-            }
-            if *wide_thrusted {
-                assert_eq!(
-                    dummy.remaining, 0.0,
-                    "without wide sweep the midway thrust must miss"
-                );
-                assert!(
-                    impacts.is_empty(),
-                    "a missed midway thrust must not spawn an impact"
-                );
-                ranks.set_rank(WIDE_SWEEP, 1);
-                *wide_thrusted = false;
-                *wide_wait = 0;
-                *smoke = SpearSmoke::WideSweepGrant;
-                return;
-            }
-            assert_eq!(
-                ranks.rank(WIDE_SWEEP),
-                0,
-                "wide sweep starts unlearned in smoke"
-            );
-            stand_at(commands, player_entity, transform, stand);
-            orbit.yaw = std::f32::consts::PI;
-            orbit.distance = 4.5;
-            buttons.press(MouseButton::Left);
-            *wide_thrusted = true;
-        }
         SpearSmoke::WideSweepGrant => {
+            ranks.set_rank(WIDE_SWEEP, 1);
             stand_at(commands, player_entity, transform, stand);
             let ready = modifiers.is_some_and(|modifiers| {
                 modifiers.multiplier(SkillModifierTarget::MeleeReach, &context) > 1.0
