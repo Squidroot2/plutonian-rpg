@@ -302,11 +302,14 @@ mod tests {
             ] {
                 let powers = catalog(&targeting);
                 powers.validate().expect("the Power itself is valid");
-                assert_eq!(
-                    powers.validate_statuses(&only_status(status)).is_ok(),
-                    valid,
-                    "{targeting}"
-                );
+                let result = powers.validate_statuses(&only_status(status));
+                assert_eq!(result.is_ok(), valid, "{targeting}");
+                if status == "missing_status" && targeting.contains("on_hit_status") {
+                    let error = result.expect_err("a missing on-hit status must be rejected");
+                    for needle in ["test", "field targeting", "missing_status"] {
+                        assert!(error.contains(needle), "{needle}: {error}");
+                    }
+                }
             }
         }
     }

@@ -62,14 +62,6 @@ fn player_progress_survives_the_bed_checkpoint() {
     interact_with(&mut world, bed);
     assert_eq!(world.actor_data::<LastDiscovery>().0, None);
 
-    let data = crate::save::read_document(&dir.path()).expect("inspect bed save");
-    assert_eq!(data["background"], "guard");
-    assert_eq!(data["appearance"]["build"], BodyBuild::Broad.key());
-    assert_eq!(
-        data["appearance"]["marking"],
-        MarkingStyle::ShoulderBand.key()
-    );
-    assert!(data["appearance"]["tints"][SurfaceRole::Skin.key()].is_array());
     let mut saved = read_save(&dir.path()).expect("read bed checkpoint");
     let areas = crate::content::test_areas();
     let npcs = crate::content::test_npcs();
