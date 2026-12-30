@@ -1,131 +1,15 @@
-use crate::{
-    loading::GameAssets,
-    world::{SessionEntity, SpawnAreaContent},
-};
-use bevy::prelude::*;
-
-const CAVE_LIGHT_LUMENS: f32 = 65_000.0;
-/// Point-light position slightly beneath the cap so its glow washes the stalk, floor, and ridge.
-const GUIDE_MUSHROOM_LIGHT_POS: Vec3 = Vec3::new(-11.68, 0.90, 72.58);
-const GUIDE_MUSHROOM_LIGHT_LUMENS: f32 = 340_000.0;
-const GUIDE_MUSHROOM_LIGHT_RANGE_M: f32 = 38.0;
-const GUIDE_MUSHROOM_LIGHT_COLOR: Color = Color::srgb(0.24, 0.92, 0.66);
-/// Brighter fungal spill tucked behind the ridge at the cavern mouth so the entrance beckons once
-/// the player rounds the bend past the guide mushroom.
-const CAVE_MOUTH_LIGHT_POS: Vec3 = Vec3::new(14.5, 2.0, 82.0);
-const CAVE_MOUTH_LIGHT_LUMENS: f32 = 130_000.0;
-const CAVE_MOUTH_LIGHT_RANGE_M: f32 = 24.0;
-const CAVE_MOUTH_LIGHT_COLOR: Color = Color::srgb(0.28, 0.84, 0.72);
 // All three chambers share the same floor elevation in the Blender terrain.
 pub const CHAMBER_FLOOR_Y: f32 = -5.5;
 
-pub struct CavePlugin;
-
-impl Plugin for CavePlugin {
-    fn build(&self, app: &mut App) {
-        app.add_observer(spawn_basin);
-    }
-}
-
-fn spawn_basin(event: On<SpawnAreaContent>, assets: Res<GameAssets>, mut commands: Commands) {
-    if event.area != crate::world::AreaId::NivalisBasin {
-        return;
-    }
-    if assets
-        .area_scenes(crate::world::AreaId::NivalisBasin)
-        .is_none()
-    {
-        return;
-    }
-    spawn_lights(&mut commands);
-}
-
-fn spawn_lights(commands: &mut Commands) {
-    for (position, intensity, range, color) in [
-        (
-            GUIDE_MUSHROOM_LIGHT_POS,
-            GUIDE_MUSHROOM_LIGHT_LUMENS,
-            GUIDE_MUSHROOM_LIGHT_RANGE_M,
-            GUIDE_MUSHROOM_LIGHT_COLOR,
-        ),
-        (
-            CAVE_MOUTH_LIGHT_POS,
-            CAVE_MOUTH_LIGHT_LUMENS,
-            CAVE_MOUTH_LIGHT_RANGE_M,
-            CAVE_MOUTH_LIGHT_COLOR,
-        ),
-        (
-            Vec3::new(14.4, 0.9, 89.9),
-            CAVE_LIGHT_LUMENS,
-            9.5,
-            Color::srgb(0.22, 0.82, 0.74),
-        ),
-        (
-            Vec3::new(8.0, -2.5, 104.5),
-            CAVE_LIGHT_LUMENS,
-            13.0,
-            Color::srgb(0.16, 0.86, 0.72),
-        ),
-        (
-            Vec3::new(20.4, -2.2, 110.2),
-            CAVE_LIGHT_LUMENS,
-            12.0,
-            Color::srgb(0.46, 0.30, 0.82),
-        ),
-        (
-            Vec3::new(4.6, -2.0, 124.4),
-            CAVE_LIGHT_LUMENS,
-            13.0,
-            Color::srgb(0.18, 0.88, 0.74),
-        ),
-        (
-            Vec3::new(20.0, -1.9, 129.1),
-            CAVE_LIGHT_LUMENS,
-            12.0,
-            Color::srgb(0.44, 0.28, 0.80),
-        ),
-        (
-            Vec3::new(9.6, -2.5, 137.0),
-            CAVE_LIGHT_LUMENS,
-            10.5,
-            Color::srgb(0.18, 0.86, 0.70),
-        ),
-        (
-            Vec3::new(6.5, -1.5, 149.0),
-            CAVE_LIGHT_LUMENS,
-            15.0,
-            Color::srgb(0.16, 0.84, 0.74),
-        ),
-        (
-            Vec3::new(19.0, 1.5, 155.0),
-            CAVE_LIGHT_LUMENS,
-            16.0,
-            Color::srgb(0.48, 0.32, 0.88),
-        ),
-    ] {
-        commands.spawn((
-            SessionEntity,
-            PointLight {
-                color,
-                intensity,
-                range,
-                ..default()
-            },
-            Transform::from_translation(position),
-        ));
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::{
         combat::{ActorDefeated, Dead},
         hushcap,
         quest::{CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE, FactId, QuestJournal, test_relay_journal},
         save::EncounterId,
     };
-    use bevy::ecs::system::RunSystemOnce;
+    use bevy::{ecs::system::RunSystemOnce, prelude::*};
 
     #[test]
     fn only_new_distinct_cavern_defeats_during_the_active_quest_count() {

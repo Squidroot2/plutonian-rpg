@@ -10,7 +10,7 @@ use crate::{
     npc_flight::{self, FleeState},
     player::{NpcGait, Player},
     terrain::{ground_heading, walkable_height},
-    world::{AreaId, SessionEntity},
+    world::AreaId,
 };
 use avian3d::prelude::*;
 use bevy::{
@@ -285,58 +285,4 @@ pub fn travel() -> GroundMovement {
 
 pub(crate) fn speaker(npcs: &Npcs, id: NpcId) -> Speaker {
     Speaker::new(id, npcs.area(id), SPEAKER_HEIGHT_M)
-}
-
-pub(crate) fn light_homes(commands: &mut Commands) {
-    for (name, position, amber) in [
-        ("Family hearth", Vec3::new(-12.79, 0.45, -1.62), true),
-        ("Workshop bench light", Vec3::new(-13.75, 0.70, 6.30), false),
-        ("Orla’s hearth", Vec3::new(14.18, 0.36, 10.62), true),
-        ("Keeper’s lens light", Vec3::new(5.80, 0.43, 18.34), false),
-        ("Barracks hearth", Vec3::new(-11.75, 0.44, -10.70), true),
-    ] {
-        commands.spawn((
-            SessionEntity,
-            Name::new(name),
-            Transform::from_translation(position),
-            PointLight {
-                color: if amber {
-                    Color::srgb(1.0, 0.57, 0.28)
-                } else {
-                    Color::srgb(0.43, 0.69, 0.90)
-                },
-                intensity: 8_000.0,
-                range: 6.5,
-                ..default()
-            },
-        ));
-    }
-    // Ceiling work lights illuminate the aisle and both bunks from above.
-    for (name, position) in [
-        ("Barracks watch lamp", Vec3::new(-6.85, 1.99, -7.43)),
-        ("Barracks bunk lamp", Vec3::new(-10.52, 1.99, -11.49)),
-    ] {
-        commands.spawn((
-            SessionEntity,
-            Name::new(name),
-            Transform::from_translation(position),
-            PointLight {
-                color: Color::srgb(1.0, 0.57, 0.28),
-                intensity: 16_000.0,
-                range: 6.0,
-                ..default()
-            },
-        ));
-    }
-    commands.spawn((
-        SessionEntity,
-        Name::new("Village approach lantern"),
-        Transform::from_xyz(-11.7, 0.85, 12.6),
-        PointLight {
-            color: Color::srgb(0.84, 0.51, 0.28),
-            intensity: 8_500.0,
-            range: 9.0,
-            ..default()
-        },
-    ));
 }

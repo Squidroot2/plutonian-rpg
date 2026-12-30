@@ -39,6 +39,7 @@ pub use placements::{
 };
 pub(crate) use placements::{clear_sleep_mask, renew_encounters};
 pub(crate) use plutonian_content::catalog_id;
+use plutonian_content::parse_ron;
 pub use plutonian_content::{
     ActorCapability, ActorKind, ActorRanks, AreaBackdropDefinition, AreaDefinition, AreaId,
     AreaKind, AreaPointLightDefinition, AreaScene, AreaStationDefinition, AreaTransition, Areas,
@@ -52,7 +53,8 @@ pub use plutonian_content::{
     StatusAttackKind, StatusCombinationPolicy, StatusDefinition, StatusDirection,
     StatusEventCondition, StatusGroupDefinition, StatusQuantity, StatusReapplicationPolicy,
     StatusRecipient, StatusStrength, StatusTriggerEvent, StatusUnit, Statuses, StoryEffect,
-    TransitionEnd, TransitionMouth, catalog_relative_path, is_model_path, positive, read_ron,
+    TransitionEnd, TransitionMouth, catalog_relative_path, is_model_path, positive, read_catalog,
+    read_ron,
 };
 pub use plutonian_content::{
     AppearanceChoices, AppearancePiece, BARE_MARKING_FIT, BodyBuild, GROWTH_FACET_MATERIAL,
@@ -72,7 +74,6 @@ pub(crate) use plutonian_content::{
     MIN_MODIFIER_PERCENT, ModifierGroupDefinition, weapon_attack_kind,
 };
 pub(crate) use plutonian_content::{RangedDetails, WeaponStats};
-use plutonian_content::{parse_ron, read_catalog};
 use std::{io, marker::PhantomData, time::Instant};
 
 /// Maximum time allowed for the gameplay catalogs to finish loading during boot.

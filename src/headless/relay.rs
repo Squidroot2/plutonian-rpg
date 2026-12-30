@@ -552,6 +552,7 @@ fn loot(app: &mut App, entity: Entity, offset: Vec3, item: ItemKind) {
         .expect("corpse loot button")
         .0;
     world.trigger(pointer_click(button));
+    world.flush();
     assert!(world.actor_data::<Inventory>().count(item) > before);
     assert!(
         world

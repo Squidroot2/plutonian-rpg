@@ -15,6 +15,7 @@ use crate::{
     },
     text_style,
 };
+pub use plutonian_game::storage::TransferAmount;
 use plutonian_game::{
     GameState,
     content::Items,
@@ -23,7 +24,10 @@ use plutonian_game::{
     inventory::format_weight_kg,
     inventory::{Inventory, InventoryKey, ItemKind},
     player::{Player, PlayerRead, PlayerWrite},
-    storage::{ChestId, ChestStorage, RACK_NAME, WeaponRack, WeaponRackStorage},
+    storage::{
+        ChestId, ChestMove, ChestStorage, RACK_NAME, RackMove, StorageError, WeaponRack,
+        WeaponRackStorage, transfer_chest, transfer_rack,
+    },
     world::AreaId,
 };
 
@@ -34,12 +38,6 @@ pub enum StorageSide {
     Backpack,
     #[default]
     Chest,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TransferAmount {
-    One,
-    Stack,
 }
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
@@ -634,19 +632,78 @@ fn apply_transfer(
     rack_storage: &mut WeaponRackStorage,
     backpack: &mut Inventory,
 ) -> Option<String> {
-    match (destination, row) {
-        (Destination::Chest(chest), StorageRow::Entry(side, item, key)) => Some(transfer_chest(
-            storage.get_mut(chest),
-            backpack,
-            side,
-            item,
-            key,
-            amount,
-        )),
-        (Destination::Rack, _) if amount == TransferAmount::One => {
-            Some(transfer_rack(items, rack_storage, backpack, row))
+    match (destination, row, amount) {
+        (Destination::Chest(chest), StorageRow::Entry(side, item, key), amount) => {
+            let movement = match side {
+                StorageSide::Backpack => ChestMove::Deposit { key, item, amount },
+                StorageSide::Chest => ChestMove::Withdraw { key, item, amount },
+            };
+            Some(chest_transfer_notice(
+                movement,
+                transfer_chest(movement, storage.get_mut(chest), backpack),
+            ))
+        }
+        (
+            Destination::Rack,
+            StorageRow::Entry(StorageSide::Backpack, item, key),
+            TransferAmount::One,
+        ) => {
+            let movement = RackMove::Deposit { key, item };
+            Some(rack_transfer_notice(
+                movement,
+                transfer_rack(movement, items, rack_storage, backpack),
+            ))
+        }
+        (Destination::Rack, StorageRow::Rack(slot, item), TransferAmount::One) => {
+            let Some((_, loaded)) = rack_storage.get(slot) else {
+                return Some("That rack slot no longer holds this weapon.".into());
+            };
+            let movement = RackMove::Withdraw { slot, item, loaded };
+            Some(rack_transfer_notice(
+                movement,
+                transfer_rack(movement, items, rack_storage, backpack),
+            ))
         }
         _ => None,
+    }
+}
+
+fn chest_transfer_notice(movement: ChestMove, result: Result<(), StorageError>) -> String {
+    match result {
+        Ok(()) => String::new(),
+        Err(StorageError::StaleSource) => "That item is no longer here.".into(),
+        Err(StorageError::InvalidStackOperation) => {
+            "This item can only be moved one at a time.".into()
+        }
+        Err(StorageError::DestinationRejected) => {
+            let destination = match movement {
+                ChestMove::Deposit { .. } => "chest",
+                ChestMove::Withdraw { .. } => "backpack",
+            };
+            format!("The {destination} cannot hold this item.")
+        }
+        Err(StorageError::NotWeapon | StorageError::RackFull) => {
+            "The chest cannot hold this item.".into()
+        }
+    }
+}
+
+fn rack_transfer_notice(movement: RackMove, result: Result<(), StorageError>) -> String {
+    match result {
+        Ok(()) => String::new(),
+        Err(StorageError::StaleSource) => match movement {
+            RackMove::Deposit { .. } => "That item is no longer here.".into(),
+            RackMove::Withdraw { .. } => "That rack slot no longer holds this weapon.".into(),
+        },
+        Err(StorageError::InvalidStackOperation) => {
+            "This item can only be moved one at a time.".into()
+        }
+        Err(StorageError::NotWeapon) => "The weapon rack only holds weapons.".into(),
+        Err(StorageError::RackFull) => "The weapon rack is full.".into(),
+        Err(StorageError::DestinationRejected) => match movement {
+            RackMove::Deposit { .. } => "The weapon rack cannot hold this item.".into(),
+            RackMove::Withdraw { .. } => "The backpack cannot hold this item.".into(),
+        },
     }
 }
 
@@ -844,75 +901,6 @@ fn scroll_selected_into_view(
     }
 }
 
-/// Move one entry between backpack and chest. Unique quest items
-/// store like anything else: custody counts backpack and chests
-/// together, so storing never duplicates or loses the single copy
-/// (a hatch keyed to one reads the backpack alone).
-fn transfer_chest(
-    chest: &mut Inventory,
-    backpack: &mut Inventory,
-    side: StorageSide,
-    item: ItemKind,
-    key: InventoryKey,
-    amount: TransferAmount,
-) -> String {
-    let (source, destination, destination_name) = match side {
-        StorageSide::Backpack => (backpack, chest, "chest"),
-        StorageSide::Chest => (chest, backpack, "backpack"),
-    };
-    let Some(entry) = source.entry(key).filter(|entry| entry.item == item) else {
-        return "That item is no longer here.".into();
-    };
-    let quantity = match amount {
-        TransferAmount::One => 1,
-        TransferAmount::Stack if entry.is_stack() => entry.quantity(),
-        TransferAmount::Stack => return "This item can only be moved one at a time.".into(),
-    };
-    if source.transfer_entry(destination, key, quantity) {
-        String::new()
-    } else {
-        format!("The {destination_name} cannot hold this item.")
-    }
-}
-
-/// Move one weapon between the backpack and the rack, refusing
-/// non-weapons and deposits into a full rack without touching either side.
-fn transfer_rack(
-    items: &Items,
-    rack: &mut WeaponRackStorage,
-    backpack: &mut Inventory,
-    row: StorageRow,
-) -> String {
-    match row {
-        StorageRow::Entry(StorageSide::Backpack, item, key) => {
-            let Some(entry) = backpack.entry(key).filter(|entry| entry.item == item) else {
-                return "That item is no longer here.".into();
-            };
-            if items[item].weapon().is_none() {
-                "The weapon rack only holds weapons.".into()
-            } else if !rack.deposit(item, entry.loaded()) {
-                "The weapon rack is full.".into()
-            } else {
-                backpack
-                    .take_entry(key, 1)
-                    .expect("the backpack entry was validated");
-                String::new()
-            }
-        }
-        StorageRow::Rack(slot, item) => {
-            let Some((_, loaded)) = rack.get(slot).filter(|&(held, _)| held == item) else {
-                return "That rack slot no longer holds this weapon.".into();
-            };
-            if !backpack.deposit(item, 1, u32::from(loaded), items) {
-                return "The backpack cannot hold this item.".into();
-            }
-            rack.withdraw(slot).expect("the rack slot was validated");
-            String::new()
-        }
-        StorageRow::Entry(StorageSide::Chest, ..) => "Choose a weapon on the rack.".into(),
-    }
-}
-
 fn refresh(
     items: Res<Items>,
     active: Res<ActiveChest>,
@@ -1080,118 +1068,6 @@ fn scroll(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use plutonian_game::content::test_items;
-
-    #[test]
-    fn unique_items_store_in_and_retrieve_from_chests() {
-        let mut chest = Inventory::default();
-        let mut backpack = Inventory::default();
-        assert!(backpack.add(ItemKind::CellarKey, 1, test_items()));
-        let key = backpack
-            .entries_of(ItemKind::CellarKey)
-            .next()
-            .expect("carried key")
-            .key;
-        assert_eq!(
-            transfer_chest(
-                &mut chest,
-                &mut backpack,
-                StorageSide::Backpack,
-                ItemKind::CellarKey,
-                key,
-                TransferAmount::One,
-            ),
-            "",
-            "storing the issued key succeeds"
-        );
-        assert_eq!(backpack.count(ItemKind::CellarKey), 0, "no longer carried");
-        assert_eq!(chest.count(ItemKind::CellarKey), 1, "stored exactly once");
-        let chest_key = chest
-            .entries_of(ItemKind::CellarKey)
-            .next()
-            .expect("stored key")
-            .key;
-        assert_eq!(
-            transfer_chest(
-                &mut chest,
-                &mut backpack,
-                StorageSide::Chest,
-                ItemKind::CellarKey,
-                chest_key,
-                TransferAmount::One,
-            ),
-            "",
-            "retrieving the stored key succeeds"
-        );
-        assert_eq!(backpack.count(ItemKind::CellarKey), 1);
-        assert_eq!(chest.count(ItemKind::CellarKey), 0);
-    }
-
-    #[test]
-    fn rack_moves_the_selected_pistol_in_both_directions() {
-        let mut rack = WeaponRackStorage::default();
-        let mut backpack = Inventory::default();
-        let item = ItemKind::ScatterPistol;
-        assert!(backpack.deposit(item, 2, 1, test_items()));
-        let loaded = backpack.entries_of(item).next().expect("loaded pistol").key;
-        let empty = backpack.entries_of(item).last().expect("empty pistol").key;
-        for key in [empty, loaded] {
-            let stored = transfer_rack(
-                test_items(),
-                &mut rack,
-                &mut backpack,
-                StorageRow::Entry(StorageSide::Backpack, item, key),
-            );
-            assert!(stored.is_empty());
-            assert!(backpack.entry(key).is_none());
-        }
-        assert_eq!(rack.get(0), Some((item, false)));
-        assert_eq!(rack.get(1), Some((item, true)));
-
-        let withdrawn = transfer_rack(
-            test_items(),
-            &mut rack,
-            &mut backpack,
-            StorageRow::Rack(0, item),
-        );
-        assert!(withdrawn.is_empty());
-        assert_eq!(rack.get(0), None);
-        assert_eq!(rack.get(1), Some((item, true)));
-        assert_eq!(backpack.count(item), 1);
-        assert_eq!(backpack.loaded_count(item), 0);
-        assert!(
-            transfer_rack(
-                test_items(),
-                &mut rack,
-                &mut backpack,
-                StorageRow::Rack(1, item),
-            )
-            .is_empty()
-        );
-        assert_eq!(backpack.count(item), 2);
-        assert_eq!(backpack.loaded_count(item), 1);
-    }
-
-    #[test]
-    fn rejected_withdrawal_keeps_the_loaded_weapon_on_the_rack() {
-        let mut rack = WeaponRackStorage::default();
-        assert!(rack.deposit(ItemKind::MethaneMusket, true));
-        let mut backpack = Inventory {
-            next_key: u32::MAX,
-            ..default()
-        };
-
-        let message = transfer_rack(
-            test_items(),
-            &mut rack,
-            &mut backpack,
-            StorageRow::Rack(0, ItemKind::MethaneMusket),
-        );
-        assert_eq!(message, "The backpack cannot hold this item.");
-        assert_eq!(rack.get(0), Some((ItemKind::MethaneMusket, true)));
-        assert_eq!(backpack.count(ItemKind::MethaneMusket), 0);
-        assert_eq!(backpack.loaded_count(ItemKind::MethaneMusket), 0);
-    }
 
     fn entry(side: StorageSide, key: u32) -> StorageRow {
         StorageRow::Entry(side, ItemKind::Battery, InventoryKey(key))
@@ -1423,7 +1299,7 @@ mod tests {
         );
         assert!(world.get_entity(take_empty).is_err());
         let bag = world.actor_data::<Inventory>();
-        assert_eq!(bag.loaded_count(item), 0);
+        assert_eq!(bag.count(item), 1);
         let key = bag.entries_of(item).next().expect("withdrawn pistol").key;
         let store = button(
             world,
@@ -1434,38 +1310,20 @@ mod tests {
         click(world, store);
         let chest = world.resource::<ChestStorage>().get(ChestId::Lamp);
         assert_eq!(chest.count(item), 2);
-        assert!(
-            chest
-                .entry(loaded)
-                .expect("original loaded pistol")
-                .loaded()
-        );
-        assert!(chest.entry(empty).is_none());
-        assert_eq!(chest.entry(stack).expect("untouched stack").quantity(), 2);
+        assert_eq!(world.actor_data::<Inventory>().count(item), 0);
     }
 
     #[test]
-    fn weapon_rack_only_accepts_weapons_and_holds_one_per_slot() {
-        use plutonian_game::storage::{WeaponRack, WeaponRackStorage};
-
+    fn weapon_rack_buttons_transfer_through_the_storage_observer() {
         let mut app = storage_test_app();
         let world = app.world_mut();
         world.spawn((WeaponRack, Transform::from_xyz(0.0, 0.0, -1.0)));
-        {
-            let mut inventory = world.actor_data_mut::<Inventory>();
-            assert!(inventory.add(ItemKind::Battery, 1, plutonian_game::content::test_items()));
-            assert!(inventory.add(
-                ItemKind::FieldSpear,
-                1,
-                plutonian_game::content::test_items()
-            ));
-            assert!(inventory.add(ItemKind::Trident, 1, plutonian_game::content::test_items()));
-            assert!(inventory.add(
-                ItemKind::Shortsword,
-                1,
-                plutonian_game::content::test_items()
-            ));
-        }
+        let item = ItemKind::FieldSpear;
+        assert!(world.actor_data_mut::<Inventory>().add(
+            item,
+            1,
+            plutonian_game::content::test_items()
+        ));
         let click = |app: &mut App, action| {
             let world = app.world_mut();
             let button = world
@@ -1477,13 +1335,13 @@ mod tests {
             world.trigger(plutonian_game::interaction::pointer_click(button));
             world.flush();
         };
-        let store = |app: &App, item| {
+        let store = |app: &App| {
             let key = app
                 .world()
                 .actor_data::<Inventory>()
                 .entries_of(item)
                 .next()
-                .expect("backpack item")
+                .expect("backpack weapon")
                 .key;
             StorageAction::Transfer(
                 StorageRow::Entry(StorageSide::Backpack, item, key),
@@ -1493,53 +1351,20 @@ mod tests {
 
         plutonian_game::interaction::test_support::press_interact(&mut app);
         assert!(app.world().resource::<ActiveRack>().0.is_some());
-        let battery = store(&app, ItemKind::Battery);
-        let spear = store(&app, ItemKind::FieldSpear);
-        let trident = store(&app, ItemKind::Trident);
-        let sword = store(&app, ItemKind::Shortsword);
-        click(&mut app, battery);
+        let store_action = store(&app);
+        click(&mut app, store_action);
         assert_eq!(
-            app.world()
-                .actor_data::<Inventory>()
-                .count(ItemKind::Battery),
-            1,
-            "a non-weapon must stay in the backpack"
-        );
-        assert!(
-            app.world()
-                .resource::<WeaponRackStorage>()
-                .slots
-                .iter()
-                .all(Option::is_none)
-        );
-
-        click(&mut app, spear);
-        click(&mut app, trident);
-        assert_eq!(
-            app.world().resource::<WeaponRackStorage>().slots,
-            [Some(ItemKind::FieldSpear), Some(ItemKind::Trident)]
-        );
-        click(&mut app, sword);
-        assert_eq!(
-            app.world()
-                .actor_data::<Inventory>()
-                .count(ItemKind::Shortsword),
-            1,
-            "a third weapon must stay in the backpack while both slots are full"
+            app.world().resource::<WeaponRackStorage>().get(0),
+            Some((item, false))
         );
 
         app.update();
         click(
             &mut app,
-            StorageAction::Transfer(
-                StorageRow::Rack(0, ItemKind::FieldSpear),
-                TransferAmount::One,
-            ),
+            StorageAction::Transfer(StorageRow::Rack(0, item), TransferAmount::One),
         );
-        assert_eq!(
-            app.world().resource::<WeaponRackStorage>().slots,
-            [None, Some(ItemKind::Trident)]
-        );
+        assert_eq!(app.world().resource::<WeaponRackStorage>().get(0), None);
+        assert_eq!(app.world().actor_data::<Inventory>().count(item), 1);
         click(&mut app, StorageAction::Close);
         app.update();
         assert_eq!(app.world().resource::<ActiveRack>().0, None);

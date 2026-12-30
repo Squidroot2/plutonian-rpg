@@ -177,6 +177,9 @@ pub struct AreaPointLightDefinition {
     /// Optional descriptive scene name.
     #[serde(default)]
     pub name: Option<String>,
+    /// Whether standalone exterior art previews include this Nivalis light.
+    #[serde(default)]
+    pub outpost_preview: bool,
 }
 
 /// One crafting station or cooking pot placed in an Area's local coordinates.

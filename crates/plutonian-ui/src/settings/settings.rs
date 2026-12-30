@@ -4249,7 +4249,7 @@ mod tests {
     }
 
     /// A paused app with Settings open on the isolated config, a key light
-    /// as `spawn_lights` spawns it (the High defaults), the shadowless
+    /// as `spawn_sky_lights` spawns it (the High defaults), the shadowless
     /// aurora fill, and an interior point light, plus the fill and interior
     /// fields captured before any preference change.
     fn directional_pause_fixture(

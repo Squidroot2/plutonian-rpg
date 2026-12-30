@@ -2295,6 +2295,7 @@ fn assert_broodmother_defeat_loot_drones_renewal_and_checkpoint_reload(
             .expect("corpse loot take button")
             .0;
         world.trigger(pointer_click(button));
+        world.flush();
     }
     tap_key(app, KeyCode::Escape, "");
     assert!(
