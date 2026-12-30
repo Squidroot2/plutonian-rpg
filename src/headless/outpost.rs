@@ -1,18 +1,18 @@
 use super::{playing_game, queue_key, sprint_to_waypoint, step_until, tap_key};
 use crate::guard::guard_home;
+use crate::headless_harness::{deposit_to_storage, withdraw_from_storage};
 use crate::{
     GameState,
     combat::Hit,
     content::Placements,
     guard::{GuardPost, OUTPOST_GROUP},
     hostility::Hostility,
-    interaction::{INTERACT_HEIGHT, INTERACT_RANGE, InteractionTarget, Nearby, pointer_click},
+    interaction::{INTERACT_HEIGHT, INTERACT_RANGE, InteractionTarget, Nearby},
     inventory::{Inventory, ItemKind},
     loading::PendingScene,
     player::{Player, PlayerWorldExt},
     quest::{QuestAction, QuestJournal},
     storage::{ChestId, ChestStorage, RACK_POSITION, RackDisplay, WeaponRack, WeaponRackStorage},
-    ui::storage_ui::{StorageAction, StorageSide, TransferAmount},
     world::WorldLayout,
     worm::{GROUND_OFFSET, Worm},
 };
@@ -127,7 +127,7 @@ fn all_three_tent_chests_are_reachable_and_keep_their_contents() {
         let stock = world.resource::<ChestStorage>().get(chest).count(item);
         let bag = world.actor_data::<Inventory>().count(item);
         assert!(stock > 0, "{chest:?} must start with {item:?}");
-        transfer(&mut app, StorageSide::Chest, item);
+        withdraw_from_storage(&mut app, item);
         assert_eq!(app.world().actor_data::<Inventory>().count(item), bag + 1);
         assert_eq!(
             app.world()
@@ -145,7 +145,7 @@ fn all_three_tent_chests_are_reachable_and_keep_their_contents() {
                 .count(item),
             stock - 1
         );
-        transfer(&mut app, StorageSide::Backpack, item);
+        deposit_to_storage(&mut app, item);
         assert_eq!(app.world().actor_data::<Inventory>().count(item), bag);
         assert_eq!(
             app.world()
@@ -184,12 +184,12 @@ fn the_barracks_rack_opens_from_the_aisle_and_shows_only_deposited_weapons() {
     );
 
     for item in [ItemKind::FieldSpear, ItemKind::Trident] {
-        transfer(&mut app, StorageSide::Backpack, item);
+        deposit_to_storage(&mut app, item);
     }
     step_until(&mut app, 100, |world| {
         rack_displays(world, rack) == [(0, ItemKind::FieldSpear), (1, ItemKind::Trident)]
     });
-    transfer(&mut app, StorageSide::Chest, ItemKind::FieldSpear);
+    withdraw_from_storage(&mut app, ItemKind::FieldSpear);
     app.update();
     assert_eq!(
         rack_displays(app.world_mut(), rack),
@@ -199,20 +199,6 @@ fn the_barracks_rack_opens_from_the_aisle_and_shows_only_deposited_weapons() {
         app.world().resource::<WeaponRackStorage>().slots,
         [None, Some(ItemKind::Trident)]
     );
-}
-
-fn transfer(app: &mut App, side: StorageSide, item: ItemKind) {
-    let world = app.world_mut();
-    let button = world
-        .query::<(Entity, &StorageAction)>()
-        .iter(world)
-        .find(|(_, action)| {
-            matches!(action, StorageAction::Transfer(row, TransferAmount::One) if row.side() == side && row.item() == item)
-        })
-        .expect("storage transfer button")
-        .0;
-    world.trigger(pointer_click(button));
-    world.flush();
 }
 
 fn rack_displays(world: &mut World, rack: Entity) -> Vec<(usize, ItemKind)> {
@@ -522,9 +508,9 @@ fn hitting_any_outpost_actor_raises_the_alarm_after_every_way_of_spawning_them()
     // Combat from those hits would block the hatch, so leave from a clean session.
     super::load_session(&mut app);
     super::power_relay(app.world_mut());
-    super::use_dungeon(&mut app, crate::dungeon::DungeonTarget::Hatch);
+    super::use_portal(&mut app, crate::world::AreaId::NivalisBasin, "hatch");
     super::wait_for_transfer(&mut app, crate::world::AreaId::OldRelay);
-    super::use_portal(&mut app, "exit");
+    super::use_portal(&mut app, crate::world::AreaId::OldRelay, "exit");
     super::wait_for_transfer(&mut app, crate::world::AreaId::NivalisBasin);
     assert_each_outpost_actor_raises_the_alarm(&mut app);
 
@@ -574,7 +560,7 @@ fn shipped_worms_are_grounded_and_leave_the_surface_route_clear() {
         )
         .expect("shipped worm sites must be ready to probe");
     super::power_relay(app.world_mut());
-    super::use_dungeon(&mut app, crate::dungeon::DungeonTarget::Hatch);
+    super::use_portal(&mut app, crate::world::AreaId::NivalisBasin, "hatch");
     super::wait_for_transfer(&mut app, crate::world::AreaId::OldRelay);
     app.world_mut()
         .run_system_once_with(check_worm_sites, ["relay_junction_worm"])

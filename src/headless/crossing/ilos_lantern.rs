@@ -8,10 +8,9 @@ use crate::{
     content::{ContentId, ItemKind, Items, NpcId, PlacedPickup},
     dialogue::{Dialogue, Screen},
     headless_harness::{
-        SleepMenuChoice, encounter, gather_pickup, load_session, place_player, sleep_through_menu,
-        step_until, tap_key,
+        SleepMenuChoice, deposit_to_storage, encounter, gather_pickup, load_session, place_player,
+        sleep_through_menu, step_until, tap_key, withdraw_from_storage,
     },
-    interaction::pointer_click,
     inventory::{DropRequest, Inventory},
     lantern::{LANTERN_LIGHT_RANGE_M, LanternLight, LanternState, RestoreLantern, WornLantern},
     player::{PLAYER_GROUND_OFFSET, PlayerWorldExt},
@@ -20,10 +19,7 @@ use crate::{
     storage::{ChestId, ChestStorage},
     trading::item_prices,
     ui::{
-        lantern_tips::LANTERN_TIP_ID,
-        settings::TutorialsEnabled,
-        storage_ui::{StorageAction, StorageRow, StorageSide, TransferAmount},
-        tutorial::TutorialTips,
+        lantern_tips::LANTERN_TIP_ID, settings::TutorialsEnabled, tutorial::TutorialTips,
         tutorial_popup::TutorialPopupRow,
     },
 };
@@ -303,20 +299,7 @@ fn assert_lantern_refuses_drop_sale_and_storage(app: &mut App, items: &Items) {
         GameState::Storage,
         "interacting with Lamp chest must open storage"
     );
-    let store_button = app
-        .world_mut()
-        .query::<(Entity, &StorageAction)>()
-        .iter(app.world())
-        .find_map(|(entity, &action)| {
-            (action
-                == StorageAction::Transfer(
-                    StorageRow::Entry(StorageSide::Backpack, ItemKind::IlosLantern, lantern_key),
-                    TransferAmount::One,
-                ))
-            .then_some(entity)
-        })
-        .expect("backpack lantern transfer button exists in storage UI");
-    app.world_mut().trigger(pointer_click(store_button));
+    deposit_to_storage(app, ItemKind::IlosLantern);
     app.update();
     assert_eq!(
         app.world()
@@ -333,19 +316,7 @@ fn assert_lantern_refuses_drop_sale_and_storage(app: &mut App, items: &Items) {
         1,
         "the chest holds the single lantern copy"
     );
-    let retrieve_button = app
-        .world_mut()
-        .query::<(Entity, &StorageAction)>()
-        .iter(app.world())
-        .find_map(|(entity, &action)| match action {
-            StorageAction::Transfer(
-                StorageRow::Entry(StorageSide::Chest, ItemKind::IlosLantern, _),
-                TransferAmount::One,
-            ) => Some(entity),
-            _ => None,
-        })
-        .expect("chest lantern transfer button exists in storage UI");
-    app.world_mut().trigger(pointer_click(retrieve_button));
+    withdraw_from_storage(app, ItemKind::IlosLantern);
     app.update();
     assert_eq!(
         app.world()
@@ -362,15 +333,10 @@ fn assert_lantern_refuses_drop_sale_and_storage(app: &mut App, items: &Items) {
         0,
         "the chest no longer holds a copy"
     );
-    let close_button = app
-        .world_mut()
-        .query::<(Entity, &StorageAction)>()
-        .iter(app.world())
-        .find_map(|(entity, &action)| (action == StorageAction::Close).then_some(entity))
-        .expect("storage close button");
-    app.world_mut().trigger(pointer_click(close_button));
-    app.update();
-    app.update();
+    tap_key(app, KeyCode::Escape, "");
+    step_until(app, 60, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::Playing
+    });
     assert_eq!(
         *app.world().resource::<State<GameState>>().get(),
         GameState::Playing

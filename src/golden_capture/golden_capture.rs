@@ -13,16 +13,15 @@ use crate::{
     },
     headless_harness::{
         encounter, game, gather_pickup, load_session, place_player, save_at_checkpoint_bed,
-        step_until, tap_key, wait_for_playable_area,
+        step_until, take_corpse_stack, tap_key, wait_for_playable_area,
     },
-    interaction::{CorpseLoot, InteractionTarget, Nearby, pointer_click},
+    interaction::{CorpseLoot, InteractionTarget, Nearby},
     player::{
         NewAppearance, NewBackground, NewPlayerName, PLAYER_GROUND_OFFSET, PlayerAppearance,
         PlayerWorldExt,
     },
     quest::{QuestAction, QuestJournal},
     save::{EncounterId, RespawnClock, RunSave, SaveNotice, SaveSlot},
-    ui::loot_ui::LootAction,
     world::{AreaId, WorldLayout},
     worm_nest::{INTERIOR_EXIT_LOCAL, REVEAL_POINT_LOCAL, SURFACE_ENTRANCE, SURFACE_RETURN_LEDGE},
 };
@@ -315,14 +314,7 @@ fn defeat_and_loot_in_nest(app: &mut App, encounter_id: &str) {
         Some((target, InteractionTarget::Corpse))
     );
     tap_key(app, KeyCode::KeyE, "e");
-    let take_all = app
-        .world_mut()
-        .query::<(Entity, &LootAction)>()
-        .iter(app.world())
-        .find(|(_, action)| **action == LootAction::Take(0))
-        .expect("corpse loot Take(0) button")
-        .0;
-    app.world_mut().trigger(pointer_click(take_all));
+    take_corpse_stack(app, target, 0);
     tap_key(app, KeyCode::Escape, "");
 }
 

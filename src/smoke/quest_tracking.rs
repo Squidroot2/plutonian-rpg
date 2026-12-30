@@ -423,10 +423,7 @@ fn drive_intro_and_untracked(ctx: &mut PlayingContext) {
         QuestTrackingCheck::InspectHatch
             if matches!(
                 ctx.nearby.0,
-                Some((
-                    _,
-                    InteractionTarget::Dungeon(crate::dungeon::DungeonTarget::Hatch)
-                ))
+                Some((_, InteractionTarget::Portal(key))) if key.as_str() == "hatch"
             ) =>
         {
             ctx.keys.press(KeyCode::KeyE);

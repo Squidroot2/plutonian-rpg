@@ -750,14 +750,14 @@ fn sleeping_heals_in_place_until_disposable_encounters_are_due_for_renewal() {
     let wounded_id = EncounterId::Added(crate::content::ContentId::new("far_trail_worm"));
     let relay_id = EncounterId::Added(crate::content::ContentId::new("relay_roach"));
     super::power_relay(app.world_mut());
-    super::use_dungeon(&mut app, DungeonTarget::Hatch);
+    super::use_portal(&mut app, AreaId::NivalisBasin, "hatch");
     super::wait_for_transfer(&mut app, AreaId::OldRelay);
     let relay = encounter(app.world_mut(), relay_id);
     app.world_mut()
         .get_mut::<Health>(relay)
         .expect("roach health")
         .set_current(1.0);
-    super::use_portal(&mut app, "exit");
+    super::use_portal(&mut app, AreaId::OldRelay, "exit");
     super::wait_for_transfer(&mut app, AreaId::NivalisBasin);
     outpost::place_player(&mut app, WorldLayout::Campaign.start());
     let world = app.world_mut();
@@ -843,7 +843,7 @@ fn sleeping_heals_in_place_until_disposable_encounters_are_due_for_renewal() {
     });
     app.update();
     super::assert_resident(app.world_mut(), AreaId::NivalisBasin);
-    super::use_dungeon(&mut app, DungeonTarget::Hatch);
+    super::use_portal(&mut app, AreaId::NivalisBasin, "hatch");
     super::wait_for_transfer(&mut app, AreaId::OldRelay);
     let restored = encounter(app.world_mut(), relay_id);
     assert_ne!(restored, relay);
@@ -923,9 +923,9 @@ fn gathered_tuber_plants_stay_gathered_across_a_save_and_return_on_their_own_sch
         app.world().actor_data::<Inventory>().count(ItemKind::Tuber),
         2
     );
-    super::use_portal(&mut app, "worm_nest_entrance");
+    super::use_portal(&mut app, AreaId::NivalisBasin, "worm_nest_entrance");
     super::wait_for_transfer(&mut app, AreaId::WormNest);
-    super::use_portal(&mut app, "worm_nest_exit");
+    super::use_portal(&mut app, AreaId::WormNest, "worm_nest_exit");
     super::wait_for_transfer(&mut app, AreaId::NivalisBasin);
     for id in [first, second, seam] {
         assert_eq!(
@@ -1173,7 +1173,7 @@ fn authored_pickups_rest_on_walkable_ground() {
          starting gear comes from the background and world pickups are authored, found {scattered:?}"
     );
     assert_authored_pickups_grounded(app.world_mut());
-    super::use_portal(&mut app, "trapper_pass_entrance");
+    super::use_portal(&mut app, AreaId::NivalisBasin, "trapper_pass_entrance");
     super::wait_for_transfer(&mut app, AreaId::TrapperRidge);
     assert_authored_pickups_grounded(app.world_mut());
 }
@@ -1380,7 +1380,7 @@ pub(super) fn placed_count(app: &mut App, id: crate::content::ContentId) -> usiz
 /// Take the Clara pass to the abbey, plain-sleep at the guest bed until
 /// `deadline`, and take the pass back to Nivalis Basin.
 fn sleep_away_in_clara_abbey(app: &mut App, deadline: u32) {
-    super::use_portal(app, "clara_pass_entrance");
+    super::use_portal(app, AreaId::NivalisBasin, "clara_pass_entrance");
     super::wait_for_transfer(app, AreaId::ClaraAbbey);
     let arrival = crate::save::checkpoint_origin(
         app.world().resource::<crate::content::Areas>(),
@@ -1396,7 +1396,7 @@ fn sleep_away_in_clara_abbey(app: &mut App, deadline: u32) {
             SleepMenuChoice::Sleep,
         );
     }
-    super::use_portal(app, "clara_pass_exit");
+    super::use_portal(app, AreaId::ClaraAbbey, "clara_pass_exit");
     super::wait_for_transfer(app, AreaId::NivalisBasin);
 }
 
@@ -1530,7 +1530,7 @@ fn bed_save_death_and_reload_restore_the_world() {
         "the restored player should have no level-up effects"
     );
     super::assert_resident(app.world_mut(), AreaId::NivalisBasin);
-    super::use_dungeon(&mut app, DungeonTarget::Hatch);
+    super::use_portal(&mut app, AreaId::NivalisBasin, "hatch");
     super::wait_for_transfer(&mut app, AreaId::OldRelay);
     assert_reloaded_relay(app.world_mut());
     assert_eq!(
@@ -1546,7 +1546,7 @@ fn prepare_saved_state(app: &mut App) {
     assert!(rack.deposit(ItemKind::FieldSpear, false));
     assert!(rack.deposit(ItemKind::Trident, false));
     super::power_relay(world);
-    super::use_dungeon(app, DungeonTarget::Hatch);
+    super::use_portal(app, AreaId::NivalisBasin, "hatch");
     super::wait_for_transfer(app, AreaId::OldRelay);
     super::use_dungeon(app, DungeonTarget::Switch);
     step_until(app, 100, |world| {
@@ -1581,7 +1581,7 @@ fn prepare_saved_state(app: &mut App) {
             .clear();
         world.entity_mut(entity).insert(Dead).remove::<Collider>();
     }
-    super::use_portal(app, "exit");
+    super::use_portal(app, AreaId::OldRelay, "exit");
     super::wait_for_transfer(app, AreaId::NivalisBasin);
     outpost::place_player(app, WorldLayout::Campaign.start());
     let world = app.world_mut();

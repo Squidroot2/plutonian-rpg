@@ -13,6 +13,7 @@ use crate::{
 };
 use az::CheckedAs;
 use bevy::prelude::*;
+use serde::{Deserialize, Deserializer, de, de::value::StringDeserializer};
 use std::{
     fs::{self, OpenOptions},
     io::Write,
@@ -45,7 +46,8 @@ const BLOOM: &str = "bloom";
 const DIRECTIONAL_SHADOWS: &str = "directional_shadows";
 
 /// Player-selected directional shadow quality persisted in `config.toml`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "lowercase")]
 pub enum DirectionalShadowQuality {
     Off,
     Low,
@@ -90,7 +92,8 @@ impl DirectionalShadowQuality {
 }
 
 /// Player-selected bloom quality persisted in `config.toml`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "lowercase")]
 pub enum BloomQuality {
     Off,
     Low,
@@ -104,15 +107,6 @@ impl BloomQuality {
             Self::Off => "off",
             Self::Low => "low",
             Self::High => "high",
-        }
-    }
-
-    pub(crate) fn from_config_value(value: &str) -> Option<Self> {
-        match value {
-            "off" => Some(Self::Off),
-            "low" => Some(Self::Low),
-            "high" => Some(Self::High),
-            _ => None,
         }
     }
 
@@ -135,10 +129,12 @@ impl BloomQuality {
 }
 
 /// Player-selected anti-aliasing preference persisted in `config.toml`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
 pub enum AntiAliasing {
     Off,
     #[default]
+    #[serde(rename = "msaa_4x")]
     Msaa4,
     Smaa,
     Taa,
@@ -151,16 +147,6 @@ impl AntiAliasing {
             Self::Msaa4 => "msaa_4x",
             Self::Smaa => "smaa",
             Self::Taa => "taa",
-        }
-    }
-
-    pub(crate) fn from_config_value(value: &str) -> Option<Self> {
-        match value {
-            "off" => Some(Self::Off),
-            "msaa_4x" => Some(Self::Msaa4),
-            "smaa" => Some(Self::Smaa),
-            "taa" => Some(Self::Taa),
-            _ => None,
         }
     }
 
@@ -191,7 +177,256 @@ const CONFIG_HEADER: &str = "# Plutonian configuration. Safe to edit by hand.\n#
 #[derive(Resource, Clone)]
 pub struct ConfigFile(pub Option<PathBuf>);
 
+/// All player preferences decoded from one `config.toml` document.
+///
+/// This value contains only configuration data; it has no Bevy lifecycle or
+/// presentation state.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct UserConfig {
+    #[serde(deserialize_with = "deserialize_keybinds")]
+    pub keybinds: Keybinds,
+    #[serde(deserialize_with = "deserialize_master_volume")]
+    pub master_volume: f32,
+    #[serde(deserialize_with = "deserialize_music_volume")]
+    pub music_volume: f32,
+    #[serde(deserialize_with = "deserialize_effects_volume")]
+    pub effects_volume: f32,
+    #[serde(deserialize_with = "deserialize_mouse_sensitivity")]
+    pub mouse_sensitivity: f32,
+    #[serde(deserialize_with = "deserialize_vsync")]
+    pub vsync: bool,
+    #[serde(deserialize_with = "deserialize_anti_aliasing")]
+    pub anti_aliasing: AntiAliasing,
+    #[serde(deserialize_with = "deserialize_auto_track_new_quests")]
+    pub auto_track_new_quests: bool,
+    #[serde(deserialize_with = "deserialize_tutorials")]
+    pub tutorials: bool,
+    #[serde(deserialize_with = "deserialize_ssao")]
+    pub ssao: bool,
+    #[serde(deserialize_with = "deserialize_bloom")]
+    pub bloom: BloomQuality,
+    #[serde(deserialize_with = "deserialize_directional_shadows")]
+    pub directional_shadows: DirectionalShadowQuality,
+}
+
+fn deserialize_keybinds<'de, D>(deserializer: D) -> Result<Keybinds, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let table = toml::Table::deserialize(deserializer).map_err(|_| {
+        <D::Error as de::Error>::custom(format!("[{KEYBINDS_TABLE}] must be a table"))
+    })?;
+    parse_keybinds(&table).map_err(<D::Error as de::Error>::custom)
+}
+
+fn deserialize_string_enum<'de, D, T>(deserializer: D, field: &str) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    let raw = String::deserialize(deserializer)
+        .map_err(|_| <D::Error as de::Error>::custom(format!("{field} must be a string")))?;
+    T::deserialize(StringDeserializer::<D::Error>::new(raw))
+        .map_err(|error| <D::Error as de::Error>::custom(format!("invalid {field}: {error}")))
+}
+
+fn deserialize_anti_aliasing<'de, D>(deserializer: D) -> Result<AntiAliasing, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    deserialize_string_enum(deserializer, ANTI_ALIASING)
+}
+
+fn deserialize_bloom<'de, D>(deserializer: D) -> Result<BloomQuality, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    deserialize_string_enum(deserializer, BLOOM)
+}
+
+fn deserialize_directional_shadows<'de, D>(
+    deserializer: D,
+) -> Result<DirectionalShadowQuality, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    deserialize_string_enum(deserializer, DIRECTIONAL_SHADOWS)
+}
+
+fn deserialize_boolean<'de, D>(deserializer: D, field: &str) -> Result<bool, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    bool::deserialize(deserializer)
+        .map_err(|_| <D::Error as de::Error>::custom(format!("{field} must be a boolean")))
+}
+
+fn deserialize_vsync<'de, D>(deserializer: D) -> Result<bool, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    deserialize_boolean(deserializer, VSYNC)
+}
+
+fn deserialize_auto_track_new_quests<'de, D>(deserializer: D) -> Result<bool, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    deserialize_boolean(deserializer, AUTO_TRACK_NEW_QUESTS)
+}
+
+fn deserialize_tutorials<'de, D>(deserializer: D) -> Result<bool, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    deserialize_boolean(deserializer, TUTORIALS)
+}
+
+fn deserialize_ssao<'de, D>(deserializer: D) -> Result<bool, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    deserialize_boolean(deserializer, SSAO)
+}
+
+struct BoundedNumberVisitor {
+    field: &'static str,
+    min: f32,
+    max: f32,
+}
+
+impl BoundedNumberVisitor {
+    fn clamp(self, number: f64) -> f32 {
+        number
+            .clamp(f64::from(self.min), f64::from(self.max))
+            .checked_as::<f32>()
+            .expect("clamped setting fits in f32")
+    }
+}
+
+impl<'de> de::Visitor<'de> for BoundedNumberVisitor {
+    type Value = f32;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{} must be a number", self.field)
+    }
+
+    fn visit_i64<E>(self, value: i64) -> Result<Self::Value, E>
+    where
+        E: de::Error,
+    {
+        Ok(self.clamp(value.checked_as::<f64>().expect("TOML integers fit in f64")))
+    }
+
+    fn visit_u64<E>(self, value: u64) -> Result<Self::Value, E>
+    where
+        E: de::Error,
+    {
+        Ok(self.clamp(value.checked_as::<f64>().expect("TOML integers fit in f64")))
+    }
+
+    fn visit_f64<E>(self, value: f64) -> Result<Self::Value, E>
+    where
+        E: de::Error,
+    {
+        if value.is_nan() {
+            return Err(E::custom(format!(
+                "{} must be a number (NaN is not allowed)",
+                self.field
+            )));
+        }
+        Ok(self.clamp(value))
+    }
+}
+
+fn deserialize_bounded_number<'de, D>(
+    deserializer: D,
+    field: &'static str,
+    min: f32,
+    max: f32,
+) -> Result<f32, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    deserializer.deserialize_any(BoundedNumberVisitor { field, min, max })
+}
+
+fn deserialize_master_volume<'de, D>(deserializer: D) -> Result<f32, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    deserialize_volume(deserializer, MASTER_VOLUME)
+}
+
+fn deserialize_music_volume<'de, D>(deserializer: D) -> Result<f32, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    deserialize_volume(deserializer, MUSIC_VOLUME)
+}
+
+fn deserialize_effects_volume<'de, D>(deserializer: D) -> Result<f32, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    deserialize_volume(deserializer, EFFECTS_VOLUME)
+}
+
+fn deserialize_volume<'de, D>(deserializer: D, field: &'static str) -> Result<f32, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    deserialize_bounded_number(deserializer, field, 0.0, 1.0)
+}
+
+fn deserialize_mouse_sensitivity<'de, D>(deserializer: D) -> Result<f32, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    deserialize_bounded_number(
+        deserializer,
+        MOUSE_SENSITIVITY,
+        MIN_MOUSE_SENSITIVITY,
+        MAX_MOUSE_SENSITIVITY,
+    )
+}
+
+impl Default for UserConfig {
+    fn default() -> Self {
+        Self {
+            keybinds: Keybinds::default(),
+            master_volume: DEFAULT_MASTER_VOLUME,
+            music_volume: DEFAULT_MUSIC_VOLUME,
+            effects_volume: DEFAULT_EFFECTS_VOLUME,
+            mouse_sensitivity: DEFAULT_MOUSE_SENSITIVITY,
+            vsync: DEFAULT_VSYNC,
+            anti_aliasing: AntiAliasing::default(),
+            auto_track_new_quests: DEFAULT_AUTO_TRACK_NEW_QUESTS,
+            tutorials: DEFAULT_TUTORIALS,
+            ssao: crate::camera::DEFAULT_SSAO_ENABLED,
+            bloom: BloomQuality::default(),
+            directional_shadows: DirectionalShadowQuality::default(),
+        }
+    }
+}
+
 impl ConfigFile {
+    /// Decode the complete config document once, using defaults when no file
+    /// is configured or the selected file has not been created yet.
+    pub fn load(&self) -> UserConfig {
+        let Some(path) = self.0.as_deref() else {
+            return UserConfig::default();
+        };
+        read_document(path)
+            .and_then(|document| {
+                document
+                    .try_into::<UserConfig>()
+                    .map_err(|error| format!("TOML decode error: {error}"))
+            })
+            .unwrap_or_else(|problem| broken_config(path, problem))
+    }
+
     pub fn save(&self, bindings: &Keybinds) {
         save_keybinds(self.0.as_deref(), bindings);
     }
@@ -273,170 +508,64 @@ impl ConfigFile {
     }
 }
 
+fn load_user_config(path: Option<&Path>) -> UserConfig {
+    ConfigFile(path.map(Path::to_path_buf)).load()
+}
+
 pub fn load_master_volume(path: Option<&Path>) -> f32 {
-    load_volume(path, MASTER_VOLUME, DEFAULT_MASTER_VOLUME)
+    load_user_config(path).master_volume
 }
 
 pub fn load_music_volume(path: Option<&Path>) -> f32 {
-    load_volume(path, MUSIC_VOLUME, DEFAULT_MUSIC_VOLUME)
+    load_user_config(path).music_volume
 }
 
 pub fn load_effects_volume(path: Option<&Path>) -> f32 {
-    load_volume(path, EFFECTS_VOLUME, DEFAULT_EFFECTS_VOLUME)
+    load_user_config(path).effects_volume
 }
 
 pub fn load_mouse_sensitivity(path: Option<&Path>) -> f32 {
-    load_number(
-        path,
-        MOUSE_SENSITIVITY,
-        DEFAULT_MOUSE_SENSITIVITY,
-        (MIN_MOUSE_SENSITIVITY, MAX_MOUSE_SENSITIVITY),
-    )
-}
-
-/// Every volume level shares Master's rules,
-/// so a mix saved by an older build loads unchanged.
-fn load_volume(path: Option<&Path>, key: &str, default: f32) -> f32 {
-    load_number(path, key, default, (0.0, 1.0))
-}
-
-/// Load one bounded number: a missing file or key takes the default,
-/// out-of-range numbers clamp, and anything else (`nan` included) is a
-/// broken config.
-fn load_number(path: Option<&Path>, key: &str, default: f32, (min, max): (f32, f32)) -> f32 {
-    let Some(path) = path.filter(|path| path.exists()) else {
-        return default;
-    };
-    let result: Result<f32, String> = (|| {
-        let text = fs::read_to_string(path)
-            .map_err(|error| format!("could not read the file: {error}"))?;
-        let document: toml::Table = text
-            .parse()
-            .map_err(|error| format!("TOML parse error: {error}"))?;
-        let Some(value) = document.get(key) else {
-            return Ok(default);
-        };
-        let number = value
-            .as_float()
-            .or_else(|| {
-                value
-                    .as_integer()
-                    .map(|value| value.checked_as::<f64>().expect("TOML integers fit in f64"))
-            })
-            .filter(|number| !number.is_nan())
-            .ok_or_else(|| format!("{key} must be a number"))?;
-        Ok(number
-            .clamp(f64::from(min), f64::from(max))
-            .checked_as::<f32>()
-            .expect("clamped setting fits in f32"))
-    })();
-    result.unwrap_or_else(|problem| broken_config(path, problem))
+    load_user_config(path).mouse_sensitivity
 }
 
 pub fn load_vsync(path: Option<&Path>) -> bool {
-    load_boolean(path, VSYNC, DEFAULT_VSYNC)
+    load_user_config(path).vsync
 }
 
 pub fn load_anti_aliasing(path: Option<&Path>) -> AntiAliasing {
-    let Some(path) = path.filter(|path| path.exists()) else {
-        return AntiAliasing::default();
-    };
-    let result: Result<AntiAliasing, String> = (|| {
-        let text = fs::read_to_string(path)
-            .map_err(|error| format!("could not read the file: {error}"))?;
-        let document: toml::Table = text
-            .parse()
-            .map_err(|error| format!("TOML parse error: {error}"))?;
-        let Some(value) = document.get(ANTI_ALIASING) else {
-            return Ok(AntiAliasing::default());
-        };
-        let raw = value.as_str().ok_or_else(|| {
-            format!("{ANTI_ALIASING} must be a string ('off', 'msaa_4x', 'smaa', or 'taa')")
-        })?;
-        AntiAliasing::from_config_value(raw).ok_or_else(|| {
-            format!("unknown {ANTI_ALIASING} '{raw}': expected 'off', 'msaa_4x', 'smaa', or 'taa'")
-        })
-    })();
-    result.unwrap_or_else(|problem| broken_config(path, problem))
+    load_user_config(path).anti_aliasing
 }
 
 pub fn load_auto_track_new_quests(path: Option<&Path>) -> bool {
-    load_boolean(path, AUTO_TRACK_NEW_QUESTS, DEFAULT_AUTO_TRACK_NEW_QUESTS)
+    load_user_config(path).auto_track_new_quests
 }
 
 pub fn load_tutorials(path: Option<&Path>) -> bool {
-    load_boolean(path, TUTORIALS, DEFAULT_TUTORIALS)
+    load_user_config(path).tutorials
 }
 
-/// Load the SSAO preference, defaulting to the renderer's default state
-/// when the key is absent.
 pub fn load_ssao(path: Option<&Path>) -> bool {
-    load_boolean(path, SSAO, crate::camera::DEFAULT_SSAO_ENABLED)
+    load_user_config(path).ssao
 }
 
 pub fn load_bloom(path: Option<&Path>) -> BloomQuality {
-    let Some(path) = path.filter(|path| path.exists()) else {
-        return BloomQuality::default();
-    };
-    let result: Result<BloomQuality, String> = (|| {
-        let text = fs::read_to_string(path)
-            .map_err(|error| format!("could not read the file: {error}"))?;
-        let document: toml::Table = text
-            .parse()
-            .map_err(|error| format!("TOML parse error: {error}"))?;
-        let Some(value) = document.get(BLOOM) else {
-            return Ok(BloomQuality::default());
-        };
-        let raw = value
-            .as_str()
-            .ok_or_else(|| format!("{BLOOM} must be a string ('off', 'low', or 'high')"))?;
-        BloomQuality::from_config_value(raw)
-            .ok_or_else(|| format!("unknown {BLOOM} '{raw}': expected 'off', 'low', or 'high'"))
-    })();
-    result.unwrap_or_else(|problem| broken_config(path, problem))
+    load_user_config(path).bloom
 }
 
 pub fn load_directional_shadows(path: Option<&Path>) -> DirectionalShadowQuality {
-    let Some(path) = path.filter(|path| path.exists()) else {
-        return DirectionalShadowQuality::default();
-    };
-    let result: Result<DirectionalShadowQuality, String> = (|| {
-        let text = fs::read_to_string(path)
-            .map_err(|error| format!("could not read the file: {error}"))?;
-        let document: toml::Table = text
-            .parse()
-            .map_err(|error| format!("TOML parse error: {error}"))?;
-        let Some(value) = document.get(DIRECTIONAL_SHADOWS) else {
-            return Ok(DirectionalShadowQuality::default());
-        };
-        let raw = value.as_str().ok_or_else(|| {
-            format!("{DIRECTIONAL_SHADOWS} must be a string ('off', 'low', or 'high')")
-        })?;
-        DirectionalShadowQuality::from_config_value(raw).ok_or_else(|| {
-            format!("unknown {DIRECTIONAL_SHADOWS} '{raw}': expected 'off', 'low', or 'high'")
-        })
-    })();
-    result.unwrap_or_else(|problem| broken_config(path, problem))
+    load_user_config(path).directional_shadows
 }
 
-fn load_boolean(path: Option<&Path>, key: &str, default: bool) -> bool {
-    let Some(path) = path.filter(|path| path.exists()) else {
-        return default;
+fn read_document(path: &Path) -> Result<toml::Table, String> {
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(toml::Table::new());
+        }
+        Err(error) => return Err(format!("could not read the file: {error}")),
     };
-    let result: Result<bool, String> = (|| {
-        let text = fs::read_to_string(path)
-            .map_err(|error| format!("could not read the file: {error}"))?;
-        let document: toml::Table = text
-            .parse()
-            .map_err(|error| format!("TOML parse error: {error}"))?;
-        let Some(value) = document.get(key) else {
-            return Ok(default);
-        };
-        value
-            .as_bool()
-            .ok_or_else(|| format!("{key} must be a boolean"))
-    })();
-    result.unwrap_or_else(|problem| broken_config(path, problem))
+    text.parse()
+        .map_err(|error| format!("TOML parse error: {error}"))
 }
 
 pub(crate) fn config_path() -> Option<PathBuf> {
@@ -461,21 +590,10 @@ pub fn select_config_file(smoke: bool, override_directory: Option<PathBuf>) -> O
     config_path()
 }
 
-/// Load the configured keybinds, falling back to defaults when no file
-/// exists or configuration is unavailable.
-/// A broken file panics with the file path, the specific problem,
-/// and the delete-to-reset remedy.
+/// Project the configured keybinds for callers that have not moved to
+/// `ConfigFile::load` yet.
 pub fn load_keybinds(path: Option<&Path>) -> Keybinds {
-    let Some(path) = path else {
-        return Keybinds::default();
-    };
-    if !path.exists() {
-        return Keybinds::default();
-    }
-    match try_load_keybinds(path) {
-        Ok(bindings) => bindings,
-        Err(problem) => broken_config(path, problem),
-    }
+    load_user_config(path).keybinds
 }
 
 fn broken_config(path: &Path, problem: impl std::fmt::Display) -> ! {
@@ -485,25 +603,10 @@ fn broken_config(path: &Path, problem: impl std::fmt::Display) -> ! {
     )
 }
 
-fn try_load_keybinds(path: &Path) -> Result<Keybinds, String> {
-    let text =
-        fs::read_to_string(path).map_err(|error| format!("could not read the file: {error}"))?;
-    parse_keybinds(&text)
-}
-
-/// Parse a config document, ignoring every top-level table except
-/// `[keybinds]`. Missing controls normally keep their defaults.
-fn parse_keybinds(text: &str) -> Result<Keybinds, String> {
-    let document: toml::Table = text
-        .parse()
-        .map_err(|error| format!("TOML parse error: {error}"))?;
+/// Decode bindings from the `[keybinds]` subtable.
+/// Missing controls normally keep their defaults.
+fn parse_keybinds(table: &toml::Table) -> Result<Keybinds, String> {
     let mut bindings = Keybinds::default();
-    let Some(table) = document.get(KEYBINDS_TABLE) else {
-        return Ok(bindings);
-    };
-    let table = table
-        .as_table()
-        .ok_or_else(|| format!("[{KEYBINDS_TABLE}] must be a table"))?;
     for (name, value) in table {
         let (control, primary, secondary) = parse_keybinds_entry(name, value)?;
         bindings.apply_config(control, primary, secondary);
@@ -591,42 +694,28 @@ fn parse_binding(control: Control, name: &str) -> Result<Option<Binding>, String
     })
 }
 
-/// Rewrite the file with the full current `[keybinds]` table,
-/// preserving any other top-level tables already in the file.
-/// Does nothing when configuration is unavailable.
-/// Writes through a temporary file beside the destination so a crash
-/// during a rebind cannot leave a half-written file.
+/// Replace the complete bindings table while preserving other current values.
 pub(crate) fn save_keybinds(path: Option<&Path>, bindings: &Keybinds) {
-    let Some(path) = path else {
-        return;
-    };
-    if let Err(error) = try_save_keybinds(path, bindings) {
-        warn!("Could not save config {}: {error}", path.display());
-    }
-}
-
-fn try_save_keybinds(path: &Path, bindings: &Keybinds) -> std::io::Result<()> {
-    let mut document = fs::read_to_string(path)
-        .ok()
-        .and_then(|text| text.parse::<toml::Table>().ok())
-        .unwrap_or_default();
-    document.insert(
-        KEYBINDS_TABLE.to_owned(),
+    save_value(
+        path,
+        KEYBINDS_TABLE,
         toml::Value::Table(keybinds_table(bindings)),
     );
-    write_document(path, document)
 }
 
+/// Replace one top-level setting in the latest on-disk document.
+/// Does nothing when configuration is unavailable.
+/// A read or parse failure leaves the file untouched and is reported to the
+/// player; successful edits use the same atomic replacement as startup writes.
 fn save_value(path: Option<&Path>, key: &str, value: toml::Value) {
     let Some(path) = path else {
         return;
     };
-    let mut document = fs::read_to_string(path)
-        .ok()
-        .and_then(|text| text.parse::<toml::Table>().ok())
-        .unwrap_or_default();
-    document.insert(key.to_owned(), value);
-    if let Err(error) = write_document(path, document) {
+    let result = read_document(path).and_then(|mut document| {
+        document.insert(key.to_owned(), value);
+        write_document(path, document).map_err(|error| format!("could not write the file: {error}"))
+    });
+    if let Err(error) = result {
         warn!("Could not save config {}: {error}", path.display());
     }
 }
@@ -697,6 +786,15 @@ mod tests {
         }
     }
 
+    fn load_config(path: Option<&Path>) -> UserConfig {
+        ConfigFile(path.map(Path::to_path_buf)).load()
+    }
+
+    fn load_text(path: &Path, text: &str) -> UserConfig {
+        fs::write(path, text).expect("write config document");
+        ConfigFile(Some(path.to_path_buf())).load()
+    }
+
     fn panic_message(path: &Path, loader: impl FnOnce() + std::panic::UnwindSafe) -> String {
         match std::panic::catch_unwind(loader) {
             Ok(()) => panic!("expected {} to panic", path.display()),
@@ -716,15 +814,59 @@ mod tests {
     fn missing_file_and_unavailable_configuration_load_defaults() {
         let dir = TestDirectory::new();
         assert_eq!(
-            load_keybinds(Some(&dir.file())),
-            Keybinds::default(),
+            load_config(Some(&dir.file())),
+            UserConfig::default(),
             "a first run without a file must load defaults"
         );
-        assert_eq!(load_keybinds(None), Keybinds::default());
+        assert!(
+            !dir.file().exists(),
+            "loading defaults must not create a file"
+        );
+        assert_eq!(load_config(None), UserConfig::default());
+    }
+
+    #[test]
+    fn one_document_loads_preferences_together_and_preserves_old_shortcut_precedence() {
+        let dir = TestDirectory::new();
+        fs::write(
+            dir.file(),
+            "master_volume = 1.4\nanti_aliasing = 'taa'\n[keybinds]\nmenu_up = 'KeyE'\njump = 'KeyJ'\n",
+        )
+        .expect("write a mixed config document");
+
+        let config = load_config(Some(&dir.file()));
+        assert_eq!(
+            config.keybinds.get(Control::Jump),
+            Some(Binding::Key(KeyCode::KeyJ))
+        );
+        assert_eq!(
+            config.keybinds.get(Control::MenuUp),
+            Some(Binding::Key(KeyCode::KeyE))
+        );
+        assert_eq!(config.keybinds.get(Control::MenuAction), None);
+        assert_eq!(
+            config.keybinds.get_secondary(Control::MenuAction),
+            Some(Binding::Key(KeyCode::Enter))
+        );
+        assert_eq!(config.master_volume, 1.0);
+        assert_eq!(config.anti_aliasing, AntiAliasing::Taa);
+        assert_eq!(config.music_volume, DEFAULT_MUSIC_VOLUME);
+        assert_eq!(config.effects_volume, DEFAULT_EFFECTS_VOLUME);
+        assert_eq!(config.mouse_sensitivity, DEFAULT_MOUSE_SENSITIVITY);
+        assert_eq!(config.vsync, DEFAULT_VSYNC);
+        assert_eq!(config.auto_track_new_quests, DEFAULT_AUTO_TRACK_NEW_QUESTS);
+        assert_eq!(config.tutorials, DEFAULT_TUTORIALS);
+        assert_eq!(config.ssao, crate::camera::DEFAULT_SSAO_ENABLED);
+        assert_eq!(config.bloom, BloomQuality::default());
+        assert_eq!(
+            config.directional_shadows,
+            DirectionalShadowQuality::default()
+        );
     }
 
     #[test]
     fn menu_action_defaults_independently_and_respects_older_menu_bindings() {
+        let dir = TestDirectory::new();
         let defaults = Keybinds::default();
         for control in [Control::Interact, Control::MenuAction] {
             assert_eq!(defaults.get(control), Some(Binding::Key(KeyCode::KeyE)));
@@ -734,14 +876,12 @@ mod tests {
             Some(Binding::Key(KeyCode::Enter))
         );
         assert_eq!(defaults.get_secondary(Control::Interact), None);
-        let bindings = parse_keybinds("[keybinds]\ninteract = 'MouseMiddle'")
-            .expect("existing gameplay bindings still load");
+        let bindings = load_text(&dir.file(), "[keybinds]\ninteract = 'MouseMiddle'").keybinds;
         assert_eq!(
             bindings.get(Control::MenuAction),
             defaults.get(Control::MenuAction)
         );
-        let bindings = parse_keybinds("[keybinds]\nmenu_up = 'KeyE'")
-            .expect("an existing menu binding takes priority over a new default");
+        let bindings = load_text(&dir.file(), "[keybinds]\nmenu_up = 'KeyE'").keybinds;
         assert_eq!(
             bindings.get(Control::MenuUp),
             Some(Binding::Key(KeyCode::KeyE))
@@ -752,16 +892,18 @@ mod tests {
             bindings.get_secondary(Control::MenuAction),
             Some(Binding::Key(KeyCode::Enter))
         );
-        let bindings = parse_keybinds("[keybinds]\nmenu_up = 'KeyE'\nmenu_action = 'KeyF'")
-            .expect("a separately configured Menu Action loads");
+        let bindings = load_text(
+            &dir.file(),
+            "[keybinds]\nmenu_up = 'KeyE'\nmenu_action = 'KeyF'",
+        )
+        .keybinds;
         assert_eq!(
             bindings.get(Control::MenuAction),
             Some(Binding::Key(KeyCode::KeyF))
         );
 
         // A stored Menu Action without a secondary does not gain Enter.
-        let bindings = parse_keybinds("[keybinds]\nmenu_action = 'KeyF'")
-            .expect("a stored Menu Action binding loads");
+        let bindings = load_text(&dir.file(), "[keybinds]\nmenu_action = 'KeyF'").keybinds;
         assert_eq!(
             bindings.get(Control::MenuAction),
             Some(Binding::Key(KeyCode::KeyF))
@@ -769,8 +911,7 @@ mod tests {
         assert_eq!(bindings.get_secondary(Control::MenuAction), None);
 
         // The Enter secondary yields to an existing Enter binding.
-        let bindings = parse_keybinds("[keybinds]\ninventory = 'Enter'")
-            .expect("an existing Enter binding still loads");
+        let bindings = load_text(&dir.file(), "[keybinds]\ninventory = 'Enter'").keybinds;
         assert_eq!(
             bindings.get(Control::MenuAction),
             Some(Binding::Key(KeyCode::KeyE))
@@ -778,15 +919,13 @@ mod tests {
         assert_eq!(bindings.get_secondary(Control::MenuAction), None);
 
         // The Use Consumable default yields to a gameplay F, but not a menu F.
-        let bindings = parse_keybinds("[keybinds]\nforward = 'KeyF'")
-            .expect("an existing forward binding loads");
+        let bindings = load_text(&dir.file(), "[keybinds]\nforward = 'KeyF'").keybinds;
         assert_eq!(
             bindings.get(Control::Forward),
             Some(Binding::Key(KeyCode::KeyF))
         );
         assert_eq!(bindings.get(Control::UseConsumable), None);
-        let bindings =
-            parse_keybinds("[keybinds]\nmenu_up = 'KeyF'").expect("an existing menu binding loads");
+        let bindings = load_text(&dir.file(), "[keybinds]\nmenu_up = 'KeyF'").keybinds;
         assert_eq!(
             bindings.get(Control::UseConsumable),
             Some(Binding::Key(KeyCode::KeyF)),
@@ -794,15 +933,13 @@ mod tests {
         );
 
         // The Lantern default yields to an existing gameplay T, but not a menu T.
-        let bindings = parse_keybinds("[keybinds]\nforward = 'KeyT'")
-            .expect("an existing forward binding loads");
+        let bindings = load_text(&dir.file(), "[keybinds]\nforward = 'KeyT'").keybinds;
         assert_eq!(
             bindings.get(Control::Forward),
             Some(Binding::Key(KeyCode::KeyT))
         );
         assert_eq!(bindings.get(Control::Lantern), None);
-        let bindings =
-            parse_keybinds("[keybinds]\nmenu_up = 'KeyT'").expect("an existing menu binding loads");
+        let bindings = load_text(&dir.file(), "[keybinds]\nmenu_up = 'KeyT'").keybinds;
         assert_eq!(
             bindings.get(Control::Lantern),
             Some(Binding::Key(KeyCode::KeyT)),
@@ -818,7 +955,7 @@ mod tests {
             "[keybinds]\nmenu_up = ['KeyW', 'KeyU']\nholster = 'KeyH'\ncast = 'KeyP'\n",
         )
         .expect("write bindings from before the new shortcuts existed");
-        let loaded = load_keybinds(Some(&dir.file()));
+        let loaded = load_config(Some(&dir.file())).keybinds;
         assert_eq!(
             loaded.get_secondary(Control::MenuUp),
             Some(Binding::Key(KeyCode::KeyU))
@@ -833,67 +970,73 @@ mod tests {
             assert_eq!(loaded.get_secondary(control), None);
         }
         save_keybinds(Some(&dir.file()), &loaded);
-        assert_eq!(load_keybinds(Some(&dir.file())), loaded);
+        assert_eq!(load_config(Some(&dir.file())).keybinds, loaded);
     }
 
     #[test]
     fn volume_and_bool_settings_load_defaults_clamp_and_reject_bad_values() {
         let dir = TestDirectory::new();
-        assert_eq!(load_master_volume(Some(&dir.file())), DEFAULT_MASTER_VOLUME);
-        assert_eq!(load_music_volume(Some(&dir.file())), DEFAULT_MUSIC_VOLUME);
         assert_eq!(
-            load_effects_volume(Some(&dir.file())),
+            load_config(Some(&dir.file())).master_volume,
+            DEFAULT_MASTER_VOLUME
+        );
+        assert_eq!(
+            load_config(Some(&dir.file())).music_volume,
+            DEFAULT_MUSIC_VOLUME
+        );
+        assert_eq!(
+            load_config(Some(&dir.file())).effects_volume,
             DEFAULT_EFFECTS_VOLUME
         );
-        assert_eq!(load_music_volume(None), DEFAULT_MUSIC_VOLUME);
-        assert_eq!(load_effects_volume(None), DEFAULT_EFFECTS_VOLUME);
-        assert_eq!(load_vsync(Some(&dir.file())), DEFAULT_VSYNC);
+        assert_eq!(load_config(None).music_volume, DEFAULT_MUSIC_VOLUME);
+        assert_eq!(load_config(None).effects_volume, DEFAULT_EFFECTS_VOLUME);
+        assert_eq!(load_config(Some(&dir.file())).vsync, DEFAULT_VSYNC);
         assert_eq!(
-            load_auto_track_new_quests(Some(&dir.file())),
+            load_config(Some(&dir.file())).auto_track_new_quests,
             DEFAULT_AUTO_TRACK_NEW_QUESTS
         );
-        assert_eq!(load_tutorials(Some(&dir.file())), DEFAULT_TUTORIALS);
-        assert_eq!(load_tutorials(None), DEFAULT_TUTORIALS);
+        assert_eq!(load_config(Some(&dir.file())).tutorials, DEFAULT_TUTORIALS);
+        assert_eq!(load_config(None).tutorials, DEFAULT_TUTORIALS);
         assert_eq!(
-            load_ssao(Some(&dir.file())),
+            load_config(Some(&dir.file())).ssao,
             crate::camera::DEFAULT_SSAO_ENABLED
         );
-        assert_eq!(load_ssao(None), crate::camera::DEFAULT_SSAO_ENABLED);
+        assert_eq!(load_config(None).ssao, crate::camera::DEFAULT_SSAO_ENABLED);
 
         fs::write(dir.file(), "master_volume = 1.4\n").expect("write out-of-range value");
-        assert_eq!(load_master_volume(Some(&dir.file())), 1.0);
+        assert_eq!(load_config(Some(&dir.file())).master_volume, 1.0);
         category_volume_cases(&dir);
         assert_eq!(
-            load_tutorials(Some(&dir.file())),
+            load_config(Some(&dir.file())).tutorials,
             DEFAULT_TUTORIALS,
             "an existing config missing tutorials keeps the default"
         );
         fs::write(dir.file(), "vsync = false\n").expect("write vsync off");
-        assert!(!load_vsync(Some(&dir.file())));
+        assert!(!load_config(Some(&dir.file())).vsync);
         fs::write(dir.file(), "vsync = true\n").expect("write vsync on");
-        assert!(load_vsync(Some(&dir.file())));
+        assert!(load_config(Some(&dir.file())).vsync);
         fs::write(dir.file(), "auto_track_new_quests = false\n").expect("write auto-track off");
-        assert!(!load_auto_track_new_quests(Some(&dir.file())));
+        assert!(!load_config(Some(&dir.file())).auto_track_new_quests);
         fs::write(dir.file(), "auto_track_new_quests = true\n").expect("write auto-track on");
-        assert!(load_auto_track_new_quests(Some(&dir.file())));
+        assert!(load_config(Some(&dir.file())).auto_track_new_quests);
         fs::write(dir.file(), "tutorials = false\n").expect("write tutorials off");
-        assert!(!load_tutorials(Some(&dir.file())));
+        assert!(!load_config(Some(&dir.file())).tutorials);
         fs::write(dir.file(), "tutorials = true\n").expect("write tutorials on");
-        assert!(load_tutorials(Some(&dir.file())));
+        assert!(load_config(Some(&dir.file())).tutorials);
         fs::write(dir.file(), "vsync = false\n").expect("write config without ssao");
         assert_eq!(
-            load_ssao(Some(&dir.file())),
+            load_config(Some(&dir.file())).ssao,
             crate::camera::DEFAULT_SSAO_ENABLED,
             "an existing config missing ssao keeps the renderer default"
         );
         fs::write(dir.file(), "ssao = false\n").expect("write ssao off");
-        assert!(!load_ssao(Some(&dir.file())));
+        assert!(!load_config(Some(&dir.file())).ssao);
         fs::write(dir.file(), "ssao = true\n").expect("write ssao on");
-        assert!(load_ssao(Some(&dir.file())));
+        assert!(load_config(Some(&dir.file())).ssao);
 
         fs::write(dir.file(), "master_volume = \"loud\"\n").expect("write invalid value");
         let message = panic_message(&dir.file(), || {
-            load_master_volume(Some(&dir.file()));
+            load_config(Some(&dir.file())).master_volume;
         });
         assert!(
             message.contains(&dir.file().display().to_string()),
@@ -910,7 +1053,7 @@ mod tests {
         for written in ["vsync = \"off\"\n", "vsync = 1\n"] {
             fs::write(dir.file(), written).expect("write broken vsync value");
             let message = panic_message(&dir.file(), || {
-                load_vsync(Some(&dir.file()));
+                load_config(Some(&dir.file())).vsync;
             });
             assert!(
                 message.contains(&dir.file().display().to_string()),
@@ -926,7 +1069,7 @@ mod tests {
         ] {
             fs::write(dir.file(), written).expect("write broken auto-track value");
             let message = panic_message(&dir.file(), || {
-                load_auto_track_new_quests(Some(&dir.file()));
+                load_config(Some(&dir.file())).auto_track_new_quests;
             });
             assert!(
                 message.contains(&dir.file().display().to_string()),
@@ -942,7 +1085,7 @@ mod tests {
         for written in ["tutorials = \"off\"\n", "tutorials = 1\n"] {
             fs::write(dir.file(), written).expect("write broken tutorials value");
             let message = panic_message(&dir.file(), || {
-                load_tutorials(Some(&dir.file()));
+                load_config(Some(&dir.file())).tutorials;
             });
             assert!(
                 message.contains(&dir.file().display().to_string()),
@@ -955,7 +1098,7 @@ mod tests {
         for written in ["ssao = \"off\"\n", "ssao = 1\n"] {
             fs::write(dir.file(), written).expect("write broken ssao value");
             let message = panic_message(&dir.file(), || {
-                load_ssao(Some(&dir.file()));
+                load_config(Some(&dir.file())).ssao;
             });
             assert!(
                 message.contains(&dir.file().display().to_string()),
@@ -969,82 +1112,86 @@ mod tests {
     /// Music and Effects share Master's clamp and integer rules, and load
     /// independently of each other and of Master.
     fn category_volume_cases(dir: &TestDirectory) {
-        let cases: [(&str, fn(Option<&Path>) -> f32, f32, &str); 6] = [
+        let cases: [(&str, fn(&UserConfig) -> f32, f32, &str); 6] = [
             (
                 "music_volume = 1.4\n",
-                load_music_volume,
+                |config| config.music_volume,
                 1.0,
                 "music above range clamps to full",
             ),
             (
                 "music_volume = -0.5\n",
-                load_music_volume,
+                |config| config.music_volume,
                 0.0,
                 "music below range clamps to mute",
             ),
             (
                 "music_volume = 0\n",
-                load_music_volume,
+                |config| config.music_volume,
                 0.0,
                 "an integer music level loads as a number",
             ),
             (
                 "effects_volume = 2\n",
-                load_effects_volume,
+                |config| config.effects_volume,
                 1.0,
                 "effects above range clamps to full",
             ),
             (
                 "effects_volume = -1.25\n",
-                load_effects_volume,
+                |config| config.effects_volume,
                 0.0,
                 "effects below range clamps to mute",
             ),
             (
                 "effects_volume = 0.25\nmusic_volume = 0.75\n",
-                load_effects_volume,
+                |config| config.effects_volume,
                 0.25,
                 "effects loads independently of music",
             ),
         ];
         for (written, load, expected, label) in cases {
             fs::write(dir.file(), written).expect("write volume value");
-            assert_eq!(load(Some(&dir.file())), expected, "{label}");
+            assert_eq!(load(&load_config(Some(&dir.file()))), expected, "{label}");
         }
         fs::write(
             dir.file(),
             "master_volume = 0.5\nmusic_volume = 0.75\neffects_volume = 0.25\n",
         )
         .expect("write all three levels");
-        assert_eq!(load_master_volume(Some(&dir.file())), 0.5);
-        assert_eq!(load_music_volume(Some(&dir.file())), 0.75);
-        assert_eq!(load_effects_volume(Some(&dir.file())), 0.25);
+        assert_eq!(load_config(Some(&dir.file())).master_volume, 0.5);
+        assert_eq!(load_config(Some(&dir.file())).music_volume, 0.75);
+        assert_eq!(load_config(Some(&dir.file())).effects_volume, 0.25);
     }
 
     /// Non-numeric Music and Effects levels are broken configs, like Master.
     fn category_volume_rejects(dir: &TestDirectory) {
-        let cases: [(&str, fn(Option<&Path>) -> f32, &str); 4] = [
+        let cases: [(&str, fn(&UserConfig) -> f32, &str); 4] = [
             (
                 "music_volume = \"loud\"\n",
-                load_music_volume,
+                |config| config.music_volume,
                 "music_volume",
             ),
-            ("music_volume = true\n", load_music_volume, "music_volume"),
+            (
+                "music_volume = true\n",
+                |config| config.music_volume,
+                "music_volume",
+            ),
             (
                 "effects_volume = \"loud\"\n",
-                load_effects_volume,
+                |config| config.effects_volume,
                 "effects_volume",
             ),
             (
                 "effects_volume = true\n",
-                load_effects_volume,
+                |config| config.effects_volume,
                 "effects_volume",
             ),
         ];
         for (written, load, key) in cases {
             fs::write(dir.file(), written).expect("write invalid volume value");
             let message = panic_message(&dir.file(), || {
-                load(Some(&dir.file()));
+                load(&load_config(Some(&dir.file())));
             });
             assert!(
                 message.contains(&dir.file().display().to_string()),
@@ -1063,7 +1210,7 @@ mod tests {
         let dir = TestDirectory::new();
         for path in [None, Some(dir.file())] {
             assert_eq!(
-                load_mouse_sensitivity(path.as_deref()),
+                load_config(path.as_deref()).mouse_sensitivity,
                 DEFAULT_MOUSE_SENSITIVITY
             );
         }
@@ -1078,7 +1225,7 @@ mod tests {
         ] {
             fs::write(dir.file(), written).expect("write sensitivity value");
             assert_eq!(
-                load_mouse_sensitivity(Some(&dir.file())),
+                load_config(Some(&dir.file())).mouse_sensitivity,
                 expected,
                 "{written}"
             );
@@ -1090,7 +1237,7 @@ mod tests {
         ] {
             fs::write(dir.file(), written).expect("write broken sensitivity");
             let message = panic_message(&dir.file(), || {
-                load_mouse_sensitivity(Some(&dir.file()));
+                load_config(Some(&dir.file())).mouse_sensitivity;
             });
             assert!(
                 message.contains("mouse_sensitivity must be a number"),
@@ -1105,7 +1252,7 @@ mod tests {
         fn check<T>(
             default: T,
             values: &[T],
-            load: fn(Option<&std::path::Path>) -> T,
+            get: fn(&UserConfig) -> T,
             save: fn(&ConfigFile, T),
             config_value: fn(T) -> &'static str,
             key: &str,
@@ -1115,13 +1262,13 @@ mod tests {
             T: Copy + Eq + std::fmt::Debug,
         {
             let dir = TestDirectory::new();
-            assert_eq!(load(Some(&dir.file())), default);
-            assert_eq!(load(None), default);
+            assert_eq!(get(&load_config(Some(&dir.file()))), default);
+            assert_eq!(get(&load_config(None)), default);
 
             fs::write(dir.file(), "vsync = false\n[other]\nfuture = true\n")
                 .expect("write config without the setting");
             assert_eq!(
-                load(Some(&dir.file())),
+                get(&load_config(Some(&dir.file()))),
                 default,
                 "an existing config missing {key} keeps the default"
             );
@@ -1129,7 +1276,7 @@ mod tests {
             let config = ConfigFile(Some(dir.file()));
             for value in values {
                 save(&config, *value);
-                assert_eq!(load(Some(&dir.file())), *value);
+                assert_eq!(get(&load_config(Some(&dir.file()))), *value);
                 let text = fs::read_to_string(dir.file()).expect("read saved config");
                 assert!(
                     text.contains(&format!("{key} = \"{}\"", config_value(*value))),
@@ -1140,27 +1287,39 @@ mod tests {
                 assert!(text.contains("future = true"), "{text}");
             }
 
-            for (written, expected_problem) in [
+            for (written, expected_problems) in [
                 (
                     format!("{key} = \"{unknown}\"\n"),
-                    format!("unknown {key} '{unknown}'"),
+                    vec![key.to_owned(), unknown.to_owned()],
                 ),
-                (format!("{key} = \"\"\n"), format!("unknown {key} ''")),
+                (
+                    format!("{key} = \"\"\n"),
+                    vec![key.to_owned(), "unknown variant".to_owned()],
+                ),
                 (
                     bad_number_line.to_owned(),
-                    format!("{key} must be a string"),
+                    vec![key.to_owned(), "must be a string".to_owned()],
                 ),
-                (format!("{key} = true\n"), format!("{key} must be a string")),
+                (
+                    format!("{key} = true\n"),
+                    vec![key.to_owned(), "must be a string".to_owned()],
+                ),
+                (
+                    format!("{key} = {{ arbitrary = true }}\n"),
+                    vec![key.to_owned(), "must be a string".to_owned()],
+                ),
             ] {
                 fs::write(dir.file(), written).expect("write broken setting value");
                 let message = panic_message(&dir.file(), || {
-                    load(Some(&dir.file()));
+                    get(&load_config(Some(&dir.file())));
                 });
                 assert!(
                     message.contains(&dir.file().display().to_string()),
                     "{message}"
                 );
-                assert!(message.contains(&expected_problem), "{message}");
+                for expected_problem in expected_problems {
+                    assert!(message.contains(&expected_problem), "{message}");
+                }
                 assert!(message.contains("delete the file"), "{message}");
             }
         }
@@ -1173,7 +1332,7 @@ mod tests {
                 AntiAliasing::Smaa,
                 AntiAliasing::Taa,
             ],
-            load_anti_aliasing,
+            |config| config.anti_aliasing,
             ConfigFile::save_anti_aliasing,
             AntiAliasing::config_value,
             "anti_aliasing",
@@ -1183,7 +1342,7 @@ mod tests {
         check(
             BloomQuality::default(),
             &[BloomQuality::Off, BloomQuality::Low, BloomQuality::High],
-            load_bloom,
+            |config| config.bloom,
             ConfigFile::save_bloom,
             BloomQuality::config_value,
             "bloom",
@@ -1197,7 +1356,7 @@ mod tests {
                 DirectionalShadowQuality::Low,
                 DirectionalShadowQuality::High,
             ],
-            load_directional_shadows,
+            |config| config.directional_shadows,
             ConfigFile::save_directional_shadows,
             DirectionalShadowQuality::config_value,
             "directional_shadows",
@@ -1208,15 +1367,15 @@ mod tests {
 
     #[test]
     fn saving_bool_settings_preserves_unknown_sections() {
-        let cases: [(
-            &str,
-            fn(Option<&std::path::Path>) -> bool,
-            fn(&ConfigFile, bool),
-        ); 2] = [
-            ("tutorials", load_tutorials, ConfigFile::save_tutorials),
+        let cases: [(&str, fn(&UserConfig) -> bool, fn(&ConfigFile, bool)); 2] = [
+            (
+                "tutorials",
+                |config| config.tutorials,
+                ConfigFile::save_tutorials,
+            ),
             (
                 "auto_track_new_quests",
-                load_auto_track_new_quests,
+                |config| config.auto_track_new_quests,
                 ConfigFile::save_auto_track_new_quests,
             ),
         ];
@@ -1227,10 +1386,10 @@ mod tests {
                 format!("{key} = false\n[other]\nfuture = true\n"),
             )
             .expect("write the hand-edited config");
-            assert!(!load(Some(&dir.file())));
+            assert!(!load(&load_config(Some(&dir.file()))));
             let config = ConfigFile(Some(dir.file()));
             save(&config, true);
-            assert!(load(Some(&dir.file())));
+            assert!(load(&load_config(Some(&dir.file()))));
             let text = fs::read_to_string(dir.file()).expect("read saved config");
             assert!(text.contains(&format!("{key} = true")), "{text}");
             assert!(text.contains("[other]"), "other sections survive: {text}");
@@ -1246,120 +1405,135 @@ mod tests {
         let mut bindings = Keybinds::default();
         bindings.apply_config(Control::Jump, Some(Binding::Key(KeyCode::KeyJ)), None);
         config.save(&bindings);
-        assert_eq!(load_master_volume(config.0.as_deref()), 0.4);
+        assert_eq!(load_config(config.0.as_deref()).master_volume, 0.4);
         config.save_vsync(false);
-        assert!(!load_vsync(config.0.as_deref()));
-        assert_eq!(load_master_volume(config.0.as_deref()), 0.4);
-        assert_eq!(load_keybinds(config.0.as_deref()), bindings);
+        assert!(!load_config(config.0.as_deref()).vsync);
+        assert_eq!(load_config(config.0.as_deref()).master_volume, 0.4);
+        assert_eq!(load_config(config.0.as_deref()).keybinds, bindings);
         config.save_master_volume(0.6);
-        assert_eq!(load_keybinds(config.0.as_deref()), bindings);
-        assert_eq!(load_master_volume(config.0.as_deref()), 0.6);
-        assert!(!load_vsync(config.0.as_deref()));
+        assert_eq!(load_config(config.0.as_deref()).keybinds, bindings);
+        assert_eq!(load_config(config.0.as_deref()).master_volume, 0.6);
+        assert!(!load_config(config.0.as_deref()).vsync);
         config.save(&bindings);
-        assert!(!load_vsync(config.0.as_deref()));
+        assert!(!load_config(config.0.as_deref()).vsync);
         config.save_vsync(true);
-        assert!(load_vsync(config.0.as_deref()));
-        assert_eq!(load_master_volume(config.0.as_deref()), 0.6);
-        assert_eq!(load_keybinds(config.0.as_deref()), bindings);
+        assert!(load_config(config.0.as_deref()).vsync);
+        assert_eq!(load_config(config.0.as_deref()).master_volume, 0.6);
+        assert_eq!(load_config(config.0.as_deref()).keybinds, bindings);
         config.save_auto_track_new_quests(false);
-        assert!(!load_auto_track_new_quests(config.0.as_deref()));
-        assert_eq!(load_master_volume(config.0.as_deref()), 0.6);
-        assert!(load_vsync(config.0.as_deref()));
-        assert_eq!(load_keybinds(config.0.as_deref()), bindings);
+        assert!(!load_config(config.0.as_deref()).auto_track_new_quests);
+        assert_eq!(load_config(config.0.as_deref()).master_volume, 0.6);
+        assert!(load_config(config.0.as_deref()).vsync);
+        assert_eq!(load_config(config.0.as_deref()).keybinds, bindings);
         config.save_master_volume(0.2);
         config.save(&bindings);
         config.save_vsync(false);
-        assert!(!load_auto_track_new_quests(config.0.as_deref()));
-        assert_eq!(load_master_volume(config.0.as_deref()), 0.2);
-        assert!(!load_vsync(config.0.as_deref()));
-        assert_eq!(load_keybinds(config.0.as_deref()), bindings);
+        assert!(!load_config(config.0.as_deref()).auto_track_new_quests);
+        assert_eq!(load_config(config.0.as_deref()).master_volume, 0.2);
+        assert!(!load_config(config.0.as_deref()).vsync);
+        assert_eq!(load_config(config.0.as_deref()).keybinds, bindings);
         config.save_auto_track_new_quests(true);
-        assert!(load_auto_track_new_quests(config.0.as_deref()));
+        assert!(load_config(config.0.as_deref()).auto_track_new_quests);
         config.save_tutorials(false);
-        assert!(!load_tutorials(config.0.as_deref()));
-        assert!(load_auto_track_new_quests(config.0.as_deref()));
-        assert_eq!(load_master_volume(config.0.as_deref()), 0.2);
-        assert!(!load_vsync(config.0.as_deref()));
-        assert_eq!(load_keybinds(config.0.as_deref()), bindings);
+        assert!(!load_config(config.0.as_deref()).tutorials);
+        assert!(load_config(config.0.as_deref()).auto_track_new_quests);
+        assert_eq!(load_config(config.0.as_deref()).master_volume, 0.2);
+        assert!(!load_config(config.0.as_deref()).vsync);
+        assert_eq!(load_config(config.0.as_deref()).keybinds, bindings);
         config.save_auto_track_new_quests(false);
-        assert!(!load_tutorials(config.0.as_deref()));
+        assert!(!load_config(config.0.as_deref()).tutorials);
         config.save_tutorials(true);
-        assert!(load_tutorials(config.0.as_deref()));
-        assert!(!load_auto_track_new_quests(config.0.as_deref()));
+        assert!(load_config(config.0.as_deref()).tutorials);
+        assert!(!load_config(config.0.as_deref()).auto_track_new_quests);
         config.save_anti_aliasing(AntiAliasing::Taa);
-        assert_eq!(load_anti_aliasing(config.0.as_deref()), AntiAliasing::Taa);
-        assert!(load_tutorials(config.0.as_deref()));
-        assert!(!load_auto_track_new_quests(config.0.as_deref()));
-        assert_eq!(load_master_volume(config.0.as_deref()), 0.2);
-        assert!(!load_vsync(config.0.as_deref()));
-        assert_eq!(load_keybinds(config.0.as_deref()), bindings);
-        config.save_vsync(true);
-        assert_eq!(load_anti_aliasing(config.0.as_deref()), AntiAliasing::Taa);
-        config.save_ssao(false);
-        assert!(!load_ssao(config.0.as_deref()));
-        assert_eq!(load_anti_aliasing(config.0.as_deref()), AntiAliasing::Taa);
-        assert!(load_tutorials(config.0.as_deref()));
-        assert!(!load_auto_track_new_quests(config.0.as_deref()));
-        assert_eq!(load_master_volume(config.0.as_deref()), 0.2);
-        assert!(load_vsync(config.0.as_deref()));
-        assert_eq!(load_keybinds(config.0.as_deref()), bindings);
-        config.save_ssao(true);
-        assert!(load_ssao(config.0.as_deref()));
-        assert_eq!(load_anti_aliasing(config.0.as_deref()), AntiAliasing::Taa);
-        config.save_vsync(false);
-        assert!(load_ssao(config.0.as_deref()));
-        config.save_bloom(BloomQuality::Low);
-        assert_eq!(load_bloom(config.0.as_deref()), BloomQuality::Low);
-        assert!(!load_vsync(config.0.as_deref()));
-        assert_eq!(load_anti_aliasing(config.0.as_deref()), AntiAliasing::Taa);
-        config.save_vsync(true);
-        assert!(load_vsync(config.0.as_deref()));
         assert_eq!(
-            load_bloom(config.0.as_deref()),
+            load_config(config.0.as_deref()).anti_aliasing,
+            AntiAliasing::Taa
+        );
+        assert!(load_config(config.0.as_deref()).tutorials);
+        assert!(!load_config(config.0.as_deref()).auto_track_new_quests);
+        assert_eq!(load_config(config.0.as_deref()).master_volume, 0.2);
+        assert!(!load_config(config.0.as_deref()).vsync);
+        assert_eq!(load_config(config.0.as_deref()).keybinds, bindings);
+        config.save_vsync(true);
+        assert_eq!(
+            load_config(config.0.as_deref()).anti_aliasing,
+            AntiAliasing::Taa
+        );
+        config.save_ssao(false);
+        assert!(!load_config(config.0.as_deref()).ssao);
+        assert_eq!(
+            load_config(config.0.as_deref()).anti_aliasing,
+            AntiAliasing::Taa
+        );
+        assert!(load_config(config.0.as_deref()).tutorials);
+        assert!(!load_config(config.0.as_deref()).auto_track_new_quests);
+        assert_eq!(load_config(config.0.as_deref()).master_volume, 0.2);
+        assert!(load_config(config.0.as_deref()).vsync);
+        assert_eq!(load_config(config.0.as_deref()).keybinds, bindings);
+        config.save_ssao(true);
+        assert!(load_config(config.0.as_deref()).ssao);
+        assert_eq!(
+            load_config(config.0.as_deref()).anti_aliasing,
+            AntiAliasing::Taa
+        );
+        config.save_vsync(false);
+        assert!(load_config(config.0.as_deref()).ssao);
+        config.save_bloom(BloomQuality::Low);
+        assert_eq!(load_config(config.0.as_deref()).bloom, BloomQuality::Low);
+        assert!(!load_config(config.0.as_deref()).vsync);
+        assert_eq!(
+            load_config(config.0.as_deref()).anti_aliasing,
+            AntiAliasing::Taa
+        );
+        config.save_vsync(true);
+        assert!(load_config(config.0.as_deref()).vsync);
+        assert_eq!(
+            load_config(config.0.as_deref()).bloom,
             BloomQuality::Low,
             "changing another setting preserves the bloom choice"
         );
         config.save_directional_shadows(DirectionalShadowQuality::Low);
         assert_eq!(
-            load_directional_shadows(config.0.as_deref()),
+            load_config(config.0.as_deref()).directional_shadows,
             DirectionalShadowQuality::Low
         );
         assert_eq!(
-            load_bloom(config.0.as_deref()),
+            load_config(config.0.as_deref()).bloom,
             BloomQuality::Low,
             "changing directional shadows preserves the bloom choice"
         );
         config.save_vsync(false);
-        assert!(!load_vsync(config.0.as_deref()));
+        assert!(!load_config(config.0.as_deref()).vsync);
         assert_eq!(
-            load_directional_shadows(config.0.as_deref()),
+            load_config(config.0.as_deref()).directional_shadows,
             DirectionalShadowQuality::Low,
             "changing another setting preserves the directional shadows choice"
         );
         config.save_music_volume(0.3);
-        assert_eq!(load_music_volume(config.0.as_deref()), 0.3);
-        assert_eq!(load_master_volume(config.0.as_deref()), 0.2);
+        assert_eq!(load_config(config.0.as_deref()).music_volume, 0.3);
+        assert_eq!(load_config(config.0.as_deref()).master_volume, 0.2);
         assert_eq!(
-            load_effects_volume(config.0.as_deref()),
+            load_config(config.0.as_deref()).effects_volume,
             DEFAULT_EFFECTS_VOLUME
         );
         config.save_effects_volume(0.8);
-        assert_eq!(load_effects_volume(config.0.as_deref()), 0.8);
-        assert_eq!(load_music_volume(config.0.as_deref()), 0.3);
-        assert_eq!(load_master_volume(config.0.as_deref()), 0.2);
+        assert_eq!(load_config(config.0.as_deref()).effects_volume, 0.8);
+        assert_eq!(load_config(config.0.as_deref()).music_volume, 0.3);
+        assert_eq!(load_config(config.0.as_deref()).master_volume, 0.2);
         config.save_vsync(false);
-        assert!(!load_vsync(config.0.as_deref()));
-        assert_eq!(load_music_volume(config.0.as_deref()), 0.3);
-        assert_eq!(load_effects_volume(config.0.as_deref()), 0.8);
+        assert!(!load_config(config.0.as_deref()).vsync);
+        assert_eq!(load_config(config.0.as_deref()).music_volume, 0.3);
+        assert_eq!(load_config(config.0.as_deref()).effects_volume, 0.8);
         config.save(&bindings);
-        assert_eq!(load_keybinds(config.0.as_deref()), bindings);
-        assert_eq!(load_music_volume(config.0.as_deref()), 0.3);
-        assert_eq!(load_effects_volume(config.0.as_deref()), 0.8);
+        assert_eq!(load_config(config.0.as_deref()).keybinds, bindings);
+        assert_eq!(load_config(config.0.as_deref()).music_volume, 0.3);
+        assert_eq!(load_config(config.0.as_deref()).effects_volume, 0.8);
         config.save_master_volume(0.9);
-        assert_eq!(load_master_volume(config.0.as_deref()), 0.9);
-        assert_eq!(load_music_volume(config.0.as_deref()), 0.3);
-        assert_eq!(load_effects_volume(config.0.as_deref()), 0.8);
-        assert_eq!(load_keybinds(config.0.as_deref()), bindings);
+        assert_eq!(load_config(config.0.as_deref()).master_volume, 0.9);
+        assert_eq!(load_config(config.0.as_deref()).music_volume, 0.3);
+        assert_eq!(load_config(config.0.as_deref()).effects_volume, 0.8);
+        assert_eq!(load_config(config.0.as_deref()).keybinds, bindings);
         let text = fs::read_to_string(dir.file()).expect("read saved config");
         assert!(text.contains("auto_track_new_quests = false"), "{text}");
         assert!(text.contains("tutorials = true"), "{text}");
@@ -1372,6 +1546,74 @@ mod tests {
     }
 
     #[test]
+    fn saving_settings_preserves_external_document_edits() {
+        let dir = TestDirectory::new();
+        let config = ConfigFile(Some(dir.file()));
+        fs::write(dir.file(), "master_volume = 0.4\n").expect("write the initial config");
+        assert_eq!(config.load().master_volume, 0.4);
+
+        fs::write(
+            dir.file(),
+            "master_volume = 0.8\nvsync = false\n[other]\nfuture = \"external\"\n",
+        )
+        .expect("add external config edits after load");
+        let mut bindings = Keybinds::default();
+        bindings.apply_config(Control::Jump, Some(Binding::Key(KeyCode::KeyJ)), None);
+
+        config.save_music_volume(0.35);
+        config.save(&bindings);
+
+        let reloaded = config.load();
+        assert_eq!(reloaded.master_volume, 0.8);
+        assert_eq!(reloaded.music_volume, 0.35);
+        assert!(!reloaded.vsync);
+        assert_eq!(reloaded.keybinds, bindings);
+        let document: toml::Table = fs::read_to_string(dir.file())
+            .expect("read saved config")
+            .parse()
+            .expect("saved config remains valid TOML");
+        assert_eq!(document["other"]["future"].as_str(), Some("external"));
+    }
+
+    #[test]
+    fn failed_settings_commits_leave_broken_document_untouched() {
+        let dir = TestDirectory::new();
+        let config = ConfigFile(Some(dir.file()));
+        fs::write(dir.file(), "master_volume = 0.4\n").expect("write the initial config");
+        assert_eq!(config.load().master_volume, 0.4);
+
+        let broken = b"master_volume = [";
+        fs::write(dir.file(), broken).expect("replace the config with malformed TOML");
+        config.save_master_volume(0.9);
+        assert_eq!(
+            fs::read(dir.file()).expect("read config after failed scalar commit"),
+            broken
+        );
+
+        let mut attempted_bindings = Keybinds::default();
+        attempted_bindings.apply_config(Control::Jump, Some(Binding::Key(KeyCode::KeyJ)), None);
+        config.save(&attempted_bindings);
+        assert_eq!(
+            fs::read(dir.file()).expect("read config after failed binding commit"),
+            broken
+        );
+
+        fs::write(
+            dir.file(),
+            "master_volume = 0.6\nvsync = false\n[keybinds]\njump = \"KeyK\"\n",
+        )
+        .expect("repair the config");
+        config.save_vsync(true);
+        let reloaded = config.load();
+        assert_eq!(reloaded.master_volume, 0.6);
+        assert!(reloaded.vsync);
+        assert_eq!(
+            reloaded.keybinds.get(Control::Jump),
+            Some(Binding::Key(KeyCode::KeyK))
+        );
+    }
+
+    #[test]
     fn empty_primary_round_trips_with_and_without_secondary() {
         let dir = TestDirectory::new();
         let mut bindings = Keybinds::default();
@@ -1381,9 +1623,8 @@ mod tests {
         let text = fs::read_to_string(dir.file()).expect("read saved config");
         assert!(text.contains("jump = \"none\""), "{text}");
         assert!(text.contains("menu_up = [\"none\", \"ArrowUp\"]"), "{text}");
-        assert_eq!(load_keybinds(Some(&dir.file())), bindings);
-        let parsed = parse_keybinds("[keybinds]\njump = [\"Space\", \"none\"]")
-            .expect("explicit empty secondary parses");
+        assert_eq!(load_config(Some(&dir.file())).keybinds, bindings);
+        let parsed = load_text(&dir.file(), "[keybinds]\njump = [\"Space\", \"none\"]").keybinds;
         assert_eq!(parsed.get_secondary(Control::Jump), None);
     }
 
@@ -1451,7 +1692,7 @@ mod tests {
         assert!(text.starts_with(CONFIG_HEADER), "header comment: {text}");
         assert!(text.contains("[keybinds]"), "keybinds table: {text}");
 
-        let loaded = load_keybinds(Some(&dir.file()));
+        let loaded = load_config(Some(&dir.file())).keybinds;
         for control in Control::VARIANTS {
             assert_eq!(
                 loaded.get(*control),
@@ -1476,14 +1717,14 @@ mod tests {
             "[keybinds]\njump = \"KeyJ\"\n[other]\nfuture = true\n",
         )
         .expect("write the hand-edited config");
-        let loaded = load_keybinds(Some(&dir.file()));
+        let loaded = load_config(Some(&dir.file())).keybinds;
         let mut expected = Keybinds::default();
         expected.apply_config(Control::Jump, Some(Binding::Key(KeyCode::KeyJ)), None);
         assert_eq!(loaded, expected);
 
         // Rewriting preserves the unknown section for future settings.
         save_keybinds(Some(&dir.file()), &loaded);
-        assert_eq!(load_keybinds(Some(&dir.file())), expected);
+        assert_eq!(load_config(Some(&dir.file())).keybinds, expected);
         let text = fs::read_to_string(dir.file()).expect("reread the config");
         assert!(text.contains("[other]"), "other sections survive: {text}");
         assert!(
@@ -1497,6 +1738,7 @@ mod tests {
         let dir = TestDirectory::new();
         for (written, needle) in [
             ("[keybinds\njump = ", "TOML parse error"),
+            ("keybinds = 42\n", "[keybinds] must be a table"),
             ("[keybinds]\nfly = \"KeyF\"\n", "unknown control 'fly'"),
             (
                 "[keybinds]\njump = \"NotAKey\"\n",
@@ -1509,7 +1751,7 @@ mod tests {
         ] {
             fs::write(dir.file(), written).expect("write the broken config");
             let message = panic_message(&dir.file(), || {
-                load_keybinds(Some(&dir.file()));
+                load_config(Some(&dir.file())).keybinds;
             });
             assert!(
                 message.contains(&dir.file().display().to_string()),
@@ -1519,13 +1761,20 @@ mod tests {
             assert!(message.contains("delete the file"), "{message}");
         }
 
+        let message = panic_message(&dir.0, || {
+            ConfigFile(Some(dir.0.clone())).load();
+        });
+        assert!(message.contains(&dir.0.display().to_string()), "{message}");
+        assert!(message.contains("could not read the file"), "{message}");
+        assert!(message.contains("delete the file"), "{message}");
+
         // A broken override config names the override path.
         let selected =
             select_config_file(false, Some(dir.0.clone())).expect("override selects a file");
         fs::write(&selected, "[keybinds]\njump = \"NotAKey\"\n")
             .expect("write the broken override config");
         let message = panic_message(&selected, || {
-            load_keybinds(Some(&selected));
+            load_config(Some(&selected)).keybinds;
         });
         assert!(
             message.contains(&selected.display().to_string()),

@@ -1,7 +1,7 @@
 use super::{
     super::{
         playing_game,
-        transfer::{power_relay, use_dungeon, use_portal, wait_for_transfer},
+        transfer::{power_relay, use_portal, wait_for_transfer},
     },
     assert_profile_pieces,
     crossing::defeat,
@@ -12,10 +12,9 @@ use crate::{
     content::{
         ContentId, Items, Locations, NpcId, RecipeStation, Recipes, test_npcs, test_placements,
     },
-    crafting::{CraftAmount, CraftRequest, ILO_BENCH_SITE, KnownRecipes},
+    crafting::{CraftAmount, CraftRequest, KnownRecipes},
     crossing::ILO_COUNT_BOOK_POS,
     dialogue::{Dialogue, DialogueCatalog, NoticeId, Screen},
-    dungeon::DungeonTarget,
     experience::{DiscoveredLocations, Experience, test_support::earned},
     headless_harness::{SleepMenuChoice, load_session, place_player, sleep_through_menu, tap_key},
     interaction::{InteractionTarget, Nearby},
@@ -282,9 +281,9 @@ fn ilo_camp_cot_book_dialogue_and_ilos_death_persist_across_saves_and_areas() {
     );
 
     power_relay(app.world_mut());
-    use_dungeon(&mut app, DungeonTarget::Hatch);
+    use_portal(&mut app, AreaId::NivalisBasin, "hatch");
     wait_for_transfer(&mut app, AreaId::OldRelay);
-    use_portal(&mut app, "exit");
+    use_portal(&mut app, AreaId::OldRelay, "exit");
     wait_for_transfer(&mut app, AreaId::NivalisBasin);
     let (_, dead, has_collider) = find_ilo(app.world_mut());
     assert!(
@@ -310,9 +309,9 @@ fn ilo_camp_cot_book_dialogue_and_ilos_death_persist_across_saves_and_areas() {
     );
 
     power_relay(app.world_mut());
-    use_dungeon(&mut app, DungeonTarget::Hatch);
+    use_portal(&mut app, AreaId::NivalisBasin, "hatch");
     wait_for_transfer(&mut app, AreaId::OldRelay);
-    use_portal(&mut app, "exit");
+    use_portal(&mut app, AreaId::OldRelay, "exit");
     wait_for_transfer(&mut app, AreaId::NivalisBasin);
     let (_, dead, has_collider) = find_ilo(app.world_mut());
     assert!(
@@ -354,13 +353,18 @@ fn ilo_camp_bench_crafts_a_recipe() {
         }
     }
 
+    let cot = cot_approach();
+    let bench = app
+        .world_mut()
+        .query::<(&RecipeStation, &Transform)>()
+        .iter(app.world())
+        .filter(|(kind, _)| **kind == RecipeStation::CraftingStation)
+        .map(|(_, transform)| transform.translation)
+        .min_by(|a, b| a.distance_squared(cot).total_cmp(&b.distance_squared(cot)))
+        .expect("Ilo's camp has a live crafting station");
     place_player(
         &mut app,
-        Vec3::new(
-            ILO_BENCH_SITE.x + 1.3,
-            FLATS_FLOOR_Y + PLAYER_GROUND_OFFSET,
-            ILO_BENCH_SITE.z,
-        ),
+        Vec3::new(bench.x + 1.3, FLATS_FLOOR_Y + PLAYER_GROUND_OFFSET, bench.z),
     );
     assert!(
         matches!(

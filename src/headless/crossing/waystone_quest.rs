@@ -8,20 +8,19 @@ use crate::{
         ContentId, ItemKind, Items, NpcId, PlacedPickup, Placements, RecipeStation, test_items,
         test_placements,
     },
-    crafting::{CraftAmount, CraftRequest, ILO_BENCH_SITE, KnownRecipes},
+    crafting::{CraftAmount, CraftRequest, KnownRecipes},
     crossing::{REPAIRABLE_WAYSTONES, WaystoneRepairs, WaystoneState},
     dialogue::{Dialogue, DialogueCatalog, NoticeId, Screen},
     experience::{Experience, test_support::earned},
     headless_harness::{
         SleepMenuChoice, encounter, gather_pickup, journal_with_cavern_gate_open, load_session,
-        place_player, sleep_through_menu, step_until, tap_key,
+        place_player, sleep_through_menu, step_until, take_corpse_item, tap_key,
     },
-    interaction::{CorpseLoot, InteractionTarget, Nearby, pointer_click},
+    interaction::{CorpseLoot, InteractionTarget, Nearby},
     inventory::{Inventory, Pickup},
     player::{CharacterProgress, PLAYER_GROUND_OFFSET, PlayerWorldExt},
     quest::{QuestJournal, QuestStatus, WAYSTONE_REPAIR},
     save::{EncounterId, checkpoint_origin},
-    ui::loot_ui::LootAction,
     world::{AreaId, WorldLayout},
 };
 use bevy::prelude::*;
@@ -199,13 +198,7 @@ fn hunt_sawjaw_and_loot_membrane(app: &mut App, encounter_id: &str) {
         *app.world().resource::<State<GameState>>().get(),
         GameState::Looting
     );
-    let take_first = app
-        .world_mut()
-        .query::<(Entity, &LootAction)>()
-        .iter(app.world())
-        .find_map(|(entity, action)| matches!(action, LootAction::Take(0)).then_some(entity))
-        .expect("Loot UI exposes Take(0)");
-    app.world_mut().trigger(pointer_click(take_first));
+    take_corpse_item(app, sawjaw, ItemKind::GulletMembrane);
     tap_key(app, KeyCode::Escape, "");
     step_until(app, 60, |world| {
         *world.resource::<State<GameState>>().get() == GameState::Playing
@@ -213,13 +206,18 @@ fn hunt_sawjaw_and_loot_membrane(app: &mut App, encounter_id: &str) {
 }
 
 fn craft_batteries_at_ilos_bench(app: &mut App, count: u32) {
+    let cot = cot_approach();
+    let bench = app
+        .world_mut()
+        .query::<(&RecipeStation, &Transform)>()
+        .iter(app.world())
+        .filter(|(kind, _)| **kind == RecipeStation::CraftingStation)
+        .map(|(_, transform)| transform.translation)
+        .min_by(|a, b| a.distance_squared(cot).total_cmp(&b.distance_squared(cot)))
+        .expect("Ilo's camp has a live crafting station");
     place_player(
         app,
-        Vec3::new(
-            ILO_BENCH_SITE.x + 1.3,
-            FLATS_FLOOR + PLAYER_GROUND_OFFSET,
-            ILO_BENCH_SITE.z,
-        ),
+        Vec3::new(bench.x + 1.3, FLATS_FLOOR + PLAYER_GROUND_OFFSET, bench.z),
     );
     assert!(
         matches!(

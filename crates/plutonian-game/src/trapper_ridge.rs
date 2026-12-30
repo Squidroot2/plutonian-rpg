@@ -27,8 +27,6 @@ pub const PASS_LANDING_LOCAL: Vec3 = Vec3::ZERO;
 pub const PASS_EXIT_LOCAL: Vec3 = Vec3::new(-5.4, 0.0, 0.0);
 /// Middle of the Trapper's camp.
 pub const CAMP_LOCAL: Vec3 = Vec3::new(98.0, 7.0, -14.0);
-/// Floor under the camp's crafting station.
-pub const CAMP_BENCH_LOCAL: Vec3 = Vec3::new(101.6, 7.0, -26.0);
 /// Threshold of the Tholin Burrow's closed exterior mouth.
 pub const BURROW_MOUTH_LOCAL: Vec3 = Vec3::new(119.0, 6.0, -50.6);
 /// Shared anchor of both snare rig states, on the basin floor under the core.
@@ -71,8 +69,6 @@ fn spawn_ridge(
     event: On<SpawnAreaContent>,
     assets: Res<GameAssets>,
     (layout, areas): (Res<WorldLayout>, Res<crate::content::Areas>),
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
     mut commands: Commands,
 ) {
     if event.area != AreaId::TrapperRidge || *layout != WorldLayout::Campaign {
@@ -81,16 +77,6 @@ fn spawn_ridge(
     if assets.area_scenes(AreaId::TrapperRidge).is_none() {
         return;
     }
-    crate::crafting::stations::spawn_benches(
-        &mut commands,
-        &mut meshes,
-        &mut materials,
-        &[crate::content::world_point(
-            &areas,
-            AreaId::TrapperRidge,
-            CAMP_BENCH_LOCAL,
-        )],
-    );
     commands.spawn((
         SessionEntity,
         SnareRig::default(),

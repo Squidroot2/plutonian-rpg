@@ -33,7 +33,7 @@ pub(crate) struct PopupSelection {
 
 impl InventoryUiState {
     pub(crate) fn open_popup(&mut self) -> bool {
-        if self.drop_is_open() || self.popup_is_open() {
+        if self.drop_is_open() || self.popup_is_open() || self.warning.is_some() {
             return false;
         }
         self.popup = self.selected.map(|row| PopupSelection {
@@ -292,7 +292,6 @@ fn keyboard(
     bindings: Res<Keybinds>,
     menu: Res<PlayerMenu>,
     context: ActionContext,
-    equip: EquipFeedback,
     mut ui: ResMut<InventoryUiState>,
     mut notice: ResMut<InventoryNotice>,
     mut commands: Commands,
@@ -300,7 +299,7 @@ fn keyboard(
     if !menu.accepts(MenuTab::Inventory)
         || ui.drop_is_open()
         || keys.just_pressed(KeyCode::Escape)
-        || equip.warning_is_open()
+        || ui.warning.is_some()
     {
         return;
     }
@@ -344,11 +343,10 @@ fn hover(
     buttons: Query<&ItemAction>,
     menu: Res<PlayerMenu>,
     context: ActionContext,
-    equip: EquipFeedback,
     mut ui: ResMut<InventoryUiState>,
 ) {
     if menu.accepts(MenuTab::Inventory)
-        && !equip.warning_is_open()
+        && ui.warning.is_none()
         && let Ok(&action) = buttons.get(event.entity)
         && let Some(popup) = ui.popup
         && popup.highlighted != Some(action)
@@ -365,11 +363,11 @@ fn activate(
     trigger: On<Activate>,
     menu: Res<PlayerMenu>,
     context: ActionContext,
-    mut equip: EquipFeedback,
+    equip: EquipFeedback,
     mut ui: ResMut<InventoryUiState>,
     mut commands: Commands,
 ) {
-    if !menu.accepts(MenuTab::Inventory) || equip.warning_is_open() {
+    if !menu.accepts(MenuTab::Inventory) || ui.warning.is_some() {
         return;
     }
     let Some(popup) = ui.popup else {
@@ -394,7 +392,7 @@ fn activate(
         }
         ItemAction::Equip => {
             if let InventoryRow::Bag(item, key) = popup.row {
-                equip.quick(&context.items, item, key, &mut commands);
+                equip.quick(&context.items, item, key, &mut ui, &mut commands);
             }
         }
         ItemAction::Unequip => match popup.row {
@@ -1105,5 +1103,92 @@ mod tests {
         assert_eq!(equipment.get(EquipmentSlot::MainHand), Some(item));
         assert!(!equipment.is_loaded(EquipmentSlot::MainHand));
         assert!(!world.resource::<InventoryUiState>().popup_is_open());
+    }
+
+    #[test]
+    fn gated_gear_from_popup_dismisses_only_the_warning_on_first_cancel() {
+        let mut bag = Inventory::default();
+        assert!(bag.add(ItemKind::ReinforcedArmor, 1, test_items()));
+        assert!(bag.add(ItemKind::MethaneMusket, 1, test_items()));
+        let armor_row = bag_row(&bag, ItemKind::ReinforcedArmor);
+        let musket_row = bag_row(&bag, ItemKind::MethaneMusket);
+        let items = test_items().with_test_minimum_marksmanship(ItemKind::MethaneMusket, 5);
+        let mut app = app(bag, Equipment::default());
+        app.insert_resource(items.clone());
+        use plutonian_game::attributes::{AttributeId, AttributeRanks};
+        let player = app
+            .world_mut()
+            .query_filtered::<Entity, With<Player>>()
+            .single(app.world())
+            .expect("player exists");
+        let required_strength = items[ItemKind::ReinforcedArmor]
+            .gear()
+            .expect("reinforced armor is gear")
+            .minimum_strength;
+        app.world_mut().entity_mut(player).insert(
+            AttributeRanks::default()
+                .with_rank(AttributeId::Strength, required_strength - 1)
+                .with_rank(AttributeId::Marksmanship, 4),
+        );
+
+        for (row, expected, slot) in [
+            (armor_row, EquipWarning::Strength, EquipmentSlot::Body),
+            (
+                musket_row,
+                EquipWarning::Marksmanship,
+                EquipmentSlot::MainHand,
+            ),
+        ] {
+            let item = row.item();
+            click(&mut app, InventoryAction::Select(row));
+            click(&mut app, InventoryAction::Actions);
+            assert_eq!(
+                app.world().resource::<InventoryUiState>().active_overlay(),
+                InventoryOverlay::ItemPopup
+            );
+
+            click(&mut app, ItemAction::Equip);
+            let world = app.world();
+            assert_eq!(world.actor_data::<Equipment>().get(slot), None);
+            assert_eq!(world.actor_data::<Inventory>().count(item), 1);
+            assert_eq!(
+                world.resource::<InventoryUiState>().active_overlay(),
+                InventoryOverlay::Warning(expected)
+            );
+            assert!(world.resource::<InventoryUiState>().popup_is_open());
+
+            // First cancel dismisses only the warning and resumes the same popup.
+            assert!(
+                app.world_mut()
+                    .resource_mut::<InventoryUiState>()
+                    .cancel_modal()
+            );
+            app.update();
+            let ui = app.world().resource::<InventoryUiState>();
+            assert_eq!(ui.active_overlay(), InventoryOverlay::ItemPopup);
+            assert_eq!(ui.selected, Some(row));
+            assert!(
+                app.world()
+                    .resource::<PlayerMenu>()
+                    .is_on(MenuTab::Inventory)
+            );
+
+            // Second cancel closes the popup and leaves Inventory open.
+            assert!(
+                app.world_mut()
+                    .resource_mut::<InventoryUiState>()
+                    .cancel_modal()
+            );
+            app.update();
+            assert_eq!(
+                app.world().resource::<InventoryUiState>().active_overlay(),
+                InventoryOverlay::None
+            );
+            assert!(
+                app.world()
+                    .resource::<PlayerMenu>()
+                    .is_on(MenuTab::Inventory)
+            );
+        }
     }
 }
