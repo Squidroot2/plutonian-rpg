@@ -1090,7 +1090,7 @@ fn navigate(
     }
     let direction = menu_ui::menu_direction(&bindings, &keys);
     if direction != 0 {
-        selection.0 = adjacent_target(&targets, selection.0, direction);
+        selection.0 = adjacent_target(targets, selection.0, direction);
     }
     if let SelectionTarget::Slider(slider) = selection.0 {
         let direction = if bindings.just_pressed(Control::MenuLeft, &keys) {
@@ -2795,12 +2795,12 @@ mod tests {
         ] {
             let targets = pages.targets(section);
             assert_eq!(
-                adjacent_target(&targets, targets[0], -1),
+                adjacent_target(targets, targets[0], -1),
                 SelectionTarget::Action(Action::Back),
                 "wrapping up from first target on {section:?} lands on Back"
             );
             assert_eq!(
-                adjacent_target(&targets, targets[targets.len() - 1], 1),
+                adjacent_target(targets, targets[targets.len() - 1], 1),
                 targets[0],
                 "wrapping down from Back on {section:?} lands on first target"
             );
