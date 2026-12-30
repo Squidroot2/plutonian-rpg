@@ -100,23 +100,36 @@ impl Pass {
 
     pub(super) fn assert_crossings_and_rollback(&self) {
         let mut app = playing_game();
-        for _ in 0..2 {
+        assert_instance_sky_and_lights(app.world_mut(), AreaId::NivalisBasin, "startup");
+        for visit in 0..2 {
             self.enter(&mut app);
             let arrival = self.arrival(app.world());
             assert_landed(&app, self.area, arrival, self.arrival_yaw);
+            assert_instance_sky_and_lights(app.world_mut(), self.area, &format!("enter {visit}"));
             self.leave(&mut app);
             assert_landed(&app, AreaId::NivalisBasin, self.home, self.home_yaw);
+            assert_instance_sky_and_lights(
+                app.world_mut(),
+                AreaId::NivalisBasin,
+                &format!("leave {visit}"),
+            );
         }
 
         // Outward: the destination is torn down and Nivalis Basin comes back.
         take_pass(&mut app, self.entrance_stand, self.entrance);
         let arrival = self.arrival(app.world());
         self.assert_rolls_back(&mut app, self.area, arrival, AreaId::NivalisBasin);
+        assert_instance_sky_and_lights(
+            app.world_mut(),
+            AreaId::NivalisBasin,
+            "after outward rollback",
+        );
 
         // Homeward: the same, from the far side.
         self.enter(&mut app);
         self.start_leaving(&mut app);
         self.assert_rolls_back(&mut app, AreaId::NivalisBasin, self.home, self.area);
+        assert_instance_sky_and_lights(app.world_mut(), self.area, "after homeward rollback");
 
         // A fall returns to where the player entered this Area, not across
         // the map at Nivalis.
@@ -621,4 +634,44 @@ fn named_position(world: &mut World, name: &str) -> Vec3 {
         .collect();
     assert_eq!(positions.len(), 1, "{name} spawns once");
     positions[0]
+}
+
+fn assert_instance_sky_and_lights(world: &mut World, area: AreaId, phase: &str) {
+    let instance = instance_of(world, area);
+    let key_lights = world
+        .query_filtered::<&AreaMember, With<crate::world::SurfaceKeyLight>>()
+        .iter(world)
+        .filter(|owner| owner.0 == instance)
+        .count();
+    assert_eq!(
+        key_lights, 1,
+        "{area:?} {phase}: expected one SurfaceKeyLight owned by the instance"
+    );
+    let mut named = world.query::<(&AreaMember, &Name)>();
+    let mut fills = 0;
+    let mut polar = 0;
+    let mut charon = 0;
+    for (owner, name) in named.iter(world) {
+        if owner.0 != instance {
+            continue;
+        }
+        match name.as_str() {
+            "Aurora fill" => fills += 1,
+            "Polar night" => polar += 1,
+            "Charon" => charon += 1,
+            _ => {}
+        }
+    }
+    assert_eq!(
+        fills, 1,
+        "{area:?} {phase}: expected one Aurora fill owned by the instance"
+    );
+    assert_eq!(
+        polar, 1,
+        "{area:?} {phase}: expected one Polar night root owned by the instance"
+    );
+    assert_eq!(
+        charon, 1,
+        "{area:?} {phase}: expected one Charon root owned by the instance"
+    );
 }

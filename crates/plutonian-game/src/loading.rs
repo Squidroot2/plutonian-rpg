@@ -184,7 +184,7 @@ impl GameAssets {
         if let Some(backdrop) = &definition.backdrop {
             self.area_backdrops
                 .entry(area)
-                .or_insert_with(|| server.load(backdrop));
+                .or_insert_with(|| server.load(&backdrop.model));
         }
         if area == AreaId::NivalisBasin {
             self.crossing
