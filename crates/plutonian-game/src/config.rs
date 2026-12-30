@@ -13,6 +13,7 @@ use crate::{
 };
 use az::CheckedAs;
 use bevy::prelude::*;
+use serde::{Deserialize, Deserializer, de, de::value::StringDeserializer};
 use std::{
     fs::{self, OpenOptions},
     io::Write,
@@ -45,7 +46,8 @@ const BLOOM: &str = "bloom";
 const DIRECTIONAL_SHADOWS: &str = "directional_shadows";
 
 /// Player-selected directional shadow quality persisted in `config.toml`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "lowercase")]
 pub enum DirectionalShadowQuality {
     Off,
     Low,
@@ -90,7 +92,8 @@ impl DirectionalShadowQuality {
 }
 
 /// Player-selected bloom quality persisted in `config.toml`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "lowercase")]
 pub enum BloomQuality {
     Off,
     Low,
@@ -104,15 +107,6 @@ impl BloomQuality {
             Self::Off => "off",
             Self::Low => "low",
             Self::High => "high",
-        }
-    }
-
-    pub(crate) fn from_config_value(value: &str) -> Option<Self> {
-        match value {
-            "off" => Some(Self::Off),
-            "low" => Some(Self::Low),
-            "high" => Some(Self::High),
-            _ => None,
         }
     }
 
@@ -135,10 +129,12 @@ impl BloomQuality {
 }
 
 /// Player-selected anti-aliasing preference persisted in `config.toml`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
 pub enum AntiAliasing {
     Off,
     #[default]
+    #[serde(rename = "msaa_4x")]
     Msaa4,
     Smaa,
     Taa,
@@ -151,16 +147,6 @@ impl AntiAliasing {
             Self::Msaa4 => "msaa_4x",
             Self::Smaa => "smaa",
             Self::Taa => "taa",
-        }
-    }
-
-    pub(crate) fn from_config_value(value: &str) -> Option<Self> {
-        match value {
-            "off" => Some(Self::Off),
-            "msaa_4x" => Some(Self::Msaa4),
-            "smaa" => Some(Self::Smaa),
-            "taa" => Some(Self::Taa),
-            _ => None,
         }
     }
 
@@ -195,20 +181,215 @@ pub struct ConfigFile(pub Option<PathBuf>);
 ///
 /// This value contains only configuration data; it has no Bevy lifecycle or
 /// presentation state.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(default)]
 pub struct UserConfig {
+    #[serde(deserialize_with = "deserialize_keybinds")]
     pub keybinds: Keybinds,
+    #[serde(deserialize_with = "deserialize_master_volume")]
     pub master_volume: f32,
+    #[serde(deserialize_with = "deserialize_music_volume")]
     pub music_volume: f32,
+    #[serde(deserialize_with = "deserialize_effects_volume")]
     pub effects_volume: f32,
+    #[serde(deserialize_with = "deserialize_mouse_sensitivity")]
     pub mouse_sensitivity: f32,
+    #[serde(deserialize_with = "deserialize_vsync")]
     pub vsync: bool,
+    #[serde(deserialize_with = "deserialize_anti_aliasing")]
     pub anti_aliasing: AntiAliasing,
+    #[serde(deserialize_with = "deserialize_auto_track_new_quests")]
     pub auto_track_new_quests: bool,
+    #[serde(deserialize_with = "deserialize_tutorials")]
     pub tutorials: bool,
+    #[serde(deserialize_with = "deserialize_ssao")]
     pub ssao: bool,
+    #[serde(deserialize_with = "deserialize_bloom")]
     pub bloom: BloomQuality,
+    #[serde(deserialize_with = "deserialize_directional_shadows")]
     pub directional_shadows: DirectionalShadowQuality,
+}
+
+fn deserialize_keybinds<'de, D>(deserializer: D) -> Result<Keybinds, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let table = toml::Table::deserialize(deserializer).map_err(|_| {
+        <D::Error as de::Error>::custom(format!("[{KEYBINDS_TABLE}] must be a table"))
+    })?;
+    parse_keybinds(&table).map_err(<D::Error as de::Error>::custom)
+}
+
+fn deserialize_string_enum<'de, D, T>(deserializer: D, field: &str) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    let raw = String::deserialize(deserializer)
+        .map_err(|_| <D::Error as de::Error>::custom(format!("{field} must be a string")))?;
+    T::deserialize(StringDeserializer::<D::Error>::new(raw))
+        .map_err(|error| <D::Error as de::Error>::custom(format!("invalid {field}: {error}")))
+}
+
+fn deserialize_anti_aliasing<'de, D>(deserializer: D) -> Result<AntiAliasing, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    deserialize_string_enum(deserializer, ANTI_ALIASING)
+}
+
+fn deserialize_bloom<'de, D>(deserializer: D) -> Result<BloomQuality, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    deserialize_string_enum(deserializer, BLOOM)
+}
+
+fn deserialize_directional_shadows<'de, D>(
+    deserializer: D,
+) -> Result<DirectionalShadowQuality, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    deserialize_string_enum(deserializer, DIRECTIONAL_SHADOWS)
+}
+
+fn deserialize_boolean<'de, D>(deserializer: D, field: &str) -> Result<bool, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    bool::deserialize(deserializer)
+        .map_err(|_| <D::Error as de::Error>::custom(format!("{field} must be a boolean")))
+}
+
+fn deserialize_vsync<'de, D>(deserializer: D) -> Result<bool, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    deserialize_boolean(deserializer, VSYNC)
+}
+
+fn deserialize_auto_track_new_quests<'de, D>(deserializer: D) -> Result<bool, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    deserialize_boolean(deserializer, AUTO_TRACK_NEW_QUESTS)
+}
+
+fn deserialize_tutorials<'de, D>(deserializer: D) -> Result<bool, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    deserialize_boolean(deserializer, TUTORIALS)
+}
+
+fn deserialize_ssao<'de, D>(deserializer: D) -> Result<bool, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    deserialize_boolean(deserializer, SSAO)
+}
+
+struct BoundedNumberVisitor {
+    field: &'static str,
+    min: f32,
+    max: f32,
+}
+
+impl BoundedNumberVisitor {
+    fn clamp(self, number: f64) -> f32 {
+        number
+            .clamp(f64::from(self.min), f64::from(self.max))
+            .checked_as::<f32>()
+            .expect("clamped setting fits in f32")
+    }
+}
+
+impl<'de> de::Visitor<'de> for BoundedNumberVisitor {
+    type Value = f32;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{} must be a number", self.field)
+    }
+
+    fn visit_i64<E>(self, value: i64) -> Result<Self::Value, E>
+    where
+        E: de::Error,
+    {
+        Ok(self.clamp(value.checked_as::<f64>().expect("TOML integers fit in f64")))
+    }
+
+    fn visit_u64<E>(self, value: u64) -> Result<Self::Value, E>
+    where
+        E: de::Error,
+    {
+        Ok(self.clamp(value.checked_as::<f64>().expect("TOML integers fit in f64")))
+    }
+
+    fn visit_f64<E>(self, value: f64) -> Result<Self::Value, E>
+    where
+        E: de::Error,
+    {
+        if value.is_nan() {
+            return Err(E::custom(format!(
+                "{} must be a number (NaN is not allowed)",
+                self.field
+            )));
+        }
+        Ok(self.clamp(value))
+    }
+}
+
+fn deserialize_bounded_number<'de, D>(
+    deserializer: D,
+    field: &'static str,
+    min: f32,
+    max: f32,
+) -> Result<f32, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    deserializer.deserialize_any(BoundedNumberVisitor { field, min, max })
+}
+
+fn deserialize_master_volume<'de, D>(deserializer: D) -> Result<f32, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    deserialize_volume(deserializer, MASTER_VOLUME)
+}
+
+fn deserialize_music_volume<'de, D>(deserializer: D) -> Result<f32, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    deserialize_volume(deserializer, MUSIC_VOLUME)
+}
+
+fn deserialize_effects_volume<'de, D>(deserializer: D) -> Result<f32, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    deserialize_volume(deserializer, EFFECTS_VOLUME)
+}
+
+fn deserialize_volume<'de, D>(deserializer: D, field: &'static str) -> Result<f32, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    deserialize_bounded_number(deserializer, field, 0.0, 1.0)
+}
+
+fn deserialize_mouse_sensitivity<'de, D>(deserializer: D) -> Result<f32, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    deserialize_bounded_number(
+        deserializer,
+        MOUSE_SENSITIVITY,
+        MIN_MOUSE_SENSITIVITY,
+        MAX_MOUSE_SENSITIVITY,
+    )
 }
 
 impl Default for UserConfig {
@@ -238,7 +419,11 @@ impl ConfigFile {
             return UserConfig::default();
         };
         read_document(path)
-            .and_then(|document| decode_user_config(&document))
+            .and_then(|document| {
+                document
+                    .try_into::<UserConfig>()
+                    .map_err(|error| format!("TOML decode error: {error}"))
+            })
             .unwrap_or_else(|problem| broken_config(path, problem))
     }
 
@@ -383,104 +568,6 @@ fn read_document(path: &Path) -> Result<toml::Table, String> {
         .map_err(|error| format!("TOML parse error: {error}"))
 }
 
-fn decode_user_config(document: &toml::Table) -> Result<UserConfig, String> {
-    Ok(UserConfig {
-        keybinds: parse_keybinds(document)?,
-        master_volume: decode_number(document, MASTER_VOLUME, DEFAULT_MASTER_VOLUME, (0.0, 1.0))?,
-        music_volume: decode_number(document, MUSIC_VOLUME, DEFAULT_MUSIC_VOLUME, (0.0, 1.0))?,
-        effects_volume: decode_number(
-            document,
-            EFFECTS_VOLUME,
-            DEFAULT_EFFECTS_VOLUME,
-            (0.0, 1.0),
-        )?,
-        mouse_sensitivity: decode_number(
-            document,
-            MOUSE_SENSITIVITY,
-            DEFAULT_MOUSE_SENSITIVITY,
-            (MIN_MOUSE_SENSITIVITY, MAX_MOUSE_SENSITIVITY),
-        )?,
-        vsync: decode_boolean(document, VSYNC, DEFAULT_VSYNC)?,
-        anti_aliasing: decode_string_enum(
-            document,
-            ANTI_ALIASING,
-            AntiAliasing::default(),
-            "'off', 'msaa_4x', 'smaa', or 'taa'",
-            AntiAliasing::from_config_value,
-        )?,
-        auto_track_new_quests: decode_boolean(
-            document,
-            AUTO_TRACK_NEW_QUESTS,
-            DEFAULT_AUTO_TRACK_NEW_QUESTS,
-        )?,
-        tutorials: decode_boolean(document, TUTORIALS, DEFAULT_TUTORIALS)?,
-        ssao: decode_boolean(document, SSAO, crate::camera::DEFAULT_SSAO_ENABLED)?,
-        bloom: decode_string_enum(
-            document,
-            BLOOM,
-            BloomQuality::default(),
-            "'off', 'low', or 'high'",
-            BloomQuality::from_config_value,
-        )?,
-        directional_shadows: decode_string_enum(
-            document,
-            DIRECTIONAL_SHADOWS,
-            DirectionalShadowQuality::default(),
-            "'off', 'low', or 'high'",
-            DirectionalShadowQuality::from_config_value,
-        )?,
-    })
-}
-
-/// Volume settings share the same bounds and number rules.
-fn decode_number(
-    document: &toml::Table,
-    key: &str,
-    default: f32,
-    (min, max): (f32, f32),
-) -> Result<f32, String> {
-    let Some(value) = document.get(key) else {
-        return Ok(default);
-    };
-    let number = value
-        .as_float()
-        .or_else(|| {
-            value
-                .as_integer()
-                .map(|value| value.checked_as::<f64>().expect("TOML integers fit in f64"))
-        })
-        .filter(|number| !number.is_nan())
-        .ok_or_else(|| format!("{key} must be a number"))?;
-    Ok(number
-        .clamp(f64::from(min), f64::from(max))
-        .checked_as::<f32>()
-        .expect("clamped setting fits in f32"))
-}
-
-fn decode_boolean(document: &toml::Table, key: &str, default: bool) -> Result<bool, String> {
-    document.get(key).map_or(Ok(default), |value| {
-        value
-            .as_bool()
-            .ok_or_else(|| format!("{key} must be a boolean"))
-    })
-}
-
-fn decode_string_enum<T>(
-    document: &toml::Table,
-    key: &str,
-    default: T,
-    expected: &str,
-    parse: impl FnOnce(&str) -> Option<T>,
-) -> Result<T, String> {
-    let Some(value) = document.get(key) else {
-        return Ok(default);
-    };
-    let raw = value
-        .as_str()
-        .ok_or_else(|| format!("{key} must be a string ({expected})"))?;
-    parse(raw).ok_or_else(|| format!("unknown {key} '{raw}': expected {expected}"))
-}
-
 pub(crate) fn config_path() -> Option<PathBuf> {
     crate::paths::user_directory("XDG_CONFIG_HOME", ".config")
         .map(|directory| directory.join(CONFIG_FILE_NAME))
@@ -516,16 +603,10 @@ fn broken_config(path: &Path, problem: impl std::fmt::Display) -> ! {
     )
 }
 
-/// Decode bindings from the already parsed document table.
+/// Decode bindings from the `[keybinds]` subtable.
 /// Missing controls normally keep their defaults.
-fn parse_keybinds(document: &toml::Table) -> Result<Keybinds, String> {
+fn parse_keybinds(table: &toml::Table) -> Result<Keybinds, String> {
     let mut bindings = Keybinds::default();
-    let Some(table) = document.get(KEYBINDS_TABLE) else {
-        return Ok(bindings);
-    };
-    let table = table
-        .as_table()
-        .ok_or_else(|| format!("[{KEYBINDS_TABLE}] must be a table"))?;
     for (name, value) in table {
         let (control, primary, secondary) = parse_keybinds_entry(name, value)?;
         bindings.apply_config(control, primary, secondary);
@@ -1220,17 +1301,27 @@ mod tests {
                 assert!(text.contains("future = true"), "{text}");
             }
 
-            for (written, expected_problem) in [
+            for (written, expected_problems) in [
                 (
                     format!("{key} = \"{unknown}\"\n"),
-                    format!("unknown {key} '{unknown}'"),
+                    vec![key.to_owned(), unknown.to_owned()],
                 ),
-                (format!("{key} = \"\"\n"), format!("unknown {key} ''")),
+                (
+                    format!("{key} = \"\"\n"),
+                    vec![key.to_owned(), "unknown variant".to_owned()],
+                ),
                 (
                     bad_number_line.to_owned(),
-                    format!("{key} must be a string"),
+                    vec![key.to_owned(), "must be a string".to_owned()],
                 ),
-                (format!("{key} = true\n"), format!("{key} must be a string")),
+                (
+                    format!("{key} = true\n"),
+                    vec![key.to_owned(), "must be a string".to_owned()],
+                ),
+                (
+                    format!("{key} = {{ arbitrary = true }}\n"),
+                    vec![key.to_owned(), "must be a string".to_owned()],
+                ),
             ] {
                 fs::write(dir.file(), written).expect("write broken setting value");
                 let message = panic_message(&dir.file(), || {
@@ -1240,7 +1331,9 @@ mod tests {
                     message.contains(&dir.file().display().to_string()),
                     "{message}"
                 );
-                assert!(message.contains(&expected_problem), "{message}");
+                for expected_problem in expected_problems {
+                    assert!(message.contains(&expected_problem), "{message}");
+                }
                 assert!(message.contains("delete the file"), "{message}");
             }
         }
@@ -1591,6 +1684,7 @@ mod tests {
         let dir = TestDirectory::new();
         for (written, needle) in [
             ("[keybinds\njump = ", "TOML parse error"),
+            ("keybinds = 42\n", "[keybinds] must be a table"),
             ("[keybinds]\nfly = \"KeyF\"\n", "unknown control 'fly'"),
             (
                 "[keybinds]\njump = \"NotAKey\"\n",
