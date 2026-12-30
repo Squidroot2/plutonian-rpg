@@ -10,7 +10,7 @@ use crate::{
     attributes::{AttributeId, AttributeRanks},
     combat::{Dead, Health, Hit},
     content::{BackgroundId, Items, Locations, PlacedPickup, Placements, Powers, test_backgrounds},
-    dungeon::{DungeonProgress, DungeonTarget, ShippedMouth},
+    dungeon::{DungeonProgress, DungeonTarget},
     equipment::Equipment,
     experience::{Experience, ExperienceNotice, LevelGained},
     guard::{GuardPost, OUTPOST_GROUP},
@@ -756,7 +756,7 @@ fn sleeping_heals_in_place_until_disposable_encounters_are_due_for_renewal() {
         .get_mut::<Health>(relay)
         .expect("roach health")
         .set_current(1.0);
-    super::use_portal(&mut app, ShippedMouth::EXIT);
+    super::use_portal(&mut app, "exit");
     super::wait_for_transfer(&mut app, AreaId::NivalisBasin);
     outpost::place_player(&mut app, WorldLayout::Campaign.start());
     let world = app.world_mut();
@@ -922,9 +922,9 @@ fn gathered_tuber_plants_stay_gathered_across_a_save_and_return_on_their_own_sch
         app.world().actor_data::<Inventory>().count(ItemKind::Tuber),
         2
     );
-    super::use_portal(&mut app, ShippedMouth::WORM_NEST_ENTRANCE);
+    super::use_portal(&mut app, "worm_nest_entrance");
     super::wait_for_transfer(&mut app, AreaId::WormNest);
-    super::use_portal(&mut app, ShippedMouth::WORM_NEST_EXIT);
+    super::use_portal(&mut app, "worm_nest_exit");
     super::wait_for_transfer(&mut app, AreaId::NivalisBasin);
     for id in [first, second, seam] {
         assert_eq!(
@@ -1172,7 +1172,7 @@ fn authored_pickups_rest_on_walkable_ground() {
          starting gear comes from the background and world pickups are authored, found {scattered:?}"
     );
     assert_authored_pickups_grounded(app.world_mut());
-    super::use_portal(&mut app, ShippedMouth::TRAPPER_PASS_ENTRANCE);
+    super::use_portal(&mut app, "trapper_pass_entrance");
     super::wait_for_transfer(&mut app, AreaId::TrapperRidge);
     assert_authored_pickups_grounded(app.world_mut());
 }
@@ -1379,7 +1379,7 @@ pub(super) fn placed_count(app: &mut App, id: crate::content::ContentId) -> usiz
 /// Take the Clara pass to the abbey, plain-sleep at the guest bed until
 /// `deadline`, and take the pass back to Nivalis Basin.
 fn sleep_away_in_clara_abbey(app: &mut App, deadline: u32) {
-    super::use_portal(app, ShippedMouth::CLARA_PASS_ENTRANCE);
+    super::use_portal(app, "clara_pass_entrance");
     super::wait_for_transfer(app, AreaId::ClaraAbbey);
     let arrival = crate::save::checkpoint_origin(
         app.world().resource::<crate::content::Areas>(),
@@ -1395,7 +1395,7 @@ fn sleep_away_in_clara_abbey(app: &mut App, deadline: u32) {
             SleepMenuChoice::Sleep,
         );
     }
-    super::use_portal(app, ShippedMouth::CLARA_PASS_EXIT);
+    super::use_portal(app, "clara_pass_exit");
     super::wait_for_transfer(app, AreaId::NivalisBasin);
 }
 
@@ -1580,7 +1580,7 @@ fn prepare_saved_state(app: &mut App) {
             .clear();
         world.entity_mut(entity).insert(Dead).remove::<Collider>();
     }
-    super::use_portal(app, ShippedMouth::EXIT);
+    super::use_portal(app, "exit");
     super::wait_for_transfer(app, AreaId::NivalisBasin);
     outpost::place_player(app, WorldLayout::Campaign.start());
     let world = app.world_mut();

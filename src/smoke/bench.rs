@@ -5,7 +5,7 @@ use crate::{
     GameState,
     camera::{FollowCamera, Orbit},
     config::DirectionalShadowQuality,
-    dungeon::{DungeonTarget, PortalMouth, ShippedMouth, UseDungeonTarget},
+    dungeon::{PortalMouth, UseDungeonTarget},
     player::{Dodge, PLAYER_GROUND_OFFSET, Player},
     terrain::walkable_height,
     ui::{RegionText, transfer_overlay::TransferOverlay},
@@ -85,12 +85,10 @@ impl BenchPhase {
         }
     }
 
-    const fn portal(self) -> Option<(ShippedMouth, AreaId)> {
+    const fn portal(self) -> Option<(&'static str, AreaId)> {
         match self {
-            Self::FirstEntry | Self::WarmEntry => {
-                Some((ShippedMouth::WORM_NEST_ENTRANCE, AreaId::WormNest))
-            }
-            Self::SurfaceReturn => Some((ShippedMouth::WORM_NEST_EXIT, AreaId::NivalisBasin)),
+            Self::FirstEntry | Self::WarmEntry => Some(("worm_nest_entrance", AreaId::WormNest)),
+            Self::SurfaceReturn => Some(("worm_nest_exit", AreaId::NivalisBasin)),
             _ => None,
         }
     }
@@ -128,7 +126,7 @@ pub(super) fn drive(
     mut keys: ResMut<ButtonInput<KeyCode>>,
     spatial: SpatialQuery,
     game: Res<State<GameState>>,
-    targets: Query<(Entity, Option<&DungeonTarget>, Option<&PortalMouth>)>,
+    targets: Query<(Entity, &PortalMouth)>,
     overlay: Query<&BackgroundColor, With<TransferOverlay>>,
     hud: Query<&Text, With<RegionText>>,
     camera: Query<&Transform, With<FollowCamera>>,
@@ -233,9 +231,9 @@ fn drive_transfer(
     game: GameState,
     player: &Player,
     position: Vec3,
-    target: ShippedMouth,
+    target: &str,
     destination: AreaId,
-    targets: &Query<(Entity, Option<&DungeonTarget>, Option<&PortalMouth>)>,
+    targets: &Query<(Entity, &PortalMouth)>,
     overlay: &Query<&BackgroundColor, With<TransferOverlay>>,
     hud: &Query<&Text, With<RegionText>>,
     camera: &Query<&Transform, With<FollowCamera>>,
@@ -246,11 +244,7 @@ fn drive_transfer(
     let Some(started) = state.transfer_started else {
         let entity = targets
             .iter()
-            .find_map(|(entity, hook, mouth)| {
-                (hook.is_some_and(|t| Some(*t) == DungeonTarget::for_mouth(target))
-                    || mouth.is_some_and(|m| m.key.as_str() == target.key))
-                .then_some(entity)
-            })
+            .find_map(|(entity, mouth)| (mouth.key.as_str() == target).then_some(entity))
             .expect("the benchmark starts each transfer in its source Area");
         commands.trigger(UseDungeonTarget(entity));
         state.transfer_started = Some(now);

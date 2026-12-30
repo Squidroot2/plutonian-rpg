@@ -7,7 +7,10 @@ use plutonian_game::{
     GameState,
     combat::{Dead, LootedCorpseFade},
     content::Items,
-    interaction::{CorpseLoot, INTERACT_HEIGHT, INTERACT_RANGE, LootTarget},
+    interaction::{
+        CorpseLoot, INTERACT_HEIGHT, INTERACT_RANGE, LootError, LootSelection, LootTarget,
+        take_corpse_loot,
+    },
     inventory::Inventory,
     player::Player,
     player::PlayerWrite,
@@ -170,7 +173,7 @@ fn spawn_loot_row(
 
 fn finish_loot_take(
     corpse: Entity,
-    loot: &CorpseLoot,
+    emptied: bool,
     contents: &mut Query<&mut Text, (With<LootContents>, Without<LootNotice>)>,
     notices: &mut Query<&mut Text, With<LootNotice>>,
     commands: &mut Commands,
@@ -179,11 +182,28 @@ fn finish_loot_take(
     if let Ok(mut notice) = notices.single_mut() {
         notice.clear();
     }
-    if loot.is_empty() {
+    if emptied {
         commands.entity(corpse).insert(LootedCorpseFade(0.0));
         if let Ok(mut text) = contents.single_mut() {
             **text = "Looted".into();
         }
+    }
+}
+
+fn loot_error_notice(error: LootError) -> String {
+    match error {
+        LootError::StaleSelection | LootError::InvalidReward | LootError::MissingJournal => {
+            "That item cannot be taken right now.".into()
+        }
+        LootError::BagRejected
+        | LootError::UniqueTransfer(
+            plutonian_game::inventory::UniqueTransferError::BagCannotHold,
+        ) => "The backpack cannot hold this stack.".into(),
+        LootError::UniqueTransfer(
+            plutonian_game::inventory::UniqueTransferError::AlreadyIssued,
+        ) => "That item has already been issued.".into(),
+        LootError::UniqueTransfer(error) => format!("That item cannot be taken: {error}."),
+        LootError::ScripOverflow => "You cannot hold that much scrip.".into(),
     }
 }
 
@@ -210,89 +230,53 @@ fn click(
     let Ok(&action) = actions.get(event.entity) else {
         return;
     };
-    match action {
-        LootAction::Close => next.set(GameState::Playing),
-        LootAction::TakeScrip => {
-            let Some((corpse, mut loot)) = target.0.and_then(|entity| corpses.get_mut(entity).ok())
-            else {
-                next.set(GameState::Playing);
+    if action == LootAction::Close {
+        next.set(GameState::Playing);
+        return;
+    }
+
+    let Some((corpse, mut loot)) = target.0.and_then(|entity| corpses.get_mut(entity).ok()) else {
+        next.set(GameState::Playing);
+        return;
+    };
+    let selection = match action {
+        LootAction::Take(index) => {
+            let Some(selection) = LootSelection::stack(&loot, index) else {
                 return;
             };
-            if loot.scrip == 0 {
-                return;
+            selection
+        }
+        LootAction::TakeScrip => LootSelection::Scrip {
+            expected: loot.scrip,
+        },
+        LootAction::Close => return,
+    };
+    let taken = match take_corpse_loot(
+        selection,
+        &items,
+        &mut loot,
+        &mut inventory,
+        &mut scrip,
+        journal.as_deref_mut(),
+    ) {
+        Ok(taken) => taken,
+        Err(error) => {
+            if let Ok(mut notice) = notices.single_mut() {
+                **notice = loot_error_notice(error);
             }
-            let Some(updated) = scrip.0.checked_add(loot.scrip) else {
-                if let Ok(mut notice) = notices.single_mut() {
-                    **notice = "You cannot hold that much scrip.".into();
-                }
-                return;
-            };
-            scrip.0 = updated;
-            loot.scrip = 0;
+            return;
+        }
+    };
+
+    match action {
+        LootAction::TakeScrip => {
             for (row_entity, row) in &rows {
                 if *row == LootRow::Scrip {
                     commands.entity(row_entity).despawn();
                 }
             }
-            finish_loot_take(corpse, &loot, &mut contents, &mut notices, &mut commands);
         }
         LootAction::Take(index) => {
-            let Some((corpse, mut loot)) = target.0.and_then(|entity| corpses.get_mut(entity).ok())
-            else {
-                next.set(GameState::Playing);
-                return;
-            };
-            let Some(&stack) = loot.stacks.get(index) else {
-                return;
-            };
-            // A uniquely transferable item's stack moves through the
-            // gameplay transfer instead: the same issuance and
-            // ownership checks as the handover, removing the stack
-            // only on success. Ordinary stacks move directly.
-            let transferred = if items
-                .require(stack.item)
-                .is_ok_and(|()| items[stack.item].is_unique_transferable())
-            {
-                match &mut journal {
-                    Some(journal) => {
-                        plutonian_game::inventory::transfer_unique_item_from_corpse_stacks(
-                            stack.item,
-                            &items,
-                            journal,
-                            &mut loot.stacks,
-                            &mut inventory,
-                        )
-                    }
-                    // Without a journal there is no issuance
-                    // record to transfer against; leave the
-                    // stack where it lies.
-                    None => {
-                        if let Ok(mut notice) = notices.single_mut() {
-                            **notice = "That item cannot be taken right now.".into();
-                        }
-                        return;
-                    }
-                }
-            } else if inventory.add(stack.item, stack.quantity, &items) {
-                loot.stacks.remove(index);
-                Ok(())
-            } else {
-                Err(plutonian_game::inventory::UniqueTransferError::BagCannotHold)
-            };
-            if let Err(error) = transferred {
-                if let Ok(mut notice) = notices.single_mut() {
-                    **notice = match error {
-                        plutonian_game::inventory::UniqueTransferError::BagCannotHold => {
-                            "The backpack cannot hold this stack.".into()
-                        }
-                        plutonian_game::inventory::UniqueTransferError::AlreadyIssued => {
-                            "That item has already been issued.".into()
-                        }
-                        error => format!("That item cannot be taken: {error}."),
-                    };
-                }
-                return;
-            }
             for (row_entity, mut row) in &mut rows {
                 if let LootRow::Item(i) = *row {
                     if i == index {
@@ -309,9 +293,16 @@ fn click(
                     *other = LootAction::Take(i - 1);
                 }
             }
-            finish_loot_take(corpse, &loot, &mut contents, &mut notices, &mut commands);
         }
+        LootAction::Close => return,
     }
+    finish_loot_take(
+        corpse,
+        taken.emptied,
+        &mut contents,
+        &mut notices,
+        &mut commands,
+    );
 }
 
 #[cfg(test)]
@@ -388,23 +379,22 @@ mod tests {
             *app.world().resource::<State<GameState>>().get(),
             GameState::Looting
         );
-        click(&mut app, LootAction::Close);
-        app.update();
-        assert_eq!(
-            app.world()
-                .actor_data::<Inventory>()
-                .count(ItemKind::WormMeat),
-            0
-        );
-
-        // A full stack must leave the loot available for a later attempt.
-        plutonian_game::interaction::test_support::press_interact(&mut app);
         assert!(app.world_mut().actor_data_mut::<Inventory>().add(
             ItemKind::WormMeat,
             u32::MAX,
             plutonian_game::content::test_items()
         ));
         click(&mut app, LootAction::Take(0));
+        app.world_mut().flush();
+        let notice = app
+            .world_mut()
+            .query_filtered::<&Text, With<LootNotice>>()
+            .single(app.world())
+            .expect("loot notice")
+            .0
+            .clone();
+        assert_eq!(notice, "The backpack cannot hold this stack.");
+        assert!(has_action(&mut app, LootAction::Take(0)));
         assert!(
             !app.world()
                 .get::<CorpseLoot>(corpse)
@@ -417,8 +407,8 @@ mod tests {
                 .remove(ItemKind::WormMeat, u32::MAX)
         );
 
-        // Taking the first stack leaves the corpse lootable and not fading.
         click(&mut app, LootAction::Take(0));
+        app.world_mut().flush();
         assert_eq!(
             app.world()
                 .actor_data::<Inventory>()
@@ -438,6 +428,7 @@ mod tests {
             Some((corpse, InteractionTarget::Corpse)),
             "closing with remaining loot must leave the corpse lootable"
         );
+        assert!(has_action(&mut app, LootAction::Take(0)));
         click(&mut app, LootAction::Take(0));
         app.world_mut().flush();
         assert_eq!(
@@ -460,12 +451,6 @@ mod tests {
         app.update();
         plutonian_game::interaction::test_support::press_interact(&mut app);
         assert!(app.world().resource::<Nearby>().0.is_none());
-        assert_eq!(
-            app.world()
-                .actor_data::<Inventory>()
-                .count(ItemKind::RoachMeat),
-            1
-        );
     }
 
     fn loot_app() -> App {
@@ -496,7 +481,7 @@ mod tests {
     }
 
     #[test]
-    fn mixed_corpse_keeps_scrip_after_the_items_and_fades_when_both_are_taken() {
+    fn loot_screen_removes_each_reward_row_and_fades_after_the_last_take() {
         const REWARD_SCRIP: u64 = 25;
         const STARTING_SCRIP: u64 = 10;
 
@@ -537,22 +522,18 @@ mod tests {
             .any(|text| text.0.contains(&scrip_amount_text));
         assert!(has_scrip_label, "scrip row must display its amount");
 
-        let (first, second) = (LootAction::Take(0), LootAction::TakeScrip);
-        click_action(&mut app, first);
+        click_action(&mut app, LootAction::TakeScrip);
         app.world_mut().flush();
-        assert!(!has_action(&mut app, first));
-        assert!(has_action(&mut app, second));
+        assert!(!has_action(&mut app, LootAction::TakeScrip));
+        assert!(has_action(&mut app, LootAction::Take(0)));
         assert!(
             app.world().get::<LootedCorpseFade>(corpse).is_none(),
             "corpse with a remaining reward must not fade"
         );
         assert_eq!(
-            app.world()
-                .actor_data::<Inventory>()
-                .count(ItemKind::WormMeat),
-            2
+            app.world().actor_data::<Scrip>().get(),
+            STARTING_SCRIP + REWARD_SCRIP
         );
-        assert_eq!(app.world().actor_data::<Scrip>().get(), STARTING_SCRIP);
 
         click_action(&mut app, LootAction::Close);
         app.update();
@@ -561,10 +542,10 @@ mod tests {
             *app.world().resource::<State<GameState>>().get(),
             GameState::Looting
         );
-        assert!(!has_action(&mut app, first));
-        assert!(has_action(&mut app, second));
+        assert!(!has_action(&mut app, LootAction::TakeScrip));
+        assert!(has_action(&mut app, LootAction::Take(0)));
 
-        click_action(&mut app, second);
+        click_action(&mut app, LootAction::Take(0));
         app.world_mut().flush();
         assert_eq!(
             app.world()
@@ -588,70 +569,5 @@ mod tests {
         app.update();
         plutonian_game::interaction::test_support::press_interact(&mut app);
         assert!(app.world().resource::<Nearby>().0.is_none());
-        assert_eq!(
-            app.world().actor_data::<Scrip>().get(),
-            STARTING_SCRIP + REWARD_SCRIP
-        );
-    }
-
-    #[test]
-    fn scrip_ignores_full_backpack_and_guards_against_overflow() {
-        const REWARD_SCRIP: u64 = 15;
-        let mut app = loot_app();
-        app.world_mut().actor_data_mut::<Scrip>().0 = u64::MAX - 5;
-        assert!(app.world_mut().actor_data_mut::<Inventory>().add(
-            ItemKind::WormMeat,
-            u32::MAX,
-            plutonian_game::content::test_items()
-        ));
-        let corpse = app
-            .world_mut()
-            .spawn((
-                Dead,
-                Name::new("Scrip corpse"),
-                Transform::from_xyz(0.0, 0.0, -2.0),
-                CorpseLoot {
-                    stacks: vec![Pickup {
-                        item: ItemKind::WormMeat,
-                        quantity: 1,
-                    }],
-                    scrip: REWARD_SCRIP,
-                    area: AreaId::NivalisBasin,
-                },
-            ))
-            .id();
-
-        plutonian_game::interaction::test_support::press_interact(&mut app);
-        // Overflow leaves both balances untouched, keeps the row, and sets feedback.
-        click_action(&mut app, LootAction::TakeScrip);
-        app.world_mut().flush();
-        assert_eq!(app.world().actor_data::<Scrip>().get(), u64::MAX - 5);
-        assert_eq!(
-            app.world().get::<CorpseLoot>(corpse).expect("loot").scrip,
-            REWARD_SCRIP
-        );
-        assert!(has_action(&mut app, LootAction::TakeScrip));
-        let notice = app
-            .world_mut()
-            .query_filtered::<&Text, With<LootNotice>>()
-            .single(app.world())
-            .expect("loot notice")
-            .0
-            .clone();
-        assert!(!notice.is_empty(), "overflow must give player feedback");
-        assert!(app.world().get::<LootedCorpseFade>(corpse).is_none());
-
-        // With room in the scrip balance, a full backpack still permits taking scrip.
-        app.world_mut().actor_data_mut::<Scrip>().0 = 40;
-        click_action(&mut app, LootAction::TakeScrip);
-        app.world_mut().flush();
-        assert_eq!(app.world().actor_data::<Scrip>().get(), 40 + REWARD_SCRIP);
-        assert_eq!(
-            app.world().get::<CorpseLoot>(corpse).expect("loot").scrip,
-            0
-        );
-        assert!(!has_action(&mut app, LootAction::TakeScrip));
-        assert!(has_action(&mut app, LootAction::Take(0)));
-        assert!(app.world().get::<LootedCorpseFade>(corpse).is_none());
     }
 }

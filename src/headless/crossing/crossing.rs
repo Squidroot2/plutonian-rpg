@@ -13,7 +13,7 @@ use crate::{
     },
     crossing::{Caravan, CrossingGate, GATE_CENTER, village::Homebound},
     dialogue::{Dialogue, Screen, Speaker},
-    dungeon::{DungeonTarget, ShippedMouth},
+    dungeon::DungeonTarget,
     equipment::{Equipment, EquipmentSlot, WornEquipment},
     guard::GuardPost,
     inventory::{Inventory, ItemKind},
@@ -113,7 +113,7 @@ fn reenter_surface(app: &mut App) {
     use super::super::{use_dungeon, use_portal, wait_for_transfer};
     use_dungeon(app, DungeonTarget::Hatch);
     wait_for_transfer(app, crate::world::AreaId::OldRelay);
-    use_portal(app, ShippedMouth::EXIT);
+    use_portal(app, "exit");
     wait_for_transfer(app, crate::world::AreaId::NivalisBasin);
 }
 
@@ -340,7 +340,7 @@ fn round_trip_during_convoy_movement(app: &mut App) {
         caravans.single(app.world()).is_err(),
         "convoy cannot tick while absent"
     );
-    use_portal(app, ShippedMouth::EXIT);
+    use_portal(app, "exit");
     wait_for_transfer(app, AreaId::NivalisBasin);
     assert_resident(app.world_mut(), AreaId::NivalisBasin);
     let (rebuilt, caravan) = caravans.single(app.world()).expect("restored convoy");

@@ -243,19 +243,82 @@ pub struct AreaDefinition {
     pub stations: Vec<AreaStationDefinition>,
 }
 
+/// How a portal mouth selects its obstructed-landing notice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub enum MouthObstruction {
+    Passage,
+    OldRelayHatch,
+    WormNestBurrow,
+    InnCellarHatch,
+    ClaraPass,
+    TrapperPass,
+}
+
+/// Visual representation for an ordinary transition mouth.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub enum MouthVisual {
+    /// Geometry already exists in the Area scene.
+    Scene,
+    /// Procedural Relay hatch lid, ring, and handle children.
+    RelayHatch,
+}
+
+/// Unique gameplay hook bound to a shipped transition mouth.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+pub enum MouthHook {
+    RelayHatch,
+    InnCellarEntrance,
+}
+
+impl MouthHook {
+    /// The required transition end binding for this hook.
+    pub const fn required_binding(self) -> RequiredMouthHook {
+        match self {
+            Self::RelayHatch => REQUIRED_MOUTH_HOOKS[0],
+            Self::InnCellarEntrance => REQUIRED_MOUTH_HOOKS[1],
+        }
+    }
+}
+
+/// Interaction configuration for a transition mouth.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum MouthInteraction {
+    Ordinary {
+        label: String,
+        obstruction: MouthObstruction,
+        visual: MouthVisual,
+    },
+    Hook(MouthHook),
+}
+
+/// Authored world-fixture metadata for one end of a transition.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TransitionMouth {
+    /// Mouth anchor in the source Area's local metres.
+    pub anchor_local: [f32; 3],
+    /// Debug entity name for the spawned mouth root.
+    pub name: String,
+    /// Ordinary prompt/notice/visual config, or a required gameplay hook.
+    pub interaction: MouthInteraction,
+}
+
 /// One end of a border or doorway: using `portal`'s mouth while in `area`
 /// lands in the other end's Area at `landing_local` (relative to that
 /// destination Area's `origin`), facing `yaw`.
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TransitionEnd {
     pub area: AreaId,
-    /// The Rust portal fixture key at this end's mouth.
-    pub portal: String,
+    /// The portal key at this end's mouth, unique within `area`.
+    pub portal: ContentId,
     /// Probe origin in the destination Area's local metres, above the landing ground.
     pub landing_local: [f32; 3],
     /// Arrival camera yaw in the destination Area, radians.
     pub yaw: f32,
+    /// Authored mouth fixture spawned in `area`.
+    pub mouth: TransitionMouth,
 }
 
 /// A resolved one-way transition route with the landing probe translated
@@ -322,72 +385,34 @@ pub struct SheetBorder {
     pub position: [f32; 3],
 }
 
-/// One shipped transition mouth: its catalog key and the Area its fixture
-/// stands in. Spawning sites, interaction hooks and catalog validation all
-/// read this table, so a key or owning Area cannot drift between the
-/// fixture and its transition end.
+/// A required gameplay hook binding between a shipped transition end and its
+/// unique Rust behavior.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ShippedMouth {
-    pub key: &'static str,
-    pub area: AreaId,
+pub struct RequiredMouthHook {
+    pub hook: MouthHook,
+    pub transition_id: ContentId,
+    pub source_area: AreaId,
+    pub source_portal: ContentId,
+    pub destination: AreaId,
 }
 
-impl ShippedMouth {
-    pub const HATCH: Self = Self {
-        key: "hatch",
-        area: AreaId::NivalisBasin,
-    };
-    pub const EXIT: Self = Self {
-        key: "exit",
-        area: AreaId::OldRelay,
-    };
-    pub const WORM_NEST_ENTRANCE: Self = Self {
-        key: "worm_nest_entrance",
-        area: AreaId::NivalisBasin,
-    };
-    pub const WORM_NEST_EXIT: Self = Self {
-        key: "worm_nest_exit",
-        area: AreaId::WormNest,
-    };
-    pub const INN_CELLAR_ENTRANCE: Self = Self {
-        key: "inn_cellar_entrance",
-        area: AreaId::NivalisBasin,
-    };
-    pub const INN_CELLAR_EXIT: Self = Self {
-        key: "inn_cellar_exit",
-        area: AreaId::InnCellar,
-    };
-    pub const CLARA_PASS_ENTRANCE: Self = Self {
-        key: "clara_pass_entrance",
-        area: AreaId::NivalisBasin,
-    };
-    pub const CLARA_PASS_EXIT: Self = Self {
-        key: "clara_pass_exit",
-        area: AreaId::ClaraAbbey,
-    };
-    pub const TRAPPER_PASS_ENTRANCE: Self = Self {
-        key: "trapper_pass_entrance",
-        area: AreaId::NivalisBasin,
-    };
-    pub const TRAPPER_PASS_EXIT: Self = Self {
-        key: "trapper_pass_exit",
-        area: AreaId::TrapperRidge,
-    };
-
-    /// Every shipped mouth, in catalog transition order.
-    pub const ALL: [Self; 10] = [
-        Self::HATCH,
-        Self::EXIT,
-        Self::WORM_NEST_ENTRANCE,
-        Self::WORM_NEST_EXIT,
-        Self::INN_CELLAR_ENTRANCE,
-        Self::INN_CELLAR_EXIT,
-        Self::CLARA_PASS_ENTRANCE,
-        Self::CLARA_PASS_EXIT,
-        Self::TRAPPER_PASS_ENTRANCE,
-        Self::TRAPPER_PASS_EXIT,
-    ];
-}
+/// Gameplay hooks that must appear exactly once at their authored route.
+pub const REQUIRED_MOUTH_HOOKS: [RequiredMouthHook; 2] = [
+    RequiredMouthHook {
+        hook: MouthHook::RelayHatch,
+        transition_id: ContentId::new("old_relay_hatch"),
+        source_area: AreaId::NivalisBasin,
+        source_portal: ContentId::new("hatch"),
+        destination: AreaId::OldRelay,
+    },
+    RequiredMouthHook {
+        hook: MouthHook::InnCellarEntrance,
+        transition_id: ContentId::new("inn_cellar_hatch"),
+        source_area: AreaId::NivalisBasin,
+        source_portal: ContentId::new("inn_cellar_entrance"),
+        destination: AreaId::InnCellar,
+    },
+];
 
 /// A gameplay response selected by one exact directed Area route.
 /// The content crate names the response; gameplay owns its mutation.
@@ -404,7 +429,8 @@ pub enum StoryEffect {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RequiredStoryBinding {
     pub transition_id: ContentId,
-    pub source: ShippedMouth,
+    pub source_area: AreaId,
+    pub source_portal: ContentId,
     pub destination: AreaId,
     pub effect: StoryEffect,
 }
@@ -413,19 +439,22 @@ pub struct RequiredStoryBinding {
 pub const REQUIRED_STORY_BINDINGS: [RequiredStoryBinding; 3] = [
     RequiredStoryBinding {
         transition_id: ContentId::new("old_relay_hatch"),
-        source: ShippedMouth::HATCH,
+        source_area: AreaId::NivalisBasin,
+        source_portal: ContentId::new("hatch"),
         destination: AreaId::OldRelay,
         effect: StoryEffect::EnteredRelay,
     },
     RequiredStoryBinding {
         transition_id: ContentId::new("old_relay_hatch"),
-        source: ShippedMouth::EXIT,
+        source_area: AreaId::OldRelay,
+        source_portal: ContentId::new("exit"),
         destination: AreaId::NivalisBasin,
         effect: StoryEffect::OfferCavernReport,
     },
     RequiredStoryBinding {
         transition_id: ContentId::new("worm_nest_burrow"),
-        source: ShippedMouth::WORM_NEST_ENTRANCE,
+        source_area: AreaId::NivalisBasin,
+        source_portal: ContentId::new("worm_nest_entrance"),
         destination: AreaId::WormNest,
         effect: StoryEffect::EnteredWormNest,
     },
@@ -547,13 +576,30 @@ impl Areas {
             transition
                 .ends
                 .iter()
-                .any(|end| end.area == area && end.portal == portal)
+                .any(|end| end.area == area && end.portal.as_str() == portal)
         })?;
         let end = transition
             .ends
             .iter()
-            .find(|end| end.area == area && end.portal == portal)?;
+            .find(|end| end.area == area && end.portal.as_str() == portal)?;
         self.resolve_end(transition, end).ok()
+    }
+
+    /// Iterate every transition end authored in `area` with its world-space
+    /// mouth anchor resolved from `area`'s `origin`.
+    pub fn transition_ends_in(
+        &self,
+        area: AreaId,
+    ) -> impl Iterator<Item = (&TransitionEnd, [f32; 3])> + '_ {
+        self.transitions.iter().flat_map(move |transition| {
+            transition.ends.iter().filter_map(move |end| {
+                if end.area != area {
+                    return None;
+                }
+                let anchor = self.local_to_world(area, end.mouth.anchor_local).ok()?;
+                Some((end, anchor))
+            })
+        })
     }
 
     /// Select the gameplay response for a resolved directed route, if the
@@ -563,8 +609,8 @@ impl Areas {
             .iter()
             .find(|binding| {
                 route.transition_id == binding.transition_id
-                    && route.source_area == binding.source.area
-                    && route.source_portal == binding.source.key
+                    && route.source_area == binding.source_area
+                    && route.source_portal == binding.source_portal.as_str()
                     && route.destination == binding.destination
             })
             .map(|binding| binding.effect)
@@ -634,7 +680,79 @@ impl Areas {
         self.validate_entrance_chains()?;
         self.validate_beds()?;
         self.validate_transitions(&ids)?;
+        self.validate_mouth_hooks()?;
         self.validate_story_bindings()
+    }
+
+    /// Ensure every required gameplay hook appears exactly once at its
+    /// original transition, source Area, portal key, and destination Area, and
+    /// that an ordinary mouth cannot substitute for a required gate.
+    pub fn validate_mouth_hooks(&self) -> Result<(), String> {
+        let mut seen = std::collections::BTreeMap::new();
+        for transition in &self.transitions {
+            for end in &transition.ends {
+                let MouthInteraction::Hook(hook) = end.mouth.interaction else {
+                    continue;
+                };
+                let route = self.resolve_end(transition, end)?;
+                if let Some((prev_transition, prev_area, prev_portal, _)) = seen.insert(
+                    hook,
+                    (transition.id, end.area, end.portal, route.destination),
+                ) {
+                    return Err(format!(
+                        "Mouth hook {hook:?}: duplicate binding at Transition {} source {}/{} (already bound at Transition {prev_transition} source {prev_area}/{prev_portal})",
+                        transition.id, end.area, end.portal
+                    ));
+                }
+            }
+        }
+        for (&hook, &(transition_id, source_area, source_portal, destination)) in &seen {
+            let required = hook.required_binding();
+            if transition_id != required.transition_id
+                || source_area != required.source_area
+                || source_portal != required.source_portal
+                || destination != required.destination
+            {
+                return Err(format!(
+                    "Mouth hook {hook:?}: placed at Transition {transition_id} source {source_area}/{source_portal} -> {destination}, expected Transition {} source {}/{} -> {}",
+                    required.transition_id,
+                    required.source_area,
+                    required.source_portal,
+                    required.destination
+                ));
+            }
+        }
+        for required in REQUIRED_MOUTH_HOOKS {
+            if seen.contains_key(&required.hook) {
+                continue;
+            }
+            let substituted = self.transitions.iter().any(|transition| {
+                transition.id == required.transition_id
+                    && transition.ends.iter().any(|end| {
+                        end.area == required.source_area
+                            && end.portal == required.source_portal
+                            && matches!(end.mouth.interaction, MouthInteraction::Ordinary { .. })
+                    })
+            });
+            if substituted {
+                return Err(format!(
+                    "Transition {} source {}/{}: required gate {:?} cannot be replaced by Ordinary",
+                    required.transition_id,
+                    required.source_area,
+                    required.source_portal,
+                    required.hook
+                ));
+            }
+            return Err(format!(
+                "Transition {}: required mouth hook {:?} at {}/{} -> {} is missing",
+                required.transition_id,
+                required.hook,
+                required.source_area,
+                required.source_portal,
+                required.destination
+            ));
+        }
+        Ok(())
     }
 
     fn validate_point_light_profiles(&self) -> Result<(), String> {
@@ -743,21 +861,21 @@ impl Areas {
                     format!(
                         "Transition {}: required source end {}/{} -> {} is missing",
                         binding.transition_id,
-                        binding.source.area,
-                        binding.source.key,
+                        binding.source_area,
+                        binding.source_portal,
                         binding.destination
                     )
                 })?;
             let end = transition
                 .ends
                 .iter()
-                .find(|end| end.area == binding.source.area && end.portal == binding.source.key)
+                .find(|end| end.area == binding.source_area && end.portal == binding.source_portal)
                 .ok_or_else(|| {
                     format!(
                         "Transition {}: required source end {}/{} -> {} is missing",
                         binding.transition_id,
-                        binding.source.area,
-                        binding.source.key,
+                        binding.source_area,
+                        binding.source_portal,
                         binding.destination
                     )
                 })?;
@@ -766,40 +884,11 @@ impl Areas {
                 return Err(format!(
                     "Transition {} source {}/{}: destination {} does not match required destination {}",
                     binding.transition_id,
-                    binding.source.area,
-                    binding.source.key,
+                    binding.source_area,
+                    binding.source_portal,
                     route.destination,
                     binding.destination
                 ));
-            }
-        }
-        Ok(())
-    }
-
-    /// Check every shipped mouth fixture against the Area catalog in both
-    /// directions, naming the Area and portal key on any mismatch: every
-    /// fixture must resolve to a transition end in its Area, and every
-    /// catalog transition end must have a fixture.
-    pub fn validate_transition_portals(&self, fixtures: &[ShippedMouth]) -> Result<(), String> {
-        for fixture in fixtures {
-            if self.transition_from(fixture.area, fixture.key).is_none() {
-                return Err(format!(
-                    "Portal {:?} in Area {} has no transition in the Area catalog",
-                    fixture.key, fixture.area
-                ));
-            }
-        }
-        for transition in &self.transitions {
-            for end in &transition.ends {
-                if !fixtures
-                    .iter()
-                    .any(|fixture| fixture.area == end.area && fixture.key == end.portal)
-                {
-                    return Err(format!(
-                        "Transition {}: portal {:?} in Area {} has no fixture",
-                        transition.id, end.portal, end.area
-                    ));
-                }
             }
         }
         Ok(())
@@ -874,11 +963,11 @@ impl Areas {
             }
         }
         for binding in REQUIRED_STORY_BINDINGS {
-            for area in [binding.source.area, binding.destination] {
+            for area in [binding.source_area, binding.destination] {
                 if !ids.contains(&area) {
                     return Err(format!(
                         "Area {area}: missing definition required by Transition {} source {}/{}",
-                        binding.transition_id, binding.source.area, binding.source.key
+                        binding.transition_id, binding.source_area, binding.source_portal
                     ));
                 }
             }
@@ -978,16 +1067,43 @@ impl Areas {
                         transition.id, end.area
                     ));
                 }
-                if end.portal.trim().is_empty() {
+                if let Err(err) = ContentId::parse(end.portal.as_str()) {
                     return Err(format!(
-                        "Transition {} in Area {}: missing ends.portal",
+                        "Transition {} in Area {}: invalid ends.portal ({err})",
                         transition.id, end.area
                     ));
                 }
-                if !portal_ends.insert((end.area, end.portal.clone())) {
+                if !portal_ends.insert((end.area, end.portal)) {
                     return Err(format!(
                         "Transition {}: duplicate portal {:?} in Area {}",
                         transition.id, end.portal, end.area
+                    ));
+                }
+                if end.mouth.name.trim().is_empty() {
+                    return Err(format!(
+                        "Transition {} in Area {} portal {:?}: missing mouth.name",
+                        transition.id, end.area, end.portal
+                    ));
+                }
+                if !is_finite_array(end.mouth.anchor_local) {
+                    return Err(format!(
+                        "Transition {} in Area {} portal {:?}: invalid mouth.anchor_local",
+                        transition.id, end.area, end.portal
+                    ));
+                }
+                self.local_to_world(end.area, end.mouth.anchor_local)
+                    .map_err(|err| {
+                        format!(
+                            "Transition {} in Area {} portal {:?}: invalid mouth.anchor_local ({err})",
+                            transition.id, end.area, end.portal
+                        )
+                    })?;
+                if let MouthInteraction::Ordinary { label, .. } = &end.mouth.interaction
+                    && label.trim().is_empty()
+                {
+                    return Err(format!(
+                        "Transition {} in Area {} portal {:?}: missing mouth.interaction.label",
+                        transition.id, end.area, end.portal
                     ));
                 }
                 self.resolve_end(transition, end)?;
@@ -1014,12 +1130,6 @@ impl Areas {
             Err(format!("{context}: unknown area {area}"))
         }
     }
-}
-
-/// Check every shipped mouth fixture against the Area catalog in both
-/// directions.
-pub fn validate_transition_portals(areas: &Areas, fixtures: &[ShippedMouth]) -> Result<(), String> {
-    areas.validate_transition_portals(fixtures)
 }
 
 #[cfg(test)]

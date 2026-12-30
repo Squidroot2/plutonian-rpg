@@ -388,7 +388,6 @@ fn spawn_surface(
     }
     if assets.area_scenes(AreaId::NivalisBasin).is_some() {
         spawn_outpost_lights(&mut commands);
-        crate::worm_nest::spawn_surface_entrance(&mut commands);
     } else {
         spawn_arena(&mut commands, &mut meshes, &mut materials);
     }

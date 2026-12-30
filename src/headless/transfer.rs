@@ -15,27 +15,18 @@ pub(super) fn use_dungeon(app: &mut App, target: DungeonTarget) {
     world.trigger(UseDungeonTarget(entity));
 }
 
-pub(super) fn portal_entity(world: &mut World, expected: ShippedMouth) -> Entity {
+pub(super) fn portal_entity(world: &mut World, expected: &str) -> Entity {
     world
         .query::<(Entity, &PortalMouth)>()
         .iter(world)
-        .find_map(|(entity, mouth)| (mouth.key.as_str() == expected.key).then_some(entity))
-        .expect("portal mouth must exist in the resident Area")
+        .find_map(|(entity, mouth)| (mouth.key.as_str() == expected).then_some(entity))
+        .unwrap_or_else(|| panic!("portal mouth {expected:?} must exist in the resident Area"))
 }
 
-pub(super) fn use_portal(app: &mut App, mouth: ShippedMouth) {
+pub(super) fn use_portal(app: &mut App, portal: &str) {
     let world = app.world_mut();
-    let entity = portal_entity(world, mouth);
+    let entity = portal_entity(world, portal);
     world.trigger(UseDungeonTarget(entity));
-}
-
-/// Activate a shipped mouth by its table entry: hook fixtures keep their
-/// `DungeonTarget` path, ordinary mouths go through `PortalMouth`.
-pub(super) fn use_mouth(app: &mut App, mouth: ShippedMouth) {
-    match DungeonTarget::for_mouth(mouth) {
-        Some(target) => use_dungeon(app, target),
-        None => use_portal(app, mouth),
-    }
 }
 
 pub(super) fn power_relay(world: &mut World) {

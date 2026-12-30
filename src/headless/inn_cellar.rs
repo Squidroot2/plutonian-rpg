@@ -352,7 +352,7 @@ fn climb_out_of_inn_cellar(app: &mut App) {
     assert_eq!(
         app.world().resource::<Nearby>().0.map(|(_, target)| target),
         Some(InteractionTarget::Portal(crate::content::ContentId::new(
-            ShippedMouth::INN_CELLAR_EXIT.key
+            "inn_cellar_exit"
         )))
     );
     tap_key(app, KeyCode::KeyE, "e");
@@ -493,7 +493,7 @@ fn inn_cellar_locked_hatch_handover_key_and_repeated_round_trips() {
             world
                 .query::<&PortalMouth>()
                 .iter(world)
-                .any(|mouth| mouth.key.as_str() == ShippedMouth::INN_CELLAR_EXIT.key),
+                .any(|mouth| mouth.key.as_str() == "inn_cellar_exit"),
             "cellar return hatch must exist inside the cellar"
         );
     }
@@ -501,7 +501,7 @@ fn inn_cellar_locked_hatch_handover_key_and_repeated_round_trips() {
     // The way back always works and lands by the storeroom hatch.
     // Capture the exit entity first: leaving despawns it, so the trigger
     // below exercises a genuinely stale target from the previous visit.
-    let stale_exit = portal_entity(app.world_mut(), ShippedMouth::INN_CELLAR_EXIT);
+    let stale_exit = portal_entity(app.world_mut(), "inn_cellar_exit");
     climb_out_of_inn_cellar(&mut app);
     assert_surface_return_landing(&app);
     assert_eq!(earned_xp(app.world()), xp_before);
