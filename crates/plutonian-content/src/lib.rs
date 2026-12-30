@@ -25,7 +25,7 @@ pub mod test_support;
 
 pub use areas::{
     AreaDefinition, AreaId, AreaKind, AreaScene, AreaTransition, Areas, LightingProfileId,
-    SheetBorder, ShippedMouth, TransitionEnd, validate_transition_portals,
+    ResolvedTransition, SheetBorder, ShippedMouth, TransitionEnd, validate_transition_portals,
 };
 pub use catalog::{
     Catalog, catalog_relative_path, is_model_path, parse_ron, positive, read_catalog, read_ron,

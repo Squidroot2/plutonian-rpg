@@ -30,8 +30,14 @@ with `AreaId` constants the catalog must supply.
 3. Add one transition record per border or doorway, naming both ends together.
    Each end gives the `area` the player stands in,
    the `portal` key of the mouth fixture there,
-   the `landing` probe in the destination Area,
-   and the arrival `yaw`.
+   the `landing_local` probe in the destination Area's local metres
+   (relative to that destination Area's `origin`),
+   and the arrival `yaw` in radians.
+   Resolved routes add the destination Area's `origin` to `landing_local`
+   to produce the world-space landing probe.
+   For example, entering The Old Relay (origin `(0.0, -10.0, -8.0)`)
+   from Nivalis Basin uses `landing_local: (0.0, 2.6, -2.65)`,
+   which resolves to world probe `(0.0, -7.4, -10.65)`.
    The mouth fixture itself (its position, prerequisites and notices)
    stays in Rust.
    An ordinary mouth spawns a `PortalMouth` fixture carrying its catalog key and

@@ -39,9 +39,9 @@ pub(crate) use plutonian_content::catalog_id;
 pub use plutonian_content::{
     AreaDefinition, AreaId, AreaKind, AreaScene, AreaTransition, Areas, Catalog, CatalogDiagnostic,
     ContentId, DiagnosticSeverity, Landmark, LandmarkKind, LightingProfileId, LocationDefinition,
-    LocationId, LocationKind, Locations, RegionBounds, RegionDefinition, SheetBorder, ShippedMouth,
-    TransitionEnd, catalog_relative_path, is_model_path, positive, read_ron,
-    validate_transition_portals,
+    LocationId, LocationKind, Locations, RegionBounds, RegionDefinition, ResolvedTransition,
+    SheetBorder, ShippedMouth, TransitionEnd, catalog_relative_path, is_model_path, positive,
+    read_ron, validate_transition_portals,
 };
 pub use powers::{PowerDefinition, PowerTargeting, Powers};
 pub use recipes::RecipeStack;

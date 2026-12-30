@@ -66,66 +66,60 @@ fn check_landings(areas: &Areas, models: &Models, failures: &mut Failures) {
     use plutonian_game::runtime::player::{
         PLAYER_COLLIDER_LENGTH, PLAYER_GROUND_OFFSET, PLUTONIAN_COLLIDER_RADIUS_M,
     };
-    for transition in &areas.transitions {
-        for end in &transition.ends {
-            let Some(destination) = transition.ends.iter().find(|other| other.area != end.area)
-            else {
+    for route in areas.resolved_transitions() {
+        let Some(definition) = areas.get(route.destination) else {
+            continue;
+        };
+        let origin = Vec3::from_array(definition.origin);
+        let landing = Vec3::from_array(route.landing_world);
+        // The Crossing terrain loads with Nivalis Basin's fixture set
+        // rather than the catalog scenes, but its collision still
+        // grounds the basin's landings (the inn storeroom).
+        let mut collision_paths: Vec<&str> = definition
+            .scenes
+            .iter()
+            .map(|scene| scene.collision.as_str())
+            .collect();
+        if route.destination == AreaId::NivalisBasin {
+            collision_paths.push("models/listening_flats_collision.glb");
+        }
+        let mut triangles: Vec<[Vec3; 3]> = Vec::new();
+        for collision in collision_paths {
+            let Some(model) = models.get(collision) else {
                 continue;
             };
-            let Some(definition) = areas.get(destination.area) else {
-                continue;
-            };
-            let origin = Vec3::from_array(definition.origin);
-            let landing = Vec3::from_array(end.landing);
-            // The Crossing terrain loads with Nivalis Basin's fixture set
-            // rather than the catalog scenes, but its collision still
-            // grounds the basin's landings (the inn storeroom).
-            let mut collision_paths: Vec<&str> = definition
-                .scenes
-                .iter()
-                .map(|scene| scene.collision.as_str())
-                .collect();
-            if destination.area == AreaId::NivalisBasin {
-                collision_paths.push("models/listening_flats_collision.glb");
-            }
-            let mut triangles: Vec<[Vec3; 3]> = Vec::new();
-            for collision in collision_paths {
-                let Some(model) = models.get(collision) else {
-                    continue;
-                };
-                triangles.extend(
-                    model
-                        .world_triangles
-                        .iter()
-                        .map(|triangle| triangle.map(|v| v + origin)),
-                );
-            }
-            let Some(ground_top) = walkable_support(&triangles, landing, PROBE_RANGE_M) else {
-                failures.add(
-                    transition.id,
-                    format!(
-                        "landing in Area {} from {} portal {:?} has no walkable ground beneath {landing} within {PROBE_RANGE_M} m (normal.y > {MIN_WALKABLE_NORMAL_Y})",
-                        destination.area, end.area, end.portal
-                    ),
-                );
-                continue;
-            };
-            let center = Vec3::new(landing.x, ground_top + PLAYER_GROUND_OFFSET, landing.z);
-            let half = PLAYER_COLLIDER_LENGTH / 2.0;
-            let capsule = [center - Vec3::Y * half, center + Vec3::Y * half];
-            let blocked = triangles.iter().any(|triangle| {
-                segment_triangle_distance(capsule[0], capsule[1], *triangle)
-                    < PLUTONIAN_COLLIDER_RADIUS_M - 1e-4
-            });
-            if blocked {
-                failures.add(
-                    transition.id,
-                    format!(
-                        "landing in Area {} from {} portal {:?} at {landing} has no room to stand (player capsule intersects collision)",
-                        destination.area, end.area, end.portal
-                    ),
-                );
-            }
+            triangles.extend(
+                model
+                    .world_triangles
+                    .iter()
+                    .map(|triangle| triangle.map(|v| v + origin)),
+            );
+        }
+        let Some(ground_top) = walkable_support(&triangles, landing, PROBE_RANGE_M) else {
+            failures.add(
+                route.transition_id,
+                format!(
+                    "landing in Area {} from {} portal {:?} has no walkable ground beneath {landing} within {PROBE_RANGE_M} m (normal.y > {MIN_WALKABLE_NORMAL_Y})",
+                    route.destination, route.source_area, route.source_portal
+                ),
+            );
+            continue;
+        };
+        let center = Vec3::new(landing.x, ground_top + PLAYER_GROUND_OFFSET, landing.z);
+        let half = PLAYER_COLLIDER_LENGTH / 2.0;
+        let capsule = [center - Vec3::Y * half, center + Vec3::Y * half];
+        let blocked = triangles.iter().any(|triangle| {
+            segment_triangle_distance(capsule[0], capsule[1], *triangle)
+                < PLUTONIAN_COLLIDER_RADIUS_M - 1e-4
+        });
+        if blocked {
+            failures.add(
+                route.transition_id,
+                format!(
+                    "landing in Area {} from {} portal {:?} at {landing} has no room to stand (player capsule intersects collision)",
+                    route.destination, route.source_area, route.source_portal
+                ),
+            );
         }
     }
 }

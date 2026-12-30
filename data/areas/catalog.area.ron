@@ -78,36 +78,36 @@
         (
             id: "old_relay_hatch",
             ends: [
-                (area: "nivalis_basin", portal: "hatch", landing: (0.0, -7.4, -10.65), yaw: 0.0),
-                (area: "old_relay", portal: "exit", landing: (-3.0, 3.0, 3.1), yaw: 3.1415927),
+                (area: "nivalis_basin", portal: "hatch", landing_local: (0.0, 2.6, -2.65), yaw: 0.0),
+                (area: "old_relay", portal: "exit", landing_local: (-3.0, 3.0, 3.1), yaw: 3.1415927),
             ],
         ),
         (
             id: "worm_nest_burrow",
             ends: [
-                (area: "nivalis_basin", portal: "worm_nest_entrance", landing: (-98.0, -9.4, -71.5), yaw: 0.0),
-                (area: "worm_nest", portal: "worm_nest_exit", landing: (-123.2, 3.0, -81.5), yaw: -1.5707963),
+                (area: "nivalis_basin", portal: "worm_nest_entrance", landing_local: (0.0, 2.6, -3.5), yaw: 0.0),
+                (area: "worm_nest", portal: "worm_nest_exit", landing_local: (-123.2, 3.0, -81.5), yaw: -1.5707963),
             ],
         ),
         (
             id: "inn_cellar_hatch",
             ends: [
-                (area: "nivalis_basin", portal: "inn_cellar_entrance", landing: (-92.5, -7.6, 511.0), yaw: 0.0),
-                (area: "inn_cellar", portal: "inn_cellar_exit", landing: (-92.5, 1.14, 509.8), yaw: 0.0),
+                (area: "nivalis_basin", portal: "inn_cellar_entrance", landing_local: (0.0, 2.4, 1.0), yaw: 0.0),
+                (area: "inn_cellar", portal: "inn_cellar_exit", landing_local: (-92.5, 1.14, 509.8), yaw: 0.0),
             ],
         ),
         (
             id: "clara_pass",
             ends: [
-                (area: "nivalis_basin", portal: "clara_pass_entrance", landing: (-110.0, 3.0, 545.0), yaw: 3.1415927),
-                (area: "clara_abbey", portal: "clara_pass_exit", landing: (-110.0, 1.54, 524.6), yaw: 0.0),
+                (area: "nivalis_basin", portal: "clara_pass_entrance", landing_local: (0.0, 3.0, 0.0), yaw: 3.1415927),
+                (area: "clara_abbey", portal: "clara_pass_exit", landing_local: (-110.0, 1.54, 524.6), yaw: 0.0),
             ],
         ),
         (
             id: "trapper_pass",
             ends: [
-                (area: "nivalis_basin", portal: "trapper_pass_entrance", landing: (-47.0, 3.0, 481.0), yaw: -1.5707964),
-                (area: "trapper_ridge", portal: "trapper_pass_exit", landing: (-69.0, 1.54, 481.0), yaw: 1.5707964),
+                (area: "nivalis_basin", portal: "trapper_pass_entrance", landing_local: (0.0, 3.0, 0.0), yaw: -1.5707964),
+                (area: "trapper_ridge", portal: "trapper_pass_exit", landing_local: (-69.0, 1.54, 481.0), yaw: 1.5707964),
             ],
         ),
     ],
