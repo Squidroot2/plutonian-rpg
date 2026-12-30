@@ -21,7 +21,7 @@ use crate::{
     camera::Orbit,
     combat::Health,
     content::SaveCatalogResources,
-    dungeon::{DungeonTarget, PortalMouth, ShippedMouth, UseDungeonTarget},
+    dungeon::{DungeonTarget, PortalMouth, UseDungeonTarget},
     loading::LoadStatus,
     navigation::NavigationMeshes,
     player::{NewPlayerName, PLAYER_GROUND_OFFSET, Player},
@@ -56,27 +56,37 @@ const PROBE_RANGE_M: f32 = 8.0;
 const SPRINT_SPEED_MPS: f32 = 8.4;
 const CHECKPOINT_FILE: &str = "residency-checkpoint.save";
 
-const INTERIORS: [(AreaId, ShippedMouth, ShippedMouth); 5] = [
-    (AreaId::OldRelay, ShippedMouth::HATCH, ShippedMouth::EXIT),
+#[derive(Clone, Copy)]
+enum MouthRef {
+    Hook(DungeonTarget),
+    Portal(&'static str),
+}
+
+const INTERIORS: [(AreaId, MouthRef, MouthRef); 5] = [
+    (
+        AreaId::OldRelay,
+        MouthRef::Hook(DungeonTarget::Hatch),
+        MouthRef::Portal("exit"),
+    ),
     (
         AreaId::WormNest,
-        ShippedMouth::WORM_NEST_ENTRANCE,
-        ShippedMouth::WORM_NEST_EXIT,
+        MouthRef::Portal("worm_nest_entrance"),
+        MouthRef::Portal("worm_nest_exit"),
     ),
     (
         AreaId::InnCellar,
-        ShippedMouth::INN_CELLAR_ENTRANCE,
-        ShippedMouth::INN_CELLAR_EXIT,
+        MouthRef::Hook(DungeonTarget::InnCellarEntrance),
+        MouthRef::Portal("inn_cellar_exit"),
     ),
     (
         AreaId::ClaraAbbey,
-        ShippedMouth::CLARA_PASS_ENTRANCE,
-        ShippedMouth::CLARA_PASS_EXIT,
+        MouthRef::Portal("clara_pass_entrance"),
+        MouthRef::Portal("clara_pass_exit"),
     ),
     (
         AreaId::TrapperRidge,
-        ShippedMouth::TRAPPER_PASS_ENTRANCE,
-        ShippedMouth::TRAPPER_PASS_EXIT,
+        MouthRef::Portal("trapper_pass_entrance"),
+        MouthRef::Portal("trapper_pass_exit"),
     ),
 ];
 
@@ -98,7 +108,7 @@ enum Step {
     Travel {
         round: u16,
         destination: AreaId,
-        target: ShippedMouth,
+        target: MouthRef,
     },
     Exit,
 }
@@ -454,8 +464,12 @@ fn drive(
                     .targets
                     .iter()
                     .find_map(|(entity, hook, mouth)| {
-                        (hook.is_some_and(|t| Some(*t) == DungeonTarget::for_mouth(target))
-                            || mouth.is_some_and(|m| m.key.as_str() == target.key))
+                        match target {
+                            MouthRef::Hook(expected) => hook.is_some_and(|t| *t == expected),
+                            MouthRef::Portal(expected) => {
+                                mouth.is_some_and(|m| m.key.as_str() == expected)
+                            }
+                        }
                         .then_some(entity)
                     })
                     .expect("every planned portal exists in the current Area");

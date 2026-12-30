@@ -95,23 +95,29 @@ fn ambient_motion_stays_in_its_area_and_never_accumulates() {
     step_until(&mut app, WIND_SETTLE_STEPS, |world| !wind_blows(world));
 
     power_relay(app.world_mut());
-    for (entrance, exit, area, local) in [
+    for (hook, entrance_portal, exit_portal, area, local) in [
         (
-            ShippedMouth::HATCH,
-            ShippedMouth::EXIT,
+            Some(DungeonTarget::Hatch),
+            None,
+            "exit",
             AreaId::OldRelay,
             "dust",
         ),
         (
-            ShippedMouth::WORM_NEST_ENTRANCE,
-            ShippedMouth::WORM_NEST_EXIT,
+            None,
+            Some("worm_nest_entrance"),
+            "worm_nest_exit",
             AreaId::WormNest,
             "growth",
         ),
     ] {
         let mut first_visit = None;
         for _ in 0..3 {
-            use_mouth(&mut app, entrance);
+            match (hook, entrance_portal) {
+                (Some(target), _) => use_dungeon(&mut app, target),
+                (None, Some(portal)) => use_portal(&mut app, portal),
+                (None, None) => unreachable!("ambient route defines an entrance"),
+            }
             wait_for_transfer(&mut app, area);
             let inside = effects(app.world_mut());
             assert_eq!(
@@ -119,7 +125,7 @@ fn ambient_motion_stays_in_its_area_and_never_accumulates() {
                 [local],
                 "{area:?} keeps only its own effects"
             );
-            use_mouth(&mut app, exit);
+            use_portal(&mut app, exit_portal);
             wait_for_transfer(&mut app, AreaId::NivalisBasin);
             assert_eq!(effects(app.world_mut()), surface);
             app.update();

@@ -330,7 +330,6 @@ fn spawn_inn_fixtures(
                 ));
             }
         });
-    crate::inn_cellar::spawn_surface_entrance(commands);
     commands.spawn((
         SessionEntity,
         InnAuditorStation,
