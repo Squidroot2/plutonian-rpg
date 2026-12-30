@@ -455,7 +455,7 @@ fn boot_validation_rejects_invalid_sawjaw_chambers_and_placements() {
             powers: test_powers(),
             recipes: test_recipes(),
             locations: test_locations(),
-            backgrounds: &test_backgrounds(),
+            backgrounds: test_backgrounds(),
             skills: test_skills(),
             statuses: test_statuses(),
         })

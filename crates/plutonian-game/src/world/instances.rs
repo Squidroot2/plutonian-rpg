@@ -59,7 +59,7 @@ pub struct AreaInstance {
 }
 
 impl AreaInstance {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn for_test(area: AreaId) -> Self {
         Self {
             area,
@@ -69,7 +69,7 @@ impl AreaInstance {
             scenes_ready: true,
             colliders_ready: true,
             grounded: true,
-            navigation: NavigationReadiness::default(),
+            navigation: NavigationReadiness::Ready,
             bounds: None,
         }
     }

@@ -7,7 +7,6 @@
 
 use crate::{
     loading::GameAssets,
-    save::{CLARA_ABBEY_BED, spawn_checkpoint_bed},
     world::{AreaId, SessionEntity, SpawnAreaContent, WorldLayout},
 };
 use bevy::prelude::*;
@@ -91,7 +90,6 @@ fn spawn_high_ice(
             PASS_EXIT_LOCAL,
         )),
     ));
-    spawn_checkpoint_bed(&mut commands, &areas, CLARA_ABBEY_BED);
     commands.spawn((
         SessionEntity,
         Name::new("Clan hunting note"),

@@ -337,12 +337,7 @@ pub fn bed_area(
     instances: &Query<&AreaInstance>,
 ) -> Option<AreaId> {
     let (checkpoint, member) = beds.get(entity).ok()?;
-    if let Some(checkpoint) = checkpoint {
-        return areas.bed(checkpoint.0).map(|bed| bed.area);
-    }
-    member
-        .and_then(|member| instances.get(member.0).ok())
-        .map(|instance| instance.area)
+    bed_area_from_parts(checkpoint, member, areas, instances)
 }
 
 pub fn reset_session(world: &mut World) {

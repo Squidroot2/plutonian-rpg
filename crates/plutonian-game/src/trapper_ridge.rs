@@ -9,7 +9,6 @@ use crate::{
     dialogue::NoticeId,
     dungeon::{PortalMouth, ShippedMouth},
     loading::GameAssets,
-    save::{TRAPPER_CAMP_BED, spawn_checkpoint_bed},
     world::{AreaId, SessionEntity, SpawnAreaContent, WorldLayout},
 };
 use bevy::prelude::*;
@@ -129,7 +128,6 @@ fn spawn_ridge(
             PASS_EXIT_LOCAL,
         )),
     ));
-    spawn_checkpoint_bed(&mut commands, &areas, TRAPPER_CAMP_BED);
     commands.spawn((
         SessionEntity,
         SnareRig::default(),

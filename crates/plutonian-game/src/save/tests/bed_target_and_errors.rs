@@ -267,7 +267,11 @@ fn duplicate_mixed_and_state_gated_requests_commit_at_most_one_night() {
             .spawn(AreaInstance::for_test(AreaId::NivalisBasin))
             .id();
         let ordinary_bed = world.spawn((Bed, AreaMember(area_instance))).id();
-        let wrong_area_bed = world.spawn(CheckpointBed(TEST_WORM_NEST_BED)).id();
+        let wrong_area_bed = crate::save::test_support::spawn_owned_checkpoint_bed(
+            &mut world,
+            AreaId::WormNest,
+            TEST_WORM_NEST_BED,
+        );
         attach_rest_observers(&mut world);
         let stale_alloc = if matches!(case, Case::FailedSaveStaleAllocationDoesNotFallThrough) {
             let _ = stage_banked_rest(&mut world, player);
