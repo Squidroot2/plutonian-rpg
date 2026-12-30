@@ -17,6 +17,33 @@ use strum::VariantArray;
 
 pub struct PlayerMenuPlugin;
 
+#[derive(Component, Clone, Copy)]
+pub(crate) enum ControlHint {
+    SkillTreeOpen,
+    SkillTreeClose,
+    OrbitDirections,
+}
+
+pub(crate) fn format_control_hint(hint: ControlHint, bindings: &Keybinds) -> String {
+    match hint {
+        ControlHint::SkillTreeOpen => format!(
+            "Open Skill Tree  [{}]",
+            plutonian_game::controls::binding_labels(bindings, Control::MenuAction)
+        ),
+        ControlHint::SkillTreeClose => format!(
+            "Close  [{} / Esc]",
+            plutonian_game::controls::binding_labels(bindings, Control::MenuAction)
+        ),
+        ControlHint::OrbitDirections => {
+            let up = binding_label(bindings, Control::MenuUp);
+            let left = binding_label(bindings, Control::MenuLeft);
+            let down = binding_label(bindings, Control::MenuDown);
+            let right = binding_label(bindings, Control::MenuRight);
+            format!("[{up}/{left}/{down}/{right}] Navigate  ·  [Click] Inspect")
+        }
+    }
+}
+
 /// Only movement over a control transfers keyboard focus. PickingInteraction
 /// also changes when layout, scrolling or a new panel moves under a still mouse.
 /// Each menu consumes each move once, including while a modal blocks input.
@@ -96,6 +123,7 @@ impl Plugin for PlayerMenuPlugin {
                 Update,
                 (
                     setup.run_if(resource_exists::<Items>.and_then(run_once)),
+                    refresh_control_hints,
                     visibility,
                     scroll,
                     map_ui::open_sheet,
@@ -116,6 +144,27 @@ impl Plugin for PlayerMenuPlugin {
                 OnExit(GameState::Playing),
                 |mut menu: ResMut<PlayerMenu>| menu.hide(),
             );
+    }
+}
+
+fn refresh_control_hints(
+    bindings: Option<Res<Keybinds>>,
+    added: Query<(Entity, &ControlHint), Added<ControlHint>>,
+    mut texts: Query<(&ControlHint, &mut Text)>,
+) {
+    let Some(bindings) = bindings else {
+        return;
+    };
+    if bindings.is_changed() {
+        for (hint, mut text) in &mut texts {
+            text.set_if_neq(Text::new(format_control_hint(*hint, &bindings)));
+        }
+    } else {
+        for (entity, hint) in &added {
+            if let Ok((_, mut text)) = texts.get_mut(entity) {
+                text.set_if_neq(Text::new(format_control_hint(*hint, &bindings)));
+            }
+        }
     }
 }
 
@@ -519,6 +568,7 @@ pub(crate) fn scroll_row_into_view(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use plutonian_game::controls::Binding;
 
     #[test]
     fn the_menu_builds_once_when_the_item_catalog_becomes_available() {
@@ -549,5 +599,68 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn persistent_control_hints_refresh_after_bindings_change() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, PlayerMenuPlugin))
+            .init_resource::<Keybinds>()
+            .init_resource::<AccumulatedMouseScroll>();
+        app.update();
+
+        let hints = [
+            ControlHint::SkillTreeOpen,
+            ControlHint::SkillTreeClose,
+            ControlHint::OrbitDirections,
+        ];
+        let entities: Vec<_> = hints
+            .into_iter()
+            .map(|hint| {
+                app.world_mut()
+                    .spawn((hint, Visibility::Hidden, Text::new("stale")))
+                    .id()
+            })
+            .collect();
+        app.update();
+        let text = |app: &App, index: usize| {
+            app.world()
+                .get::<Text>(entities[index])
+                .expect("hint text")
+                .0
+                .clone()
+        };
+        let defaults = Keybinds::default();
+        assert!(text(&app, 0).contains(&Binding::Key(KeyCode::KeyE).label()));
+        assert!(text(&app, 1).contains(&Binding::Key(KeyCode::Enter).label()));
+        assert!(text(&app, 2).contains(&Binding::Key(KeyCode::KeyW).label()));
+
+        {
+            let mut bindings = app.world_mut().resource_mut::<Keybinds>();
+            bindings.apply_config(
+                Control::MenuAction,
+                Some(Binding::Key(KeyCode::KeyZ)),
+                Some(Binding::Key(KeyCode::KeyX)),
+            );
+            bindings.apply_config(Control::MenuUp, None, Some(Binding::Key(KeyCode::KeyI)));
+            bindings.apply_config(Control::MenuLeft, Some(Binding::Key(KeyCode::KeyJ)), None);
+            bindings.apply_config(Control::MenuDown, Some(Binding::Key(KeyCode::KeyK)), None);
+            bindings.apply_config(Control::MenuRight, Some(Binding::Key(KeyCode::KeyL)), None);
+        }
+        app.update();
+        assert!(text(&app, 0).contains(&Binding::Key(KeyCode::KeyZ).label()));
+        assert!(text(&app, 0).contains(&Binding::Key(KeyCode::KeyX).label()));
+        assert!(text(&app, 1).contains(&Binding::Key(KeyCode::KeyZ).label()));
+        assert!(text(&app, 1).contains(&Binding::Key(KeyCode::KeyX).label()));
+        let directions = text(&app, 2);
+        for key in [KeyCode::KeyI, KeyCode::KeyJ, KeyCode::KeyK, KeyCode::KeyL] {
+            assert!(directions.contains(&Binding::Key(key).label()));
+        }
+        assert!(!directions.contains("ArrowUp"));
+
+        *app.world_mut().resource_mut::<Keybinds>() = defaults;
+        app.update();
+        assert!(text(&app, 0).contains(&Binding::Key(KeyCode::KeyE).label()));
+        assert!(text(&app, 2).contains(&Binding::Key(KeyCode::KeyW).label()));
     }
 }
