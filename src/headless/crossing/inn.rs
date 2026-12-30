@@ -468,6 +468,9 @@ fn save_file_count(directory: &Path) -> usize {
 /// Enter the Worm Nest through the cove burrow and clear the vestibule,
 /// so the landing stays quiet enough to rest.
 fn enter_quiet_worm_nest(app: &mut App) {
+    crate::content::add_test_worm_nest_bed(
+        &mut app.world_mut().resource_mut::<crate::content::Areas>(),
+    );
     place_player(
         app,
         crate::worm_nest::SURFACE_RETURN_LEDGE + Vec3::Y * PLAYER_GROUND_OFFSET,
@@ -475,7 +478,7 @@ fn enter_quiet_worm_nest(app: &mut App) {
     assert_eq!(
         app.world().resource::<Nearby>().0.map(|(_, target)| target),
         Some(InteractionTarget::Portal(ContentId::new(
-            crate::dungeon::ShippedMouth::WORM_NEST_ENTRANCE.key,
+            "worm_nest_entrance",
         )))
     );
     tap_key(app, KeyCode::KeyE, "e");
@@ -793,8 +796,8 @@ fn checkpoint_at_an_interior_bed_loads_and_recovers_in_its_area() {
         .iter(app.world())
         .count();
     assert_eq!(
-        checkpoint_beds, 0,
-        "no save point is exposed in the test Area"
+        checkpoint_beds, 1,
+        "the test catalog exposes one checkpoint bed in the Worm Nest"
     );
 
     let player = app.world().player_entity();
@@ -850,6 +853,9 @@ fn interior_bed_sleep_save_load_and_death_recovery_preserve_the_absent_surface()
     // Enter the Worm Nest through the cove burrow, leaving Nivalis Basin
     // absent, and clear the vestibule worms so the landing stays quiet
     // for the sleep menu.
+    crate::content::add_test_worm_nest_bed(
+        &mut app.world_mut().resource_mut::<crate::content::Areas>(),
+    );
     place_player(
         &mut app,
         crate::worm_nest::SURFACE_RETURN_LEDGE + Vec3::Y * PLAYER_GROUND_OFFSET,
@@ -857,7 +863,7 @@ fn interior_bed_sleep_save_load_and_death_recovery_preserve_the_absent_surface()
     assert_eq!(
         app.world().resource::<Nearby>().0.map(|(_, target)| target),
         Some(InteractionTarget::Portal(crate::content::ContentId::new(
-            crate::dungeon::ShippedMouth::WORM_NEST_ENTRANCE.key,
+            "worm_nest_entrance",
         )))
     );
     tap_key(&mut app, KeyCode::KeyE, "e");
@@ -1045,29 +1051,28 @@ fn transfer_to_area(app: &mut App, area: AreaId, probe: Vec3) {
     wait_for_playable_area(app, area);
 }
 
-/// Spawn the test-only interior checkpoint bed on the Worm Nest landing
-/// and return the player approach beside it. The shipped world exposes
-/// no interior bed; this entity exists only for the test.
+/// Find the test-only catalog checkpoint bed on the Worm Nest landing and
+/// return the player approach beside it. The shipped world exposes no
+/// interior bed; the test catalog adds one before the Area is built.
 fn spawn_interior_test_bed(world: &mut World) -> Vec3 {
-    let instance = world
-        .query::<(Entity, &crate::world::AreaInstance)>()
+    let (bed, owner) = world
+        .query::<(Entity, &CheckpointBed, &crate::world::AreaMember)>()
         .iter(world)
-        .find_map(|(entity, instance)| (instance.area == AreaId::WormNest).then_some(entity))
-        .expect("the Worm Nest instance is built");
-    crate::content::add_test_worm_nest_bed(&mut world.resource_mut::<crate::content::Areas>());
-    let bed_point = Vec3::from_array(
+        .find_map(|(entity, checkpoint, owner)| {
+            (checkpoint.0 == TEST_WORM_NEST_BED).then_some((entity, owner.0))
+        })
+        .expect("the Worm Nest catalog bed is spawned");
+    assert_eq!(
         world
-            .resource::<crate::content::Areas>()
-            .bed(TEST_WORM_NEST_BED)
-            .expect("the injected interior bed")
-            .anchor,
+            .get::<crate::world::AreaInstance>(owner)
+            .map(|instance| instance.area),
+        Some(AreaId::WormNest),
+        "the test bed belongs to the built Worm Nest"
     );
-    world.spawn((
-        CheckpointBed(TEST_WORM_NEST_BED),
-        crate::world::AreaMember(instance),
-        Name::new("Interior test bed"),
-        Transform::from_translation(bed_point),
-    ));
+    let bed_point = world
+        .get::<Transform>(bed)
+        .expect("catalog bed transform")
+        .translation;
     bed_point + Vec3::new(1.2, 0.0, 0.0)
 }
 

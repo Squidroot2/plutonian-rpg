@@ -4,8 +4,8 @@ use super::{
     super::{playing_game, power_relay, use_dungeon, use_portal, wait_for_transfer},
     FLATS_FLOOR,
     crossing::defeat,
+    ilo_camp::ILO_CAMP_BED,
 };
-use crate::dungeon::ShippedMouth;
 use crate::{
     combat::{Dead, Hit},
     content::{NpcId, NpcRouteId, WorldRules, test_placements},
@@ -18,7 +18,7 @@ use crate::{
     npc_route::{NpcRoute, RouteStop},
     player::{CharacterProgress, NpcGait, PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
     quest::{QuestAction, QuestJournal, WAYSTONE_REPAIR},
-    save::{ILO_CAMP_BED, checkpoint_origin},
+    save::checkpoint_origin,
     terrain::walkable_height,
     world::AreaId,
 };
@@ -466,7 +466,7 @@ fn ilo_does_not_walk_after_death_and_mid_route_save_or_reentry_resumes_on_walkab
     power_relay(app.world_mut());
     use_dungeon(&mut app, crate::dungeon::DungeonTarget::Hatch);
     wait_for_transfer(&mut app, AreaId::OldRelay);
-    use_portal(&mut app, ShippedMouth::EXIT);
+    use_portal(&mut app, "exit");
     wait_for_transfer(&mut app, AreaId::NivalisBasin);
     let ilo = find_ilo(app.world_mut());
     assert_standing_on_walkable_ground(&mut app, ilo, "after Nivalis Basin re-entry");

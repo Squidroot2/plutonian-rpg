@@ -860,7 +860,7 @@ fn bat_cave_colony_persists_across_reloads_and_renews_each_roost_once() {
     use crate::{
         GameState,
         combat::{Dead, Health},
-        dungeon::{DungeonTarget, ShippedMouth},
+        dungeon::DungeonTarget,
         headless_harness::save_at_checkpoint_bed,
         player::Player,
         save::RESPAWN_DAYS,
@@ -903,7 +903,7 @@ fn bat_cave_colony_persists_across_reloads_and_renews_each_roost_once() {
     for _ in 0..2 {
         use_dungeon(&mut app, DungeonTarget::Hatch);
         wait_for_transfer(&mut app, AreaId::OldRelay);
-        use_portal(&mut app, ShippedMouth::EXIT);
+        use_portal(&mut app, "exit");
         wait_for_transfer(&mut app, AreaId::NivalisBasin);
         assert_colony_roosting(app.world_mut(), &[BAT_CAVE_WEST_SAWJAW]);
     }

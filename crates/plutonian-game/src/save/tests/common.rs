@@ -805,7 +805,11 @@ pub(crate) fn rest_invalidated_joint_mode(world: &mut World, bed: Entity, player
 }
 
 pub(crate) fn rest_refused_inn_bed_mode(world: &mut World, player: Entity) {
-    let inn_bed = world.spawn(CheckpointBed(CROSSING_INN_BED)).id();
+    let inn_bed = crate::save::test_support::spawn_owned_checkpoint_bed(
+        world,
+        AreaId::NivalisBasin,
+        CROSSING_INN_BED,
+    );
     let staged = stage_banked_rest(world, player);
     let starting_ranks = world
         .get::<AttributeRanks>(player)
@@ -1214,6 +1218,11 @@ pub(crate) fn reload_with_placements(
 ) -> World {
     let (mut fresh, _, _, _) = bed_world_with_placements(dir.path(), placements);
     init_session_reset_resources(&mut fresh);
+    let checkpoint_bed = save.checkpoint_bed();
+    let checkpoint_area = crate::content::test_areas()
+        .bed(checkpoint_bed)
+        .expect("checkpoint bed resolves in the test catalog")
+        .area;
     let prior_encounters: Vec<Entity> = fresh
         .query_filtered::<Entity, With<EncounterId>>()
         .iter(&fresh)
@@ -1223,6 +1232,11 @@ pub(crate) fn reload_with_placements(
     }
     fresh.insert_resource(RunSave(Some(Arc::new(save))));
     reset_session(&mut fresh);
+    crate::save::test_support::spawn_owned_checkpoint_bed(
+        &mut fresh,
+        checkpoint_area,
+        checkpoint_bed,
+    );
     assert_eq!(
         fresh.query::<&EncounterId>().iter(&fresh).count(),
         0,
@@ -2491,7 +2505,11 @@ pub(crate) fn interior_bed_world(path: PathBuf) -> InteriorBedFixture {
         PickupArea(AreaId::WormNest),
         Transform::from_xyz(-101.0, -11.0, -75.0),
     ));
-    let interior_bed = world.spawn(CheckpointBed(TEST_WORM_NEST_BED)).id();
+    let interior_bed = crate::save::test_support::spawn_owned_checkpoint_bed(
+        &mut world,
+        AreaId::WormNest,
+        TEST_WORM_NEST_BED,
+    );
     world
         .resource_mut::<CollectedPickups>()
         .0

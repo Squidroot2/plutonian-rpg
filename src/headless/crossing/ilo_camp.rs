@@ -15,7 +15,7 @@ use crate::{
     crafting::{CraftAmount, CraftRequest, ILO_BENCH_SITE, KnownRecipes},
     crossing::ILO_COUNT_BOOK_POS,
     dialogue::{Dialogue, DialogueCatalog, NoticeId, Screen},
-    dungeon::{DungeonTarget, ShippedMouth},
+    dungeon::DungeonTarget,
     experience::{DiscoveredLocations, Experience, test_support::earned},
     headless_harness::{SleepMenuChoice, load_session, place_player, sleep_through_menu, tap_key},
     interaction::{InteractionTarget, Nearby},
@@ -23,7 +23,7 @@ use crate::{
     player::{CharacterProgress, PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
     player_menu::{MenuTab, PlayerMenu},
     quest::QuestJournal,
-    save::{ILO_CAMP_BED, RunSave, checkpoint_origin},
+    save::{RunSave, checkpoint_origin},
     skills::SkillRanks,
     ui::{compass::CompassPin, map_ui::MapSheet},
     world::AreaId,
@@ -32,6 +32,7 @@ use avian3d::prelude::Collider;
 use bevy::prelude::*;
 
 const ILO_CAMP_LOCATION_ID: ContentId = ContentId::new("ilos_camp");
+pub(super) const ILO_CAMP_BED: ContentId = ContentId::new("ilo_camp_bed");
 const FLATS_FLOOR_Y: f32 = -1.46;
 
 fn cot_approach() -> Vec3 {
@@ -283,7 +284,7 @@ fn ilo_camp_cot_book_dialogue_and_ilos_death_persist_across_saves_and_areas() {
     power_relay(app.world_mut());
     use_dungeon(&mut app, DungeonTarget::Hatch);
     wait_for_transfer(&mut app, AreaId::OldRelay);
-    use_portal(&mut app, ShippedMouth::EXIT);
+    use_portal(&mut app, "exit");
     wait_for_transfer(&mut app, AreaId::NivalisBasin);
     let (_, dead, has_collider) = find_ilo(app.world_mut());
     assert!(
@@ -311,7 +312,7 @@ fn ilo_camp_cot_book_dialogue_and_ilos_death_persist_across_saves_and_areas() {
     power_relay(app.world_mut());
     use_dungeon(&mut app, DungeonTarget::Hatch);
     wait_for_transfer(&mut app, AreaId::OldRelay);
-    use_portal(&mut app, ShippedMouth::EXIT);
+    use_portal(&mut app, "exit");
     wait_for_transfer(&mut app, AreaId::NivalisBasin);
     let (_, dead, has_collider) = find_ilo(app.world_mut());
     assert!(

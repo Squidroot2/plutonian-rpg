@@ -1293,7 +1293,8 @@ fn refresh_prompt(
                     },
                     InteractionTarget::Portal(_key) => portals
                         .get(entity)
-                        .map_or_else(|_| "Take the passage".into(), |mouth| mouth.label.into()),
+                        .map_or("Take the passage", |mouth| mouth.label.as_str())
+                        .into(),
                 };
                 format!("[{key}] {action}")
             })

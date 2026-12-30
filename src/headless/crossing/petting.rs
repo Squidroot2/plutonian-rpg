@@ -5,7 +5,7 @@ use super::super::{
 };
 use crate::{
     crossing::{PET_CROWN_LEAN_RAD, TameVellik, VELLIK_LEGS, WAGON_WHEEL_PREFIX, WagonUnit},
-    dungeon::{DungeonTarget, ShippedMouth},
+    dungeon::DungeonTarget,
     equipment::{Equipment, EquipmentSlot},
     headless_harness::{queue_key, step_until},
     interaction::{InteractionTarget, Nearby},
@@ -376,7 +376,7 @@ pub(super) fn exercise_parked_velliks(app: &mut App) {
     // Leaving and returning to Nivalis Basin restores a usable idle pair.
     use_dungeon(app, DungeonTarget::Hatch);
     wait_for_transfer(app, AreaId::OldRelay);
-    use_portal(app, ShippedMouth::EXIT);
+    use_portal(app, "exit");
     wait_for_transfer(app, AreaId::NivalisBasin);
     assert_resident(app.world_mut(), AreaId::NivalisBasin);
     let [left, right] = tame_velliks(app.world_mut());

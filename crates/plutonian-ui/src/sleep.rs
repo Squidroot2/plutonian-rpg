@@ -67,11 +67,28 @@ enum SleepAction {
 }
 
 impl SleepAction {
-    fn options(can_save: bool) -> &'static [Self] {
-        if can_save {
-            &[Self::Sleep, Self::SleepAndSave, Self::Cancel]
+    fn options(can_sleep: bool, can_save: bool) -> &'static [Self] {
+        const BOTH: &[SleepAction] = &[
+            SleepAction::Sleep,
+            SleepAction::SleepAndSave,
+            SleepAction::Cancel,
+        ];
+        const SLEEP_ONLY: &[SleepAction] = &[SleepAction::Sleep, SleepAction::Cancel];
+        const CANCEL_ONLY: &[SleepAction] = &[SleepAction::Cancel];
+        match (can_sleep, can_save) {
+            (true, true) => BOTH,
+            (true, false) => SLEEP_ONLY,
+            (false, _) => CANCEL_ONLY,
+        }
+    }
+
+    fn preferred(options: &[Self]) -> Self {
+        if options.contains(&Self::SleepAndSave) {
+            Self::SleepAndSave
+        } else if options.contains(&Self::Sleep) {
+            Self::Sleep
         } else {
-            &[Self::Sleep, Self::Cancel]
+            Self::Cancel
         }
     }
 
@@ -99,10 +116,14 @@ impl SleepAction {
     }
 }
 
-/// Whether gameplay would let the player save at the active bed, which
-/// decides whether the choices offer *Sleep and Save*.
-fn can_save(bed: Option<Entity>, previews: &RestPreviews) -> bool {
-    bed.is_some_and(|bed| !previews.preview(bed, RestMode::SleepAndSave).is_refused())
+/// Which bed choices gameplay currently allows for the active bed.
+fn eligible_sleep_actions(bed: Option<Entity>, previews: &RestPreviews) -> &'static [SleepAction] {
+    let Some(bed) = bed else {
+        return SleepAction::options(false, false);
+    };
+    let can_sleep = !previews.preview(bed, RestMode::Sleep).is_refused();
+    let can_save = !previews.preview(bed, RestMode::SleepAndSave).is_refused();
+    SleepAction::options(can_sleep, can_save)
 }
 
 #[derive(Resource, Default)]
@@ -209,15 +230,11 @@ impl Plugin for SleepPlugin {
 }
 
 fn reset_selection(bed: Res<ActiveBed>, previews: RestPreviews, mut selection: ResMut<Selection>) {
-    selection.0 = if can_save(bed.0, &previews) {
-        SleepAction::SleepAndSave
-    } else {
-        SleepAction::Sleep
-    };
+    selection.0 = SleepAction::preferred(eligible_sleep_actions(bed.0, &previews));
 }
 
 fn open(mut commands: Commands, bed: Res<ActiveBed>, previews: RestPreviews) {
-    let options = SleepAction::options(can_save(bed.0, &previews));
+    let options = eligible_sleep_actions(bed.0, &previews);
     commands
         .spawn((
             SleepChoiceModal,
@@ -359,12 +376,15 @@ fn navigate(
         next.set(GameState::Playing);
         return;
     }
+    let options = eligible_sleep_actions(bed.0, &previews);
+    if !options.contains(&selection.0) {
+        selection.0 = SleepAction::preferred(options);
+    }
     let direction = menu_ui::menu_direction(&bindings, &keys);
     if direction != 0 {
-        let options = SleepAction::options(can_save(bed.0, &previews));
         selection.0 = adjacent(options, selection.0, direction);
     }
-    if bindings.just_pressed(Control::MenuAction, &keys) {
+    if bindings.just_pressed(Control::MenuAction, &keys) && options.contains(&selection.0) {
         activate(
             selection.0,
             bed.0,
@@ -409,15 +429,17 @@ fn click(
         return;
     }
     if let Ok(button) = buttons.get(event.entity) {
-        activate(
-            button.0,
-            bed.0,
-            &previews,
-            skills.as_deref(),
-            &mut chosen,
-            &mut next,
-            &mut pending,
-        );
+        if eligible_sleep_actions(bed.0, &previews).contains(&button.0) {
+            activate(
+                button.0,
+                bed.0,
+                &previews,
+                skills.as_deref(),
+                &mut chosen,
+                &mut next,
+                &mut pending,
+            );
+        }
     }
 }
 
@@ -652,7 +674,7 @@ mod tests {
     use super::*;
     use bevy::ecs::system::RunSystemOnce;
     use plutonian_game::controls::{Binding, Control, Keybinds};
-    use plutonian_game::save::{CheckpointBed, STARTING_TENT_BED};
+    use plutonian_game::save::STARTING_TENT_BED;
 
     fn menu_world() -> World {
         let mut world = World::new();
@@ -660,14 +682,21 @@ mod tests {
         world.init_resource::<NextState<GameState>>();
         world.init_resource::<ButtonInput<KeyCode>>();
         world.init_resource::<Keybinds>();
-        let bed = world.spawn(CheckpointBed(STARTING_TENT_BED)).id();
+        world.insert_resource(plutonian_game::content::test_areas());
+        let bed = plutonian_game::save::test_support::spawn_owned_checkpoint_bed(
+            &mut world,
+            plutonian_game::world::AreaId::NivalisBasin,
+            STARTING_TENT_BED,
+        );
+        let mut player = Player::default();
+        player.area = plutonian_game::world::AreaId::NivalisBasin;
+        world.spawn(player);
         world.insert_resource(ActiveBed(Some(bed)));
         world.init_resource::<Selection>();
         world.init_resource::<ChosenAction>();
         world.init_resource::<SleepAllocation>();
         world.init_resource::<PendingAllocation>();
         world.init_resource::<QuestJournal>();
-        world.insert_resource(plutonian_game::content::test_areas());
         world
     }
 
@@ -675,11 +704,11 @@ mod tests {
     fn selection_wraps_and_starts_on_sleep_and_save() {
         assert_eq!(Selection::default().0, SleepAction::SleepAndSave);
         assert_eq!(
-            adjacent(SleepAction::options(true), SleepAction::Sleep, -1),
+            adjacent(SleepAction::options(true, true), SleepAction::Sleep, -1),
             SleepAction::Cancel
         );
         assert_eq!(
-            adjacent(SleepAction::options(true), SleepAction::Cancel, 1),
+            adjacent(SleepAction::options(true, true), SleepAction::Cancel, 1),
             SleepAction::Sleep
         );
 

@@ -56,11 +56,37 @@ pub struct EligibleBed {
     pub checkpoint_bed: Option<ContentId>,
 }
 
+/// Resolve one bed only when its owning Area instance is alive and ready.
+///
+/// A checkpoint identity must resolve to a catalog definition owned by that
+/// same instance. Ordinary beds keep their separate AreaMember-based path.
+pub(crate) fn bed_area_from_parts(
+    checkpoint: Option<&CheckpointBed>,
+    member: Option<&AreaMember>,
+    areas: &Areas,
+    instances: &Query<&AreaInstance>,
+) -> Option<AreaId> {
+    let instance = instances.get(member?.0).ok()?;
+    if !instance.ready() {
+        return None;
+    }
+    let area = instance.area;
+    if checkpoint.is_some_and(|checkpoint| {
+        areas
+            .bed(checkpoint.0)
+            .is_none_or(|definition| definition.area != area)
+    }) {
+        return None;
+    }
+    Some(area)
+}
+
 /// Read-only eligibility check for a bed request.
 ///
 /// Plain sleep accepts ordinary Area-owned beds and known checkpoint beds.
 /// Saving requires a known checkpoint identity. Both reject missing beds,
-/// unknown checkpoint IDs, wrong-Area beds, and authored bed refusals.
+/// unknown checkpoint IDs, stale owners, wrong-Area beds, and authored bed
+/// refusals.
 pub fn check_bed_eligibility(
     bed: Entity,
     mode: RestMode,
@@ -72,19 +98,12 @@ pub fn check_bed_eligibility(
     dialogue: Option<&DialogueCatalog>,
 ) -> Option<EligibleBed> {
     let (checkpoint, member) = beds.get(bed).ok()?;
-    let (area, checkpoint_bed) = if let Some(checkpoint) = checkpoint {
-        let entry = areas.bed(checkpoint.0)?;
-        (entry.area, Some(checkpoint.0))
-    } else {
-        if mode == RestMode::SleepAndSave {
-            return None;
-        }
-        let area = member
-            .and_then(|member| instances.get(member.0).ok())
-            .map(|instance| instance.area)?;
-        (area, None)
-    };
+    let area = bed_area_from_parts(checkpoint, member, areas, instances)?;
     if area != player_area {
+        return None;
+    }
+    let checkpoint_bed = checkpoint.map(|checkpoint| checkpoint.0);
+    if mode == RestMode::SleepAndSave && checkpoint_bed.is_none() {
         return None;
     }
     if checkpoint_bed.is_some_and(|id| inn_bed_refuses_sleep(id, journal, dialogue)) {

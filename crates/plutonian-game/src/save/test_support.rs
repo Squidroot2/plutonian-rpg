@@ -22,7 +22,7 @@ use crate::{
     quest::{QuestId, test_journal},
     storage::WeaponRackStorage,
     trading::ShopUnlocks,
-    world::AreaId,
+    world::{AreaId, AreaInstance, AreaMember},
 };
 use avian3d::prelude::Collider;
 use bevy::{ecs::system::RunSystemOnce, prelude::*};
@@ -171,7 +171,7 @@ pub fn bed_world_with_placements(
     world.init_resource::<DungeonProgress>();
     world.init_resource::<WaystoneRepairs>();
 
-    let bed = world.spawn(CheckpointBed(STARTING_TENT_BED)).id();
+    let bed = spawn_owned_checkpoint_bed(&mut world, AreaId::NivalisBasin, STARTING_TENT_BED);
     let player = world
         .spawn((Player::default(), PlayerName("Test Player".into())))
         .id();
@@ -256,6 +256,18 @@ pub fn bed_world_with_placements(
         }
     }
     (world, bed, player, corpse)
+}
+
+/// Spawn a checkpoint bed with the live Area owner required by bed eligibility.
+pub fn spawn_owned_checkpoint_bed(world: &mut World, area: AreaId, id: ContentId) -> Entity {
+    let instance = world
+        .query::<(Entity, &AreaInstance)>()
+        .iter(world)
+        .find_map(|(entity, instance)| {
+            (instance.area == area && instance.ready()).then_some(entity)
+        })
+        .unwrap_or_else(|| world.spawn(AreaInstance::for_test(area)).id());
+    world.spawn((CheckpointBed(id), AreaMember(instance))).id()
 }
 
 pub fn interact_with(world: &mut World, entity: Entity) {

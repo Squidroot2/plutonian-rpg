@@ -128,36 +128,168 @@
         (
             id: "old_relay_hatch",
             ends: [
-                (area: "nivalis_basin", portal: "hatch", landing_local: (0.0, 2.6, -2.65), yaw: 0.0),
-                (area: "old_relay", portal: "exit", landing_local: (-3.0, 3.0, 3.1), yaw: 3.1415927),
+                (
+                    area: "nivalis_basin",
+                    portal: "hatch",
+                    landing_local: (0.0, 2.6, -2.65),
+                    yaw: 0.0,
+                    mouth: (
+                        anchor_local: (-3.0, 0.0, 1.0),
+                        name: "Old Relay hatch",
+                        interaction: Hook(RelayHatch),
+                    ),
+                ),
+                (
+                    area: "old_relay",
+                    portal: "exit",
+                    landing_local: (-3.0, 3.0, 3.1),
+                    yaw: 3.1415927,
+                    mouth: (
+                        anchor_local: (-1.25, 0.0, -1.15),
+                        name: "Nivalis return hatch",
+                        interaction: Ordinary(
+                            label: "Return to Nivalis",
+                            obstruction: OldRelayHatch,
+                            visual: RelayHatch,
+                        ),
+                    ),
+                ),
             ],
         ),
         (
             id: "worm_nest_burrow",
             ends: [
-                (area: "nivalis_basin", portal: "worm_nest_entrance", landing_local: (0.0, 2.6, -3.5), yaw: 0.0),
-                (area: "worm_nest", portal: "worm_nest_exit", landing_local: (-123.2, 3.0, -81.5), yaw: -1.5707963),
+                (
+                    area: "nivalis_basin",
+                    portal: "worm_nest_entrance",
+                    landing_local: (0.0, 2.6, -3.5),
+                    yaw: 0.0,
+                    mouth: (
+                        anchor_local: (-125.5, 0.0, -81.5),
+                        name: "Worm Nest entrance",
+                        interaction: Ordinary(
+                            label: "Descend into the Worm Nest",
+                            obstruction: WormNestBurrow,
+                            visual: Scene,
+                        ),
+                    ),
+                ),
+                (
+                    area: "worm_nest",
+                    portal: "worm_nest_exit",
+                    landing_local: (-123.2, 3.0, -81.5),
+                    yaw: -1.5707963,
+                    mouth: (
+                        anchor_local: (0.0, 0.0, 1.0),
+                        name: "Worm Nest return shaft",
+                        interaction: Ordinary(
+                            label: "Climb to the surface",
+                            obstruction: WormNestBurrow,
+                            visual: Scene,
+                        ),
+                    ),
+                ),
             ],
         ),
         (
             id: "inn_cellar_hatch",
             ends: [
-                (area: "nivalis_basin", portal: "inn_cellar_entrance", landing_local: (0.0, 2.4, 1.0), yaw: 0.0),
-                (area: "inn_cellar", portal: "inn_cellar_exit", landing_local: (-92.5, 1.14, 509.8), yaw: 0.0),
+                (
+                    area: "nivalis_basin",
+                    portal: "inn_cellar_entrance",
+                    landing_local: (0.0, 2.4, 1.0),
+                    yaw: 0.0,
+                    mouth: (
+                        anchor_local: (-92.5, -1.46, 512.2),
+                        name: "Inn cellar hatch",
+                        interaction: Hook(InnCellarEntrance),
+                    ),
+                ),
+                (
+                    area: "inn_cellar",
+                    portal: "inn_cellar_exit",
+                    landing_local: (-92.5, 1.14, 509.8),
+                    yaw: 0.0,
+                    mouth: (
+                        anchor_local: (0.0, 0.0, 2.2),
+                        name: "Inn cellar return hatch",
+                        interaction: Ordinary(
+                            label: "Climb to the storeroom",
+                            obstruction: InnCellarHatch,
+                            visual: Scene,
+                        ),
+                    ),
+                ),
             ],
         ),
         (
             id: "clara_pass",
             ends: [
-                (area: "nivalis_basin", portal: "clara_pass_entrance", landing_local: (0.0, 3.0, 0.0), yaw: 3.1415927),
-                (area: "clara_abbey", portal: "clara_pass_exit", landing_local: (-110.0, 1.54, 524.6), yaw: 0.0),
+                (
+                    area: "nivalis_basin",
+                    portal: "clara_pass_entrance",
+                    landing_local: (0.0, 3.0, 0.0),
+                    yaw: 3.1415927,
+                    mouth: (
+                        anchor_local: (-110.0, -1.46, 529.2),
+                        name: "Clara pass",
+                        interaction: Ordinary(
+                            label: "Take the high pass",
+                            obstruction: ClaraPass,
+                            visual: Scene,
+                        ),
+                    ),
+                ),
+                (
+                    area: "clara_abbey",
+                    portal: "clara_pass_exit",
+                    landing_local: (-110.0, 1.54, 524.6),
+                    yaw: 0.0,
+                    mouth: (
+                        anchor_local: (0.0, 0.0, -5.4),
+                        name: "Clara pass return",
+                        interaction: Ordinary(
+                            label: "Return to the Flats",
+                            obstruction: ClaraPass,
+                            visual: Scene,
+                        ),
+                    ),
+                ),
             ],
         ),
         (
             id: "trapper_pass",
             ends: [
-                (area: "nivalis_basin", portal: "trapper_pass_entrance", landing_local: (0.0, 3.0, 0.0), yaw: -1.5707964),
-                (area: "trapper_ridge", portal: "trapper_pass_exit", landing_local: (-69.0, 1.54, 481.0), yaw: 1.5707964),
+                (
+                    area: "nivalis_basin",
+                    portal: "trapper_pass_entrance",
+                    landing_local: (0.0, 3.0, 0.0),
+                    yaw: -1.5707964,
+                    mouth: (
+                        anchor_local: (-64.4, -1.46, 481.0),
+                        name: "Trapper pass",
+                        interaction: Ordinary(
+                            label: "Take the sled cutting",
+                            obstruction: TrapperPass,
+                            visual: Scene,
+                        ),
+                    ),
+                ),
+                (
+                    area: "trapper_ridge",
+                    portal: "trapper_pass_exit",
+                    landing_local: (-69.0, 1.54, 481.0),
+                    yaw: 1.5707964,
+                    mouth: (
+                        anchor_local: (-5.4, 0.0, 0.0),
+                        name: "Trapper pass return",
+                        interaction: Ordinary(
+                            label: "Return to the Flats",
+                            obstruction: TrapperPass,
+                            visual: Scene,
+                        ),
+                    ),
+                ),
             ],
         ),
     ],

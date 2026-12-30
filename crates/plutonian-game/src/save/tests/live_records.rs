@@ -1179,7 +1179,11 @@ fn assert_reloaded_morning_matches_live(
 fn assert_second_sleep_does_not_renew_twice(
     (mut fresh, fresh_player, merchant_entity): (World, Entity, Entity),
 ) {
-    let fresh_bed = fresh.spawn(CheckpointBed(TEST_WORM_NEST_BED)).id();
+    let fresh_bed = crate::save::test_support::spawn_owned_checkpoint_bed(
+        &mut fresh,
+        AreaId::WormNest,
+        TEST_WORM_NEST_BED,
+    );
     fresh.get_mut::<Player>(fresh_player).expect("player").area = AreaId::WormNest;
     let mut area_cursor = fresh.resource::<Messages<RenewArea>>().get_cursor_current();
     let mut pickup_cursor = fresh

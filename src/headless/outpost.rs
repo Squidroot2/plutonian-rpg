@@ -523,7 +523,7 @@ fn hitting_any_outpost_actor_raises_the_alarm_after_every_way_of_spawning_them()
     super::power_relay(app.world_mut());
     super::use_dungeon(&mut app, crate::dungeon::DungeonTarget::Hatch);
     super::wait_for_transfer(&mut app, crate::world::AreaId::OldRelay);
-    super::use_portal(&mut app, crate::dungeon::ShippedMouth::EXIT);
+    super::use_portal(&mut app, "exit");
     super::wait_for_transfer(&mut app, crate::world::AreaId::NivalisBasin);
     assert_each_outpost_actor_raises_the_alarm(&mut app);
 

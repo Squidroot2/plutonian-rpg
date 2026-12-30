@@ -349,7 +349,7 @@ mod tests {
             let inputs = backgrounds
                 .starting_inputs(id, items, powers, recipes)
                 .expect("background inputs validate");
-            let state = build_starting_state(&backgrounds, id, items, powers, recipes);
+            let state = build_starting_state(backgrounds, id, items, powers, recipes);
             let authored_gear: Vec<GearEntry> = backgrounds
                 .gear(id)
                 .map(|(slot, item)| GearEntry { slot, item })

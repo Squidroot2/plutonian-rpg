@@ -10,7 +10,7 @@ use crate::{
         AppearanceChoices, BodyBuild, GrowthStyle, ItemKind, MarkingStyle, Npcs,
         PlutonianAppearance, SurfaceRole,
     },
-    dungeon::{DungeonTarget, ShippedMouth},
+    dungeon::DungeonTarget,
     equipment::{Equipment, EquipmentSlot},
     headless_harness::{game, load_session, place_player, save_at_checkpoint_bed, step_until},
     loading::PendingScene,
@@ -223,7 +223,7 @@ fn a_chosen_look_survives_death_travel_and_a_loaded_save() {
     use_dungeon(&mut app, DungeonTarget::Hatch);
     wait_for_transfer(&mut app, AreaId::OldRelay);
     assert_wears(&app, &look, "another area");
-    use_portal(&mut app, ShippedMouth::EXIT);
+    use_portal(&mut app, "exit");
     wait_for_transfer(&mut app, AreaId::NivalisBasin);
     assert_wears(&app, &look, "return");
 

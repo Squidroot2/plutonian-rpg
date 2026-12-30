@@ -1,10 +1,10 @@
 use super::outdoor_area::{Shot, Tour};
-use crate::{dungeon::ShippedMouth, trapper_ridge::SnareRig, world::AreaId};
+use crate::{trapper_ridge::SnareRig, world::AreaId};
 use bevy::prelude::*;
 
 pub(super) const TOUR: Tour = Tour {
     area: AreaId::TrapperRidge,
-    entrance: ShippedMouth::TRAPPER_PASS_ENTRANCE,
+    entrance: "trapper_pass_entrance",
     surface: &SURFACE_SHOTS,
     shots: &RIDGE_SHOTS,
     map_file: "ridge-map.png",

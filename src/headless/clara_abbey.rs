@@ -33,18 +33,20 @@ use crate::{
     player::{CharacterProgress, PLAYER_GROUND_OFFSET, PLUTONIAN_COLLIDER_RADIUS_M},
     powers::{CastCycle, KnownPowers},
     quest::{QuestId, QuestJournal, QuestStatus},
-    save::{CLARA_ABBEY_BED, EncounterId, checkpoint_origin},
+    save::{EncounterId, checkpoint_origin},
     ui::sleep_allocation::{AllocationAction, AllocationControl},
 };
 use bevy::{ecs::system::RunSystemOnce, gltf::GltfMaterialName};
 
+const CLARA_ABBEY_BED: ContentId = ContentId::new("clara_abbey_bed");
+
 pub(super) const CLARA: Pass = Pass {
     area: AreaId::ClaraAbbey,
-    entrance: ShippedMouth::CLARA_PASS_ENTRANCE,
+    entrance: "clara_pass_entrance",
     entrance_stand: Vec3::new(PASS_MOUTH.x, PASS_MOUTH.y, PASS_MOUTH.z - 1.2),
     arrival_local: PASS_LANDING_LOCAL,
     arrival_yaw: std::f32::consts::PI,
-    exit: ShippedMouth::CLARA_PASS_EXIT,
+    exit: "clara_pass_exit",
     exit_stand_local: Vec3::new(
         PASS_EXIT_LOCAL.x,
         PASS_EXIT_LOCAL.y,

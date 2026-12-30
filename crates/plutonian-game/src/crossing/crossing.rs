@@ -24,7 +24,6 @@ use crate::{
     interaction::ReadableNotice,
     loading::{GameAssets, PendingScene, scene_ready, spawn_static_scenes},
     quest::QuestJournal,
-    save::{CROSSING_INN_BED, ILO_CAMP_BED, spawn_checkpoint_bed},
     world::{AreaId, SessionEntity, SpawnAreaContent},
     world_rules::WorldRules,
 };
@@ -190,7 +189,7 @@ fn spawn_crossing(
     event: On<SpawnAreaContent>,
     assets: Res<GameAssets>,
     models: Res<Assets<Gltf>>,
-    (journal, areas): (Res<QuestJournal>, Res<crate::content::Areas>),
+    journal: Res<QuestJournal>,
     live: Res<crate::save::LiveAreaRecords>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -210,8 +209,8 @@ fn spawn_crossing(
         Vec3::ZERO,
     );
 
-    spawn_inn_fixtures(&mut commands, &areas, &mut meshes, &mut materials);
-    spawn_ilo_camp_fixtures(&mut commands, &areas);
+    spawn_inn_fixtures(&mut commands, &mut meshes, &mut materials);
+    spawn_ilo_camp_fixtures(&mut commands);
 
     let model = models
         .get(&crossing.gate)
@@ -304,7 +303,6 @@ pub(crate) fn sync_auditor_door(
 
 fn spawn_inn_fixtures(
     commands: &mut Commands,
-    areas: &crate::content::Areas,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
 ) {
@@ -332,8 +330,6 @@ fn spawn_inn_fixtures(
                 ));
             }
         });
-    spawn_checkpoint_bed(commands, areas, CROSSING_INN_BED);
-    crate::inn_cellar::spawn_surface_entrance(commands);
     commands.spawn((
         SessionEntity,
         InnAuditorStation,
@@ -354,8 +350,7 @@ fn spawn_inn_fixtures(
     ));
 }
 
-fn spawn_ilo_camp_fixtures(commands: &mut Commands, areas: &crate::content::Areas) {
-    spawn_checkpoint_bed(commands, areas, ILO_CAMP_BED);
+fn spawn_ilo_camp_fixtures(commands: &mut Commands) {
     commands.spawn((
         SessionEntity,
         Name::new("Ilo's count book"),

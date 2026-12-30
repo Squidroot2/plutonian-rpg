@@ -10,16 +10,6 @@ pub struct CheckpointBed(pub ContentId);
 
 pub use crate::content::{CROSSING_INN_BED, STARTING_TENT_BED};
 
-/// The stable authored identity of Clara Abbey's travelers' guest bed,
-/// which is open from arrival and asks for no quest or favor.
-pub const CLARA_ABBEY_BED: ContentId = ContentId::new("clara_abbey_bed");
-/// The stable authored identity of the cot in the Trapper's camp,
-/// open from arrival whether or not anyone is left alive there.
-pub const TRAPPER_CAMP_BED: ContentId = ContentId::new("trapper_camp_bed");
-/// The stable authored identity of the travelers' cot in Ilo's camp,
-/// open from the start without any quest.
-pub const ILO_CAMP_BED: ContentId = ContentId::new("ilo_camp_bed");
-
 /// Where a checkpoint bed returns the player: its Area and a safe,
 /// grounded arrival pose near the bed, resolved from the bed's stable
 /// identity rather than any position captured at save time.
@@ -36,20 +26,6 @@ pub fn checkpoint_origin(areas: &Areas, bed: ContentId) -> Option<CheckpointOrig
         area: bed.area,
         arrival: Vec3::from_array(bed.arrival),
     })
-}
-
-/// Spawn the checkpoint bed `id` names at its catalog interaction point.
-/// A catalog without the bed spawns nothing.
-pub(crate) fn spawn_checkpoint_bed(commands: &mut Commands, areas: &Areas, id: ContentId) {
-    let Some(bed) = areas.bed(id) else {
-        return;
-    };
-    commands.spawn((
-        SessionEntity,
-        CheckpointBed(id),
-        Name::new(bed.name.to_owned()),
-        Transform::from_translation(Vec3::from_array(bed.anchor)),
-    ));
 }
 
 #[derive(Resource, Default)]

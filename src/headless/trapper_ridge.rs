@@ -18,7 +18,7 @@ use crate::{
     interaction::{InteractionTarget, Nearby},
     navigation::AgentSize,
     player::PLAYER_GROUND_OFFSET,
-    save::{RESPAWN_DAYS, RespawnClock, TRAPPER_CAMP_BED},
+    save::{RESPAWN_DAYS, RespawnClock},
     trapper_ridge::{
         BURROW_MOUTH_LOCAL, CAMP_BENCH_LOCAL, CAMP_LOCAL, PASS_EXIT_LOCAL, PASS_LANDING_LOCAL,
         PASS_MOUTH, PASS_RETURN, SNARE_RIG_LOCAL, SnareRig, SnareRigVisual,
@@ -26,13 +26,15 @@ use crate::{
 };
 use std::f32::consts::FRAC_PI_2;
 
+const TRAPPER_CAMP_BED: ContentId = ContentId::new("trapper_camp_bed");
+
 pub(super) const RIDGE: Pass = Pass {
     area: AreaId::TrapperRidge,
-    entrance: ShippedMouth::TRAPPER_PASS_ENTRANCE,
+    entrance: "trapper_pass_entrance",
     entrance_stand: Vec3::new(PASS_MOUTH.x - 1.2, PASS_MOUTH.y, PASS_MOUTH.z),
     arrival_local: PASS_LANDING_LOCAL,
     arrival_yaw: -FRAC_PI_2,
-    exit: ShippedMouth::TRAPPER_PASS_EXIT,
+    exit: "trapper_pass_exit",
     exit_stand_local: Vec3::new(
         PASS_EXIT_LOCAL.x + 1.2,
         PASS_EXIT_LOCAL.y,
