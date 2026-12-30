@@ -10,7 +10,8 @@ use crate::{
     combat::mitigated_damage,
     content::{
         Backgrounds, CatalogSelection, ContentId, Enemies, EnemyArchetype, EnemyDefinition, Items,
-        NpcId, Npcs, Placements, PowerTargeting, Powers, Recipes, load_catalogs,
+        NpcId, Npcs, Placements, PowerTargeting, Powers, Recipes, build_starting_state,
+        load_catalogs,
     },
     equipment::{Equipment, EquipmentSlot},
     experience::{Experience, ExperienceReward},
@@ -544,7 +545,7 @@ fn write_starting_offense(
     enemies: &[EnemyStats],
 ) {
     for id in backgrounds.ordered() {
-        let state = backgrounds.starting_state(id, items, powers, recipes);
+        let state = build_starting_state(backgrounds, id, items, powers, recipes);
         let weapons = EquipmentSlot::HANDS
             .into_iter()
             .filter_map(|slot| state.equipment.get(slot));
@@ -580,7 +581,7 @@ fn starting_defense_table(
     }
     out.push('\n');
     for id in backgrounds.ordered() {
-        let state = backgrounds.starting_state(id, items, powers, recipes);
+        let state = build_starting_state(backgrounds, id, items, powers, recipes);
         let health = whole_health(state.ranks.effects().health);
         let defense = state.equipment.total_defense(items, false);
         out.push_str(&format!(
@@ -945,11 +946,15 @@ fn background_endurance_ranks(catalogs: &SimCatalogs) -> Vec<u8> {
         .backgrounds
         .ordered()
         .map(|id| {
-            catalogs
-                .backgrounds
-                .starting_state(id, &catalogs.items, &catalogs.powers, &catalogs.recipes)
-                .ranks
-                .rank(AttributeId::Endurance)
+            build_starting_state(
+                &catalogs.backgrounds,
+                id,
+                &catalogs.items,
+                &catalogs.powers,
+                &catalogs.recipes,
+            )
+            .ranks
+            .rank(AttributeId::Endurance)
         })
         .collect()
 }
@@ -1080,7 +1085,8 @@ fn write_background_travel(out: &mut String, catalogs: &SimCatalogs) -> Result<(
          |---|---:|---:|---:|---:|---:|---:|---:|\n",
     );
     for id in catalogs.backgrounds.ordered() {
-        let state = catalogs.backgrounds.starting_state(
+        let state = build_starting_state(
+            &catalogs.backgrounds,
             id,
             &catalogs.items,
             &catalogs.powers,
@@ -1497,7 +1503,7 @@ mod tests {
         let items = test_items();
         let powers = test_powers();
         let id = backgrounds.ordered().next().expect("fixture background");
-        let state = backgrounds.starting_state(id, items, powers, test_recipes());
+        let state = build_starting_state(&backgrounds, id, items, powers, test_recipes());
         let item = state
             .equipment
             .get(EquipmentSlot::MainHand)

@@ -607,7 +607,8 @@ impl Npcs {
 
     /// Build the authored [`Merchant`] component for `id`, if this NPC runs a shop.
     pub fn merchant(&self, id: NpcId, shops: &Shops) -> Option<Merchant> {
-        self.shop(id).map(|shop| shops.merchant(shop))
+        self.shop(id)
+            .map(|shop| super::shops::build_merchant(shops, shop))
     }
 
     /// Whether checkpoints keep an NPC record for `id`. Guards persist as

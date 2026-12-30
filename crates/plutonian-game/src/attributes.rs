@@ -2152,14 +2152,14 @@ mod tests {
     fn mystic_ranks() -> AttributeRanks {
         use crate::content::{test_backgrounds, test_items, test_powers, test_recipes};
 
-        test_backgrounds()
-            .starting_state(
-                BackgroundId::Mystic,
-                test_items(),
-                test_powers(),
-                test_recipes(),
-            )
-            .ranks
+        crate::content::build_starting_state(
+            &test_backgrounds(),
+            BackgroundId::Mystic,
+            test_items(),
+            test_powers(),
+            test_recipes(),
+        )
+        .ranks
     }
 
     fn required_attribute(

@@ -232,9 +232,9 @@ fn spawn_world(
     // starting state; the arena keeps its fixed baseline either way.
     let starting = (checkpoint.is_none() && *layout == WorldLayout::Campaign)
         .then(|| {
-            new_background
-                .0
-                .map(|id| backgrounds.starting_state(id, &items, &powers, &recipes))
+            new_background.0.map(|id| {
+                crate::content::build_starting_state(&backgrounds, id, &items, &powers, &recipes)
+            })
         })
         .flatten();
     let fresh_start = starting.as_ref().map(|start| {

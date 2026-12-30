@@ -80,7 +80,10 @@ pub const VILLAGER_BODY_SIZE: Vec3 = Vec3::new(0.67, 1.66, 2.0 * PLUTONIAN_COLLI
 /// Build Tovan's baseline workshop stock and purse from the shop catalog.
 #[cfg(test)]
 pub(crate) fn tovan_merchant() -> Merchant {
-    crate::content::test_shops().merchant(crate::content::ShopId::new("tovan"))
+    crate::content::build_merchant(
+        crate::content::test_shops(),
+        crate::content::ShopId::new("tovan"),
+    )
 }
 
 const ARRIVAL_DISTANCE_M: f32 = 20.0;
