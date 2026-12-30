@@ -15,9 +15,9 @@ use crate::{
     food::{EatFood, Meal},
     headless_harness::{
         SleepMenuChoice, confirm_sleep_choice, encounter, open_sleep_menu, place_player,
-        sleep_through_menu, step_until, tap_key, wait_for_playable_area,
+        sleep_through_menu, step_until, take_corpse_stack, tap_key, wait_for_playable_area,
     },
-    interaction::{CorpseLoot, InteractionTarget, Nearby, pointer_click},
+    interaction::{CorpseLoot, InteractionTarget, Nearby},
     inventory::{Inventory, ItemKind, Pickup},
     order::OrderRank,
     player::{CharacterProgress, PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
@@ -30,7 +30,6 @@ use crate::{
     },
     skills::SkillRanks,
     trading::{Merchant, Scrip, ShopUnlocks},
-    ui::loot_ui::LootAction,
     world::{AreaId, WorldLayout},
 };
 use crate::{
@@ -1375,7 +1374,7 @@ fn keeper_corpse_stacks(world: &World, keeper: Entity) -> Vec<Pickup> {
         .clone()
 }
 
-fn take_corpse_stack(app: &mut App, keeper: Entity, index: usize) {
+fn open_corpse_and_take_stack(app: &mut App, keeper: Entity, index: usize) {
     let pose = *app.world().get::<Transform>(keeper).expect("keeper pose");
     place_player(app, pose.translation + Vec3::new(0.0, 1.5, -1.0));
     tap_key(app, KeyCode::KeyE, "e");
@@ -1384,19 +1383,11 @@ fn take_corpse_stack(app: &mut App, keeper: Entity, index: usize) {
         GameState::Looting,
         "standing at the keeper's corpse opens looting"
     );
-    let click = |app: &mut App, action: LootAction| {
-        let world = app.world_mut();
-        let button = world
-            .query::<(Entity, &LootAction)>()
-            .iter(world)
-            .find(|(_, current)| **current == action)
-            .expect("loot action")
-            .0;
-        world.trigger(pointer_click(button));
-    };
-    click(app, LootAction::Take(index));
-    click(app, LootAction::Close);
-    app.update();
+    take_corpse_stack(app, keeper, index);
+    tap_key(app, KeyCode::Escape, "");
+    step_until(app, 60, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::Playing
+    });
 }
 
 #[test]
@@ -1530,7 +1521,7 @@ fn death_rollback_restores_the_unlooted_cellar_key(app: &mut App) {
             .resource::<QuestJournal>()
             .is_unique_item_issued(ItemKind::CellarKey)
     );
-    take_corpse_stack(app, restored, 0);
+    open_corpse_and_take_stack(app, restored, 0);
     assert_eq!(
         app.world()
             .actor_data::<Inventory>()
@@ -1574,7 +1565,7 @@ fn inn_cellar_key_corpse_loot_survives_partial_travel_sleep_and_checkpoint() {
 
     // Partial looting: take the other contents, leave the key behind.
     let scrap_before = app.world().actor_data::<Inventory>().count(ItemKind::Scrap);
-    take_corpse_stack(&mut app, keeper, 1);
+    open_corpse_and_take_stack(&mut app, keeper, 1);
     assert_eq!(
         app.world().actor_data::<Inventory>().count(ItemKind::Scrap),
         scrap_before + 2
@@ -1672,7 +1663,7 @@ fn inn_cellar_key_corpse_loot_survives_partial_travel_sleep_and_checkpoint() {
     );
 
     // Deferred looting now takes the key through the normal interaction.
-    take_corpse_stack(&mut app, restored, 0);
+    open_corpse_and_take_stack(&mut app, restored, 0);
     assert_eq!(
         app.world()
             .actor_data::<Inventory>()
@@ -1736,7 +1727,7 @@ fn inn_infestation_corpse_key_opens_no_quest_when_the_keeper_dies_first() {
 
     // The key is still lootable when it was never handed over, but
     // taking it cannot restore the quest the keeper's death hid.
-    take_corpse_stack(&mut app, keeper, 0);
+    open_corpse_and_take_stack(&mut app, keeper, 0);
     let world = app.world();
     assert_eq!(
         world.actor_data::<Inventory>().count(ItemKind::CellarKey),

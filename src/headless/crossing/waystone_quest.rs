@@ -14,14 +14,13 @@ use crate::{
     experience::{Experience, test_support::earned},
     headless_harness::{
         SleepMenuChoice, encounter, gather_pickup, journal_with_cavern_gate_open, load_session,
-        place_player, sleep_through_menu, step_until, tap_key,
+        place_player, sleep_through_menu, step_until, take_corpse_item, tap_key,
     },
-    interaction::{CorpseLoot, InteractionTarget, Nearby, pointer_click},
+    interaction::{CorpseLoot, InteractionTarget, Nearby},
     inventory::{Inventory, Pickup},
     player::{CharacterProgress, PLAYER_GROUND_OFFSET, PlayerWorldExt},
     quest::{QuestJournal, QuestStatus, WAYSTONE_REPAIR},
     save::{EncounterId, checkpoint_origin},
-    ui::loot_ui::LootAction,
     world::{AreaId, WorldLayout},
 };
 use bevy::prelude::*;
@@ -199,13 +198,7 @@ fn hunt_sawjaw_and_loot_membrane(app: &mut App, encounter_id: &str) {
         *app.world().resource::<State<GameState>>().get(),
         GameState::Looting
     );
-    let take_first = app
-        .world_mut()
-        .query::<(Entity, &LootAction)>()
-        .iter(app.world())
-        .find_map(|(entity, action)| matches!(action, LootAction::Take(0)).then_some(entity))
-        .expect("Loot UI exposes Take(0)");
-    app.world_mut().trigger(pointer_click(take_first));
+    take_corpse_item(app, sawjaw, ItemKind::GulletMembrane);
     tap_key(app, KeyCode::Escape, "");
     step_until(app, 60, |world| {
         *world.resource::<State<GameState>>().get() == GameState::Playing

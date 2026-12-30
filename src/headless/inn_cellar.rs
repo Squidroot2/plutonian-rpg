@@ -562,16 +562,7 @@ fn loot_cellar_key_from_keeper_corpse(app: &mut App) {
         Some(InteractionTarget::Corpse)
     );
     tap_key(app, KeyCode::KeyE, "e");
-    use crate::ui::loot_ui::LootAction;
-    let button = app
-        .world_mut()
-        .query::<(Entity, &LootAction)>()
-        .iter(app.world())
-        .find(|(_, action)| **action == LootAction::Take(0))
-        .expect("corpse loot take button")
-        .0;
-    app.world_mut()
-        .trigger(crate::interaction::pointer_click(button));
+    crate::headless_harness::take_corpse_item(app, keeper, ItemKind::CellarKey);
     tap_key(app, KeyCode::Escape, "");
 }
 

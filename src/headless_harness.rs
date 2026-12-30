@@ -10,7 +10,10 @@ use crate::quest::{
 use crate::{
     content::{ContentId, PlacedPickup},
     experience::LevelGained,
-    interaction::{InteractionTarget, Nearby, pointer_click},
+    interaction::{
+        CorpseLoot, InteractionTarget, LootSelection, LootTarget, Nearby, TakeCorpseLoot,
+        pointer_click,
+    },
     inventory::Pickup,
     player::{NewPlayerName, PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
     save::{CheckpointBed, EncounterId, RespawnClock, STARTING_TENT_BED, SaveAtBed, SaveNotice},
@@ -268,6 +271,151 @@ pub(crate) fn place_player(app: &mut App, point: Vec3) {
     app.world_mut().actor_data_mut::<Transform>().translation = point;
     step_until(app, 100, |world| world.actor_data::<Player>().grounded);
     app.update();
+}
+
+/// Take the corpse reward stack at `index` through the gameplay request.
+///
+/// The player must already be Looting `corpse`.
+/// The selection is built fresh from the corpse's live stacks,
+/// so callers re-read the remaining stacks between consecutive takes.
+pub(crate) fn take_corpse_stack(app: &mut App, corpse: Entity, index: usize) {
+    let world = app.world_mut();
+    assert_eq!(
+        *world.resource::<State<crate::GameState>>().get(),
+        crate::GameState::Looting,
+        "taking corpse loot requires the Looting state"
+    );
+    assert_eq!(
+        world.resource::<LootTarget>().0,
+        Some(corpse),
+        "the looted corpse must be the active loot target"
+    );
+    let selection = {
+        let loot = world
+            .get::<CorpseLoot>(corpse)
+            .expect("the loot target carries corpse loot");
+        LootSelection::stack(loot, index)
+            .unwrap_or_else(|| panic!("corpse has no reward stack at index {index}"))
+    };
+    world.trigger(TakeCorpseLoot { corpse, selection });
+    world.flush();
+}
+
+/// Take the live corpse stack holding `item`, wherever it currently sits.
+#[cfg(test)]
+pub(crate) fn take_corpse_item(app: &mut App, corpse: Entity, item: crate::inventory::ItemKind) {
+    let index = app
+        .world()
+        .get::<CorpseLoot>(corpse)
+        .expect("the corpse carries loot")
+        .stacks
+        .iter()
+        .position(|stack| stack.item == item)
+        .unwrap_or_else(|| panic!("corpse holds no {item:?} stack"));
+    take_corpse_stack(app, corpse, index);
+}
+
+/// The live chest or rack behind the open storage screen.
+#[cfg(test)]
+fn active_storage_destination(world: &mut World) -> crate::storage::StorageDestination {
+    assert_eq!(
+        *world.resource::<State<crate::GameState>>().get(),
+        crate::GameState::Storage,
+        "storage transfers require the Storage state"
+    );
+    let active_chest = world.resource::<crate::interaction::ActiveChest>().0;
+    let active_rack = world.resource::<crate::interaction::ActiveRack>().0;
+    let mut chests = world.query::<&crate::storage::ChestId>();
+    let mut racks = world.query_filtered::<(), With<crate::storage::WeaponRack>>();
+    crate::storage::resolve_active_destination(
+        active_chest,
+        active_rack,
+        &chests.query(world),
+        &racks.query(world),
+    )
+    .expect("the open storage screen has one live destination")
+}
+
+/// Move one `item` from the backpack into the active chest or rack.
+#[cfg(test)]
+pub(crate) fn deposit_to_storage(app: &mut App, item: crate::inventory::ItemKind) {
+    use crate::storage::{
+        ChestMove, RackMove, StorageDestination, StorageTransfer, TransferAmount,
+    };
+
+    let world = app.world_mut();
+    let destination = active_storage_destination(world);
+    let key = world
+        .actor_data::<crate::inventory::Inventory>()
+        .entries_of(item)
+        .next()
+        .unwrap_or_else(|| panic!("the backpack holds no {item:?} to store"))
+        .key;
+    let request = match destination {
+        StorageDestination::Chest { entity, id } => StorageTransfer::Chest {
+            entity,
+            id,
+            operation: ChestMove::Deposit {
+                key,
+                item,
+                amount: TransferAmount::One,
+            },
+        },
+        StorageDestination::Rack { entity } => StorageTransfer::Rack {
+            entity,
+            operation: RackMove::Deposit { key, item },
+        },
+    };
+    world.trigger(request);
+    world.flush();
+}
+
+/// Move one `item` from the active chest or rack into the backpack.
+#[cfg(test)]
+pub(crate) fn withdraw_from_storage(app: &mut App, item: crate::inventory::ItemKind) {
+    use crate::storage::{
+        ChestMove, ChestStorage, RackMove, StorageDestination, StorageTransfer, TransferAmount,
+        WeaponRackStorage,
+    };
+
+    let world = app.world_mut();
+    let destination = active_storage_destination(world);
+    let request = match destination {
+        StorageDestination::Chest { entity, id } => {
+            let key = world
+                .resource::<ChestStorage>()
+                .get(id)
+                .entries_of(item)
+                .next()
+                .unwrap_or_else(|| panic!("{id:?} holds no {item:?} to retrieve"))
+                .key;
+            StorageTransfer::Chest {
+                entity,
+                id,
+                operation: ChestMove::Withdraw {
+                    key,
+                    item,
+                    amount: TransferAmount::One,
+                },
+            }
+        }
+        StorageDestination::Rack { entity } => {
+            let rack = world.resource::<WeaponRackStorage>();
+            let (slot, loaded) = (0..rack.slots.len())
+                .find_map(|slot| {
+                    rack.get(slot)
+                        .filter(|&(stored, _)| stored == item)
+                        .map(|(_, loaded)| (slot, loaded))
+                })
+                .unwrap_or_else(|| panic!("the rack holds no {item:?} to retrieve"));
+            StorageTransfer::Rack {
+                entity,
+                operation: RackMove::Withdraw { slot, item, loaded },
+            }
+        }
+    };
+    world.trigger(request);
+    world.flush();
 }
 
 /// The placed pickups currently in the world, as (placement, stack, position).

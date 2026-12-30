@@ -1,4 +1,5 @@
 use super::*;
+use crate::headless_harness::{take_corpse_item, take_corpse_stack};
 use crate::{
     camera::Orbit,
     content::{ContentId, enemy_body, enemy_melee},
@@ -7,10 +8,10 @@ use crate::{
     equipment::EquipmentSlot,
     experience::test_support::earned,
     gullet_moth::{BoundedFlight, FlightPhase, GulletMoth},
-    interaction::{CorpseLoot, InteractionTarget, Nearby, pointer_click},
+    interaction::{CorpseLoot, InteractionTarget, Nearby},
     player::{DODGE_KEY, Dodge, PLAYER_GROUND_OFFSET, Pace},
     save::{RenewArea, RespawnClock},
-    ui::{RegionText, loot_ui::LootAction},
+    ui::RegionText,
     weapon::{WeaponAttack, WeaponStance},
     world::AreaInstance,
     worm::{Worm, WormMouth},
@@ -2289,15 +2290,7 @@ fn assert_broodmother_defeat_loot_drones_renewal_and_checkpoint_reload(
         .collect();
     tap_key(app, KeyCode::KeyE, "e");
     for _ in 0..expected_counts.len() {
-        let world = app.world_mut();
-        let button = world
-            .query::<(Entity, &LootAction)>()
-            .iter(world)
-            .find(|(_, action)| **action == LootAction::Take(0))
-            .expect("corpse loot take button")
-            .0;
-        world.trigger(pointer_click(button));
-        world.flush();
+        take_corpse_stack(app, broodmother, 0);
     }
     tap_key(app, KeyCode::Escape, "");
     assert!(
@@ -2933,14 +2926,7 @@ fn assert_moth_death_drop_fade_loot(
         .actor_data::<Inventory>()
         .count(ItemKind::GulletMembrane);
     tap_key(app, KeyCode::KeyE, "e");
-    let take_all = app
-        .world_mut()
-        .query::<(Entity, &LootAction)>()
-        .iter(app.world())
-        .find(|(_, action)| **action == LootAction::Take(0))
-        .expect("corpse loot Take(0) button")
-        .0;
-    app.world_mut().trigger(pointer_click(take_all));
+    take_corpse_item(app, west, ItemKind::GulletMembrane);
     tap_key(app, KeyCode::Escape, "");
     assert!(
         app.world()
