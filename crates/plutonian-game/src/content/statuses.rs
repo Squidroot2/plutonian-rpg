@@ -579,9 +579,7 @@ fn validate_event_conditions(
 pub fn test_statuses() -> &'static Statuses {
     static STATUSES: std::sync::OnceLock<Statuses> = std::sync::OnceLock::new();
     STATUSES.get_or_init(|| {
-        let statuses: Statuses =
-            ron::from_str(include_str!("../../../../data/statuses/catalog.status.ron"))
-                .expect("bundled status catalog parses");
+        let statuses: Statuses = plutonian_content::test_support::read_shipped();
         statuses
             .validate(super::test_powers())
             .expect("bundled status catalog is valid");

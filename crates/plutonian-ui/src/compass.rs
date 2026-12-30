@@ -553,9 +553,7 @@ mod tests {
 
     #[test]
     fn pins_track_movement_rotation_and_area_transitions() {
-        let locations: Locations =
-            ron::from_str(include_str!("../../../data/locations/catalog.location.ron"))
-                .expect("shipped locations parse");
+        let locations = plutonian_game::content::test_locations().clone();
         let surface = locations
             .locations
             .iter()
@@ -635,9 +633,7 @@ mod tests {
 
     #[test]
     fn focus_prefers_bearing_then_distance_then_id_among_discovered_pins() {
-        let mut locations: Locations =
-            ron::from_str(include_str!("../../../data/locations/catalog.location.ron"))
-                .expect("shipped locations parse");
+        let mut locations = plutonian_game::content::test_locations().clone();
         let template = locations.locations[0].clone();
         // Name, compass bearing, and distance from the player at the origin.
         // "hidden" sits dead ahead and nearest, but is never discovered.

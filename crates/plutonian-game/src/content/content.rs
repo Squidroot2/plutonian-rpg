@@ -481,8 +481,7 @@ fn prepare_catalogs(
 
 #[cfg(any(test, feature = "test-support"))]
 pub fn test_areas() -> Areas {
-    let areas: Areas = ron::from_str(include_str!("../../../../data/areas/catalog.area.ron"))
-        .expect("Area catalog parses");
+    let areas: Areas = plutonian_content::test_support::read_shipped();
     areas.validate().expect("Area catalog validates");
     areas
 }

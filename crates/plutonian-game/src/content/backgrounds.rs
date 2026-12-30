@@ -380,10 +380,7 @@ impl Backgrounds {
 
 #[cfg(any(test, feature = "test-support"))]
 pub fn test_backgrounds() -> Backgrounds {
-    let backgrounds: Backgrounds = ron::from_str(include_str!(
-        "../../../../data/backgrounds/catalog.background.ron"
-    ))
-    .expect("background catalog parses");
+    let backgrounds: Backgrounds = plutonian_content::test_support::read_shipped();
     backgrounds
         .validate(
             super::test_items(),
