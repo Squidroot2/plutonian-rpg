@@ -30,6 +30,15 @@
                 (visual: "models/old_relay.glb", collision: "models/old_relay_collision.glb"),
             ],
             lighting: old_relay,
+            point_lights: [
+                (profile: "relay_cyan", position_local: (0.0, 3.35, -3.0), lumens: 30000.0, range_m: 8.5, name: Some("Relay entrance cyan")),
+                (profile: "relay_cyan", position_local: (-3.9, 3.5, -9.0), lumens: 52000.0, range_m: 10.5, name: Some("Relay west gallery cyan")),
+                (profile: "relay_warm", position_local: (4.3, 3.3, -11.0), lumens: 38000.0, range_m: 9.0, name: Some("Relay switch warm")),
+                (profile: "relay_warm", position_local: (9.4, 3.3, -10.5), lumens: 52000.0, range_m: 8.5, name: Some("Relay gate warm")),
+                (profile: "relay_cyan", position_local: (0.0, 3.6, -18.0), lumens: 26000.0, range_m: 7.5, name: Some("Relay core cyan")),
+                (profile: "relay_cyan", position_local: (2.2, 3.4, -23.0), lumens: 46000.0, range_m: 9.5, name: Some("Relay gate approach cyan")),
+                (profile: "relay_cyan", position_local: (-2.5, 3.5, -26.5), lumens: 52000.0, range_m: 9.0, name: Some("Relay survey cyan")),
+            ],
         ),
         (
             id: "worm_nest",
@@ -41,6 +50,17 @@
                 (visual: "models/worm_nest_interior.glb", collision: "models/worm_nest_interior_collision.glb"),
             ],
             lighting: worm_nest,
+            point_lights: [
+                (profile: "nest_shaft", position_local: (0.0, 3.8, 1.0), lumens: 62000.0, range_m: 12.0, name: Some("Nest entry shaft")),
+                (profile: "nest_cold_ice", position_local: (0.0, 3.6, -6.5), lumens: 48000.0, range_m: 11.5, name: Some("Nest landing fill")),
+                (profile: "nest_deep_blue", position_local: (0.0, 3.4, -18.0), lumens: 42000.0, range_m: 12.0, name: Some("Nest burrow gallery")),
+                (profile: "nest_cold_ice", position_local: (6.0, 3.2, -20.0), lumens: 38000.0, range_m: 11.0, name: Some("Nest east pocket")),
+                (profile: "nest_cold_ice", position_local: (0.0, 6.2, -34.0), lumens: 100000.0, range_m: 21.0, name: Some("Nest vaulted cavern")),
+                (profile: "nest_deep_blue", position_local: (-5.5, 4.2, -34.0), lumens: 52000.0, range_m: 13.0, name: Some("Nest west portal")),
+                (profile: "nest_cold_ice", position_local: (-16.0, 3.8, -35.5), lumens: 50000.0, range_m: 12.5, name: Some("Nest approach turn")),
+                (profile: "nest_cold_ice", position_local: (-16.0, 6.5, -51.5), lumens: 95000.0, range_m: 22.0, name: Some("Nest broodmother chamber")),
+                (profile: "nest_brood_amber", position_local: (-16.0, 3.2, -60.5), lumens: 115000.0, range_m: 17.0, name: Some("Nest broodmother amber")),
+            ],
         ),
         (
             id: "inn_cellar",
@@ -52,6 +72,13 @@
                 (visual: "models/inn_cellar.glb", collision: "models/inn_cellar_collision.glb"),
             ],
             lighting: inn_cellar,
+            point_lights: [
+                (profile: "cellar_shaft_contact", position_local: (0.0, 3.2, 1.8), lumens: 52000.0, range_m: 11.0, name: Some("Cellar hatch shaft")),
+                (profile: "cellar_shaft", position_local: (0.0, 3.0, -3.0), lumens: 44000.0, range_m: 11.0, name: Some("Cellar vestibule")),
+                (profile: "cellar_cold", position_local: (0.0, 1.8, -11.0), lumens: 48000.0, range_m: 13.0, name: Some("Cellar descent ramp")),
+                (profile: "cellar_deep", position_local: (0.0, 1.6, -22.0), lumens: 52000.0, range_m: 14.0, name: Some("Cellar cold gallery")),
+                (profile: "cellar_shaft", position_local: (0.0, 2.0, -32.0), lumens: 64000.0, range_m: 16.0, name: Some("Cellar infestation vault")),
+            ],
         ),
         (
             id: "clara_abbey",
@@ -84,6 +111,18 @@
                 (id: "trapper_camp_bed", name: "Trapper camp cot", anchor_local: (88.8, 7.64, -26.0), arrival_offset: (1.2, 0.6, 0.6)),
             ],
         ),
+    ],
+    point_light_profiles: [
+        (id: "relay_cyan", srgb: (0.24, 0.88, 1.0), radius_m: 0.45, contact_shadows: false),
+        (id: "relay_warm", srgb: (1.0, 0.56, 0.24), radius_m: 0.45, contact_shadows: false),
+        (id: "nest_shaft", srgb: (0.24, 0.56, 0.92), radius_m: 0.45, contact_shadows: false),
+        (id: "nest_cold_ice", srgb: (0.20, 0.44, 0.78), radius_m: 0.45, contact_shadows: false),
+        (id: "nest_deep_blue", srgb: (0.16, 0.36, 0.68), radius_m: 0.45, contact_shadows: false),
+        (id: "nest_brood_amber", srgb: (1.0, 0.46, 0.14), radius_m: 0.45, contact_shadows: false),
+        (id: "cellar_shaft_contact", srgb: (1.0, 0.57, 0.28), radius_m: 0.45, contact_shadows: true),
+        (id: "cellar_shaft", srgb: (1.0, 0.57, 0.28), radius_m: 0.45, contact_shadows: false),
+        (id: "cellar_cold", srgb: (0.36, 0.64, 0.94), radius_m: 0.45, contact_shadows: false),
+        (id: "cellar_deep", srgb: (0.30, 0.54, 0.84), radius_m: 0.45, contact_shadows: false),
     ],
     transitions: [
         (

@@ -20,27 +20,23 @@ use crate::{
     player::PLAYER_GROUND_OFFSET,
     save::{RESPAWN_DAYS, RespawnClock, TRAPPER_CAMP_BED},
     trapper_ridge::{
-        BURROW_MOUTH_LOCAL, CAMP_BENCH_LOCAL, CAMP_LOCAL, ORIGIN, PASS_EXIT_LOCAL,
-        PASS_LANDING_LOCAL, PASS_MOUTH, PASS_RETURN, SNARE_RIG_LOCAL, SnareRig, SnareRigVisual,
+        BURROW_MOUTH_LOCAL, CAMP_BENCH_LOCAL, CAMP_LOCAL, PASS_EXIT_LOCAL, PASS_LANDING_LOCAL,
+        PASS_MOUTH, PASS_RETURN, SNARE_RIG_LOCAL, SnareRig, SnareRigVisual,
     },
 };
 use std::f32::consts::FRAC_PI_2;
 
-const RIDGE: Pass = Pass {
+pub(super) const RIDGE: Pass = Pass {
     area: AreaId::TrapperRidge,
     entrance: ShippedMouth::TRAPPER_PASS_ENTRANCE,
     entrance_stand: Vec3::new(PASS_MOUTH.x - 1.2, PASS_MOUTH.y, PASS_MOUTH.z),
-    arrival: Vec3::new(
-        ORIGIN.x + PASS_LANDING_LOCAL.x,
-        ORIGIN.y + PASS_LANDING_LOCAL.y,
-        ORIGIN.z + PASS_LANDING_LOCAL.z,
-    ),
+    arrival_local: PASS_LANDING_LOCAL,
     arrival_yaw: -FRAC_PI_2,
     exit: ShippedMouth::TRAPPER_PASS_EXIT,
-    exit_stand: Vec3::new(
-        ORIGIN.x + PASS_EXIT_LOCAL.x + 1.2,
-        ORIGIN.y + PASS_EXIT_LOCAL.y,
-        ORIGIN.z + PASS_EXIT_LOCAL.z,
+    exit_stand_local: Vec3::new(
+        PASS_EXIT_LOCAL.x + 1.2,
+        PASS_EXIT_LOCAL.y,
+        PASS_EXIT_LOCAL.z,
     ),
     home: PASS_RETURN,
     home_yaw: FRAC_PI_2,
@@ -90,9 +86,10 @@ fn every_ridge_destination_is_walkable_both_ways() {
     let sources = placed_pickups(app.world_mut());
     let world = app.world_mut();
     let instance = instance_of(world, AreaId::TrapperRidge);
-    let landing = ground(world, instance, RIDGE.arrival + Vec3::Y * 2.0);
+    let arrival = RIDGE.arrival(world);
+    let landing = ground(world, instance, arrival + Vec3::Y * 2.0);
     let ledges = [("north ledge", 19.0), ("south ledge", 72.0)];
-    let places = [
+    let places: Vec<_> = [
         ("camp", CAMP_LOCAL),
         (
             "burrow mouth",
@@ -103,7 +100,13 @@ fn every_ridge_destination_is_walkable_both_ways() {
     ]
     .into_iter()
     .chain(ledges.map(|(name, z)| (name, Vec3::new(189.0, 3.4, z))))
-    .map(|(name, local)| (name.to_owned(), ORIGIN + local));
+    .map(|(name, local)| {
+        (
+            name.to_owned(),
+            area_point(world, AreaId::TrapperRidge, local),
+        )
+    })
+    .collect();
     // The nodes themselves are solid, so walk to the floor an arm's length in front.
     let sources = SOURCES.map(|(id, _)| {
         let (.., position) = sources
@@ -112,7 +115,7 @@ fn every_ridge_destination_is_walkable_both_ways() {
             .unwrap_or_else(|| panic!("{id} is placed"));
         (id.to_string(), *position)
     });
-    for (name, place) in places.chain(sources) {
+    for (name, place) in places.into_iter().chain(sources) {
         let goal = ground(world, instance, place + Vec3::Y * 2.0);
         assert!(
             (goal.y - place.y).abs() < 1.5,
@@ -156,8 +159,16 @@ fn the_ridge_camp_and_snare_site_are_one_walk_that_discovers_each_place_once() {
     let start_xp = super::inn_cellar::earned_xp(app.world());
     let approach_label = hud_label(&app);
 
-    let camp_floor = ORIGIN + CAMP_LOCAL + Vec3::Y * 2.0;
-    let snare_floor = ORIGIN + SNARE_FLOOR_LOCAL + Vec3::Y * 2.0;
+    let camp_floor = area_point(
+        app.world(),
+        AreaId::TrapperRidge,
+        CAMP_LOCAL + Vec3::Y * 2.0,
+    );
+    let snare_floor = area_point(
+        app.world(),
+        AreaId::TrapperRidge,
+        SNARE_FLOOR_LOCAL + Vec3::Y * 2.0,
+    );
     assert_eq!(discovered(&app), [false, false]);
     sprint_route(&mut app, camp_floor);
     assert_eq!(discovered(&app), [true, false]);
@@ -184,10 +195,8 @@ fn the_ridge_camp_and_snare_site_are_one_walk_that_discovers_each_place_once() {
     assert_eq!(super::inn_cellar::earned_xp(app.world()), both);
 
     // The compass is checked from the pass, with both sites ahead of the player.
-    place_player(
-        &mut app,
-        RIDGE.arrival + Vec3::Y * (PLAYER_GROUND_OFFSET + 0.05),
-    );
+    let pass_landing = RIDGE.arrival(app.world()) + Vec3::Y * (PLAYER_GROUND_OFFSET + 0.05);
+    place_player(&mut app, pass_landing);
     app.world_mut().resource_mut::<Orbit>().yaw = RIDGE.arrival_yaw;
     app.update();
     let pinned = pins(app.world_mut());
@@ -210,7 +219,11 @@ fn the_ridge_camp_and_snare_site_are_one_walk_that_discovers_each_place_once() {
 fn the_camp_station_crafts_on_a_first_visit() {
     let mut app = playing_game();
     RIDGE.enter(&mut app);
-    let stand = ORIGIN + CAMP_BENCH_LOCAL + Vec3::new(0.0, PLAYER_GROUND_OFFSET + 0.05, 1.3);
+    let stand = area_point(
+        app.world(),
+        AreaId::TrapperRidge,
+        CAMP_BENCH_LOCAL + Vec3::new(0.0, PLAYER_GROUND_OFFSET + 0.05, 1.3),
+    );
     place_player(&mut app, stand);
     let nearby = app.world().resource::<Nearby>().0;
     let Some((station, InteractionTarget::Craft(RecipeStation::CraftingStation))) = nearby else {
