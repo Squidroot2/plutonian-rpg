@@ -402,6 +402,22 @@ mod tests {
             .clone()
     }
 
+    fn has_scrip_label(app: &mut App, amount: u64) -> bool {
+        let needle = amount.to_string();
+        app.world_mut()
+            .query::<(&LootRow, &Children)>()
+            .iter(app.world())
+            .filter(|(row, _)| **row == LootRow::Scrip)
+            .flat_map(|(_, children)| children.iter())
+            .filter_map(|child| app.world().get::<Text>(child))
+            .any(|text| text.0.contains(&needle))
+    }
+
+    fn click_and_flush(app: &mut App, action: LootAction, button: PointerButton) {
+        click_action_with(app, action, button);
+        app.world_mut().flush();
+    }
+
     #[test]
     fn loot_panel_enforces_primary_click_retries_rejections_and_reconciles_shifted_rows() {
         const REWARD_SCRIP: u64 = 25;
@@ -438,16 +454,10 @@ mod tests {
         assert!(has_action(&mut app, LootAction::Take(0)));
         assert!(has_action(&mut app, LootAction::Take(1)));
         assert!(has_action(&mut app, LootAction::TakeScrip));
-        let scrip_amount_text = REWARD_SCRIP.to_string();
-        let has_scrip_label = app
-            .world_mut()
-            .query::<(&LootRow, &Children)>()
-            .iter(app.world())
-            .filter(|(row, _)| **row == LootRow::Scrip)
-            .flat_map(|(_, children)| children.iter())
-            .filter_map(|child| app.world().get::<Text>(child))
-            .any(|text| text.0.contains(&scrip_amount_text));
-        assert!(has_scrip_label, "scrip row must display its amount");
+        assert!(
+            has_scrip_label(&mut app, REWARD_SCRIP),
+            "scrip row must display its amount"
+        );
 
         // Secondary clicks are ignored on Take, TakeScrip, and Close.
         for action in [
@@ -455,8 +465,7 @@ mod tests {
             LootAction::TakeScrip,
             LootAction::Close,
         ] {
-            click_action_with(&mut app, action, PointerButton::Secondary);
-            app.world_mut().flush();
+            click_and_flush(&mut app, action, PointerButton::Secondary);
         }
         assert_eq!(
             *app.world().resource::<State<GameState>>().get(),
@@ -476,8 +485,7 @@ mod tests {
             u32::MAX,
             plutonian_game::content::test_items(),
         ));
-        click_action(&mut app, LootAction::Take(0));
-        app.world_mut().flush();
+        click_and_flush(&mut app, LootAction::Take(0), PointerButton::Primary);
         assert_eq!(
             notice_text(&mut app),
             "The backpack cannot hold this stack."
@@ -485,15 +493,13 @@ mod tests {
         assert!(has_action(&mut app, LootAction::Take(0)));
         assert!(has_action(&mut app, LootAction::Take(1)));
 
-        // Retry after clearing space succeeds, clears the notice, and shifts row 1 -> row 0
-        // with an updated stack_count in its bound selection.
+        // Retry succeeds, clears notice, and shifts row 1 -> row 0 with updated stack_count.
         assert!(
             app.world_mut()
                 .actor_data_mut::<Inventory>()
                 .remove(ItemKind::WormMeat, u32::MAX)
         );
-        click_action(&mut app, LootAction::Take(0));
-        app.world_mut().flush();
+        click_and_flush(&mut app, LootAction::Take(0), PointerButton::Primary);
         assert_eq!(notice_text(&mut app), "");
         assert_eq!(
             app.world()
@@ -515,14 +521,13 @@ mod tests {
             })
         );
 
-        // Stale selection (external corpse mutation) shows notice and reconciles from live loot.
+        // Stale selection shows notice and reconciles from live loot.
         app.world_mut()
             .get_mut::<CorpseLoot>(corpse)
             .expect("corpse")
             .stacks[0]
             .quantity = 3;
-        click_action(&mut app, LootAction::Take(0));
-        app.world_mut().flush();
+        click_and_flush(&mut app, LootAction::Take(0), PointerButton::Primary);
         assert_eq!(
             notice_text(&mut app),
             "That item cannot be taken right now."
@@ -546,8 +551,7 @@ mod tests {
         );
 
         // Reconciled row can now be taken cleanly, followed by scrip, showing final "Looted".
-        click_action(&mut app, LootAction::Take(0));
-        app.world_mut().flush();
+        click_and_flush(&mut app, LootAction::Take(0), PointerButton::Primary);
         assert_eq!(notice_text(&mut app), "");
         assert_eq!(
             app.world()
@@ -559,8 +563,7 @@ mod tests {
         assert!(has_action(&mut app, LootAction::TakeScrip));
         assert_eq!(contents_text(&mut app), "");
 
-        click_action(&mut app, LootAction::TakeScrip);
-        app.world_mut().flush();
+        click_and_flush(&mut app, LootAction::TakeScrip, PointerButton::Primary);
         assert_eq!(app.world().actor_data::<Scrip>().get(), REWARD_SCRIP);
         assert!(!has_action(&mut app, LootAction::TakeScrip));
         assert_eq!(contents_text(&mut app), "Looted");

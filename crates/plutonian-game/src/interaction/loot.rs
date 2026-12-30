@@ -677,6 +677,33 @@ mod tests {
         assert!(journal.is_unique_item_issued(ItemKind::CellarKey));
     }
 
+    #[derive(Resource, Default)]
+    struct ObservedLoot {
+        pickups: usize,
+        resolved: Vec<CorpseLootResolved>,
+    }
+
+    fn observed_loot_app() -> App {
+        let mut app = crate::interaction::test_support::interaction_app_with(|_| {});
+        app.init_resource::<ObservedLoot>();
+        app.add_observer(|_: On<ItemPickedUp>, mut seen: ResMut<ObservedLoot>| {
+            seen.pickups += 1;
+        });
+        app.add_observer(
+            |event: On<CorpseLootResolved>, mut seen: ResMut<ObservedLoot>| {
+                seen.resolved.push(*event);
+            },
+        );
+        crate::test_app::finish_app(&mut app, 3);
+        app
+    }
+
+    fn trigger_take(app: &mut App, corpse: Entity, selection: LootSelection) {
+        app.world_mut()
+            .trigger(TakeCorpseLoot { corpse, selection });
+        app.world_mut().flush();
+    }
+
     #[test]
     fn headless_loot_lifecycle_tracks_pickups_fade_and_target_cleanup() {
         use crate::{
@@ -684,23 +711,7 @@ mod tests {
             player::PlayerWorldExt as _,
         };
 
-        #[derive(Resource, Default)]
-        struct Observed {
-            pickups: usize,
-            resolved: Vec<CorpseLootResolved>,
-        }
-
-        let mut app = crate::interaction::test_support::interaction_app_with(|_| {});
-        app.init_resource::<Observed>();
-        app.add_observer(|_: On<ItemPickedUp>, mut seen: ResMut<Observed>| {
-            seen.pickups += 1;
-        });
-        app.add_observer(
-            |event: On<CorpseLootResolved>, mut seen: ResMut<Observed>| {
-                seen.resolved.push(*event);
-            },
-        );
-        crate::test_app::finish_app(&mut app, 3);
+        let mut app = observed_loot_app();
 
         // Empty corpse is never offered and cannot stay in Looting on entry.
         let empty = app
@@ -752,20 +763,16 @@ mod tests {
         let stack_selection =
             LootSelection::stack(app.world().get::<CorpseLoot>(corpse).expect("loot"), 0)
                 .expect("stack exists");
-        app.world_mut().trigger(TakeCorpseLoot {
-            corpse,
-            selection: stack_selection,
-        });
-        app.world_mut().flush();
+        trigger_take(&mut app, corpse, stack_selection);
         assert_eq!(
             app.world()
                 .actor_data::<Inventory>()
                 .count(ItemKind::WormMeat),
             2
         );
-        assert_eq!(app.world().resource::<Observed>().pickups, 1);
+        assert_eq!(app.world().resource::<ObservedLoot>().pickups, 1);
         assert_eq!(
-            app.world().resource::<Observed>().resolved,
+            app.world().resource::<ObservedLoot>().resolved,
             vec![CorpseLootResolved {
                 corpse,
                 selection: stack_selection,
@@ -794,15 +801,15 @@ mod tests {
 
         // Take the remaining scrip; panel stays open in Looting while corpse fades.
         let scrip_selection = LootSelection::Scrip { expected: 15 };
-        app.world_mut().trigger(TakeCorpseLoot {
-            corpse,
-            selection: scrip_selection,
-        });
-        app.world_mut().flush();
+        trigger_take(&mut app, corpse, scrip_selection);
         assert_eq!(app.world().actor_data::<Scrip>().get(), 15);
-        assert_eq!(app.world().resource::<Observed>().pickups, 2);
+        assert_eq!(app.world().resource::<ObservedLoot>().pickups, 2);
         assert_eq!(
-            app.world().resource::<Observed>().resolved.last().copied(),
+            app.world()
+                .resource::<ObservedLoot>()
+                .resolved
+                .last()
+                .copied(),
             Some(CorpseLootResolved {
                 corpse,
                 selection: scrip_selection,
@@ -832,24 +839,7 @@ mod tests {
     fn take_corpse_loot_guards_target_state_staleness_and_retry() {
         use crate::player::PlayerWorldExt as _;
 
-        #[derive(Resource, Default)]
-        struct Observed {
-            pickups: usize,
-            resolved: Vec<CorpseLootResolved>,
-        }
-
-        let mut app = crate::interaction::test_support::interaction_app_with(|_| {});
-        app.init_resource::<Observed>();
-        app.add_observer(|_: On<ItemPickedUp>, mut seen: ResMut<Observed>| {
-            seen.pickups += 1;
-        });
-        app.add_observer(
-            |event: On<CorpseLootResolved>, mut seen: ResMut<Observed>| {
-                seen.resolved.push(*event);
-            },
-        );
-        crate::test_app::finish_app(&mut app, 3);
-
+        let mut app = observed_loot_app();
         let corpse = app
             .world_mut()
             .spawn((
@@ -888,13 +878,9 @@ mod tests {
                 .expect("other stack exists");
 
         // Ignored outside Looting.
-        app.world_mut().trigger(TakeCorpseLoot {
-            corpse,
-            selection: stack_selection,
-        });
-        app.world_mut().flush();
-        assert_eq!(app.world().resource::<Observed>().pickups, 0);
-        assert!(app.world().resource::<Observed>().resolved.is_empty());
+        trigger_take(&mut app, corpse, stack_selection);
+        assert_eq!(app.world().resource::<ObservedLoot>().pickups, 0);
+        assert!(app.world().resource::<ObservedLoot>().resolved.is_empty());
 
         // Enter Looting on `corpse`.
         app.world_mut().resource_mut::<LootTarget>().0 = Some(corpse);
@@ -908,32 +894,23 @@ mod tests {
         );
 
         // Wrong target ignored.
-        app.world_mut().trigger(TakeCorpseLoot {
-            corpse: other,
-            selection: other_selection,
-        });
-        app.world_mut().flush();
+        trigger_take(&mut app, other, other_selection);
         assert_eq!(
             app.world()
                 .actor_data::<Inventory>()
                 .count(ItemKind::RoachMeat),
             0
         );
-        assert_eq!(app.world().resource::<Observed>().pickups, 0);
-        assert!(app.world().resource::<Observed>().resolved.is_empty());
+        assert_eq!(app.world().resource::<ObservedLoot>().pickups, 0);
+        assert!(app.world().resource::<ObservedLoot>().resolved.is_empty());
 
         // Pending exit ignored.
         app.world_mut()
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Playing);
-        app.world_mut().trigger(TakeCorpseLoot {
-            corpse,
-            selection: stack_selection,
-        });
-        app.world_mut().flush();
-        assert_eq!(app.world().resource::<Observed>().pickups, 0);
-        assert!(app.world().resource::<Observed>().resolved.is_empty());
-        // Cancel the pending exit by staying in Looting for the next checks.
+        trigger_take(&mut app, corpse, stack_selection);
+        assert_eq!(app.world().resource::<ObservedLoot>().pickups, 0);
+        assert!(app.world().resource::<ObservedLoot>().resolved.is_empty());
         app.world_mut()
             .resource_mut::<NextState<GameState>>()
             .reset();
@@ -944,15 +921,15 @@ mod tests {
             u32::MAX,
             test_items()
         ));
-        app.world_mut().trigger(TakeCorpseLoot {
-            corpse,
-            selection: stack_selection,
-        });
-        app.world_mut().flush();
-        assert_eq!(app.world().resource::<Observed>().pickups, 0);
+        trigger_take(&mut app, corpse, stack_selection);
+        assert_eq!(app.world().resource::<ObservedLoot>().pickups, 0);
         assert!(app.world().get::<LootedCorpseFade>(corpse).is_none());
         assert_eq!(
-            app.world().resource::<Observed>().resolved.last().copied(),
+            app.world()
+                .resource::<ObservedLoot>()
+                .resolved
+                .last()
+                .copied(),
             Some(CorpseLootResolved {
                 corpse,
                 selection: stack_selection,
@@ -964,30 +941,26 @@ mod tests {
                 .actor_data_mut::<Inventory>()
                 .remove(ItemKind::WormMeat, u32::MAX)
         );
-        app.world_mut().trigger(TakeCorpseLoot {
-            corpse,
-            selection: stack_selection,
-        });
-        app.world_mut().flush();
+        trigger_take(&mut app, corpse, stack_selection);
         assert_eq!(
             app.world()
                 .actor_data::<Inventory>()
                 .count(ItemKind::WormMeat),
             1
         );
-        assert_eq!(app.world().resource::<Observed>().pickups, 1);
+        assert_eq!(app.world().resource::<ObservedLoot>().pickups, 1);
         assert!(app.world().get::<LootedCorpseFade>(corpse).is_none());
 
         // Repeated stale take emits StaleSelection without extra pickup or fade.
-        app.world_mut().trigger(TakeCorpseLoot {
-            corpse,
-            selection: stack_selection,
-        });
-        app.world_mut().flush();
-        assert_eq!(app.world().resource::<Observed>().pickups, 1);
+        trigger_take(&mut app, corpse, stack_selection);
+        assert_eq!(app.world().resource::<ObservedLoot>().pickups, 1);
         assert!(app.world().get::<LootedCorpseFade>(corpse).is_none());
         assert_eq!(
-            app.world().resource::<Observed>().resolved.last().copied(),
+            app.world()
+                .resource::<ObservedLoot>()
+                .resolved
+                .last()
+                .copied(),
             Some(CorpseLootResolved {
                 corpse,
                 selection: stack_selection,
@@ -995,7 +968,7 @@ mod tests {
             })
         );
 
-        // Invalid active corpse (out of reach, wrong area, or missing Dead) returns to Playing.
+        // Invalid active corpse (out of reach) returns to Playing.
         app.world_mut()
             .get_mut::<Transform>(corpse)
             .expect("transform")
@@ -1010,7 +983,7 @@ mod tests {
             GameState::Playing
         );
         assert_eq!(app.world().actor_data::<Scrip>().get(), 0);
-        assert_eq!(app.world().resource::<Observed>().pickups, 1);
+        assert_eq!(app.world().resource::<ObservedLoot>().pickups, 1);
         assert!(app.world().get::<LootedCorpseFade>(corpse).is_none());
     }
 }
