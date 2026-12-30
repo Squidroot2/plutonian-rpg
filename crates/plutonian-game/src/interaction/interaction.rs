@@ -28,7 +28,10 @@ use crate::{
     powers::{CastCycle, KnownPowers},
     quest::{QuestAction, QuestJournal},
     ranged::{Aiming, RangedCycle},
-    save::{ActiveBed, Bed, CROSSING_INN_BED, CheckpointBed, RespawnClock, SaveNotice},
+    save::{
+        ActiveBed, Bed, CROSSING_INN_BED, CheckpointBed, RespawnClock, SaveNotice,
+        bed_area_from_parts,
+    },
     skills::{HasSkill, SkillRanks},
     storage::{ChestId, WeaponRack},
     trading::{ActiveMerchant, Merchant, ShopUnlocks},
@@ -313,6 +316,7 @@ impl CandidateItem<'_, '_> {
     fn interaction(
         &self,
         areas: &Areas,
+        instances: &Query<&AreaInstance>,
         area: AreaId,
         caravan_parked: bool,
         player_pos: Vec3,
@@ -395,17 +399,12 @@ impl CandidateItem<'_, '_> {
             (InteractionTarget::WeaponRack, 0.0)
         } else if let Some(&station) = self.station {
             (InteractionTarget::Craft(station), 0.0)
-        // A checkpoint bed is a candidate only in the Area its identity
-        // resolves to, matching the sleep systems' dispatch check, so
-        // the menu never opens for a bed in another Area. The crossing
-        // inn bed stays a candidate while its authored refusals refuse
-        // it, so the room stays accessible and `interact` can explain
-        // the refusal; the sleep systems refuse the execution as well.
-        // Plain beds belong to the resident instance via `belongs_to`.
+        // A bed is a candidate only while its live owning instance and
+        // checkpoint definition agree with the player's Area. Inn refusals
+        // stay in `interact` so the prompt can explain them.
         } else if self.bed
-            && self
-                .checkpoint
-                .is_none_or(|bed| areas.bed(bed.0).is_some_and(|bed| bed.area == area))
+            && bed_area_from_parts(self.checkpoint, self.owner, areas, instances)
+                .is_some_and(|bed_area| bed_area == area)
         {
             (InteractionTarget::Bed, 0.0)
         } else {
@@ -485,6 +484,7 @@ pub(crate) fn find_target(
         count(Counter::InteractionEligibilityChecks);
         let Some((interaction, point)) = candidate.interaction(
             &areas,
+            &instances,
             player.area,
             caravan_parked,
             transform.translation,
@@ -568,6 +568,7 @@ pub fn target_sightline(
                 let (_, point) = candidate
                     .interaction(
                         &areas,
+                        &instances,
                         player.area,
                         caravan_parked,
                         pose.translation,
@@ -743,6 +744,27 @@ fn trigger_waystone_repair(commands: &mut Commands, entity: Entity, from: Waysto
     });
 }
 
+fn interact_with_bed(
+    entity: Entity,
+    checkpoint: Option<&CheckpointBed>,
+    catalog: &DialogueCatalog,
+    quest: &QuestJournal,
+    dialogue: &mut Dialogue,
+    bed_requests: &mut MessageWriter<BedRequest>,
+) {
+    // The inn guest room refuses both choices until the infestation hand-in
+    // completes; recheck the live journal so a stale prompt cannot override it.
+    let refusal = checkpoint
+        .is_some_and(|bed| bed.0 == CROSSING_INN_BED)
+        .then(|| catalog.inn_bed_refusal(quest))
+        .flatten();
+    if let Some(notice) = refusal {
+        dialogue.show_notice(catalog, notice);
+    } else {
+        bed_requests.write(BedRequest(entity));
+    }
+}
+
 fn interact(
     (keys, mouse): (Res<ButtonInput<KeyCode>>, Res<ButtonInput<MouseButton>>),
     (bindings, nearby): (Res<Keybinds>, Res<Nearby>),
@@ -805,6 +827,7 @@ fn interact(
             || candidate
                 .interaction(
                     &areas,
+                    &instances,
                     player_area,
                     caravan_parked,
                     player_pos,
@@ -906,23 +929,14 @@ fn interact(
                 next.set(GameState::Crafting);
             }
             InteractionTarget::Bed if interact_pressed && matches!(*next, NextState::Unchanged) => {
-                // The inn guest room refuses both choices until the
-                // infestation hand-in completes; the notice says what
-                // stands in the way instead of opening the menu.
-                // Recheck the authored decision at use, from the live
-                // journal: a change since the prompt was offered is
-                // honored here rather than forcing the stale outcome.
-                let refusal = candidate
-                    .checkpoint
-                    .is_some_and(|bed| bed.0 == CROSSING_INN_BED)
-                    .then(|| catalog.inn_bed_refusal(&quest))
-                    .flatten();
-                match refusal {
-                    Some(notice) => dialogue.show_notice(&catalog, notice),
-                    None => {
-                        bed_requests.write(BedRequest(entity));
-                    }
-                }
+                interact_with_bed(
+                    entity,
+                    candidate.checkpoint,
+                    &catalog,
+                    &quest,
+                    &mut dialogue,
+                    &mut bed_requests,
+                );
             }
             InteractionTarget::PetVellik
                 if interact_pressed && matches!(*next, NextState::Unchanged) =>

@@ -33,7 +33,7 @@ use crate::{
     storage::{ChestId, ChestStorage},
     test_app::finish_app,
     trading::{ActiveMerchant, BuyFromMerchant, Scrip, ShopUnlocks, TradingPlugin, item_prices},
-    world::AreaId,
+    world::{AreaId, AreaInstance, AreaMember},
 };
 use avian3d::prelude::*;
 use bevy::prelude::*;
@@ -456,9 +456,17 @@ fn bed_refuses_combat_on_the_alarm_frame_and_opens_after_disengagement() {
     use crate::{combat::CombatPlugin, guard::GuardPost, save::SaveNotice};
     let mut app = interaction_app();
     app.add_plugins(CombatPlugin).init_resource::<Hostility>();
+    let instance = app
+        .world_mut()
+        .spawn(AreaInstance::for_test(AreaId::NivalisBasin))
+        .id();
     let bed = app
         .world_mut()
-        .spawn((Bed, Transform::from_xyz(0., 0.45, -2.)))
+        .spawn((
+            Bed,
+            AreaMember(instance),
+            Transform::from_xyz(0., 0.45, -2.),
+        ))
         .id();
     let guard = app.world_mut().spawn(GuardPost::West).id();
     finish_app(&mut app, 3);
@@ -484,9 +492,17 @@ fn bed_refuses_combat_on_the_alarm_frame_and_opens_after_disengagement() {
 #[test]
 fn bed_requires_the_interact_key_and_clear_reach() {
     let mut app = test_app();
+    let instance = app
+        .world_mut()
+        .spawn(AreaInstance::for_test(AreaId::NivalisBasin))
+        .id();
     let bed = app
         .world_mut()
-        .spawn((Bed, Transform::from_xyz(0.0, 0.45, -4.0)))
+        .spawn((
+            Bed,
+            AreaMember(instance),
+            Transform::from_xyz(0.0, 0.45, -4.0),
+        ))
         .id();
     press_interact(&mut app);
 
@@ -527,21 +543,37 @@ fn bed_requires_the_interact_key_and_clear_reach() {
 #[test]
 fn checkpoint_beds_from_other_areas_are_not_interaction_candidates() {
     let mut app = test_app();
+    let nivalis = app
+        .world_mut()
+        .spawn(AreaInstance::for_test(AreaId::NivalisBasin))
+        .id();
+    let nest = app
+        .world_mut()
+        .spawn(AreaInstance::for_test(AreaId::WormNest))
+        .id();
     // The player stands in Nivalis Basin: an interior checkpoint bed and
     // a bed with an unknown identity must never be offered, matching
     // the sleep systems' refusal, while the tent bed still is.
     app.world_mut().spawn((
         CheckpointBed(TEST_WORM_NEST_BED),
+        AreaMember(nivalis),
         Transform::from_xyz(0.0, 0.45, -2.0),
     ));
     app.world_mut().spawn((
         CheckpointBed(ContentId::new("no_such_bed")),
+        AreaMember(nivalis),
         Transform::from_xyz(2.0, 0.45, 0.0),
+    ));
+    app.world_mut().spawn((
+        CheckpointBed(STARTING_TENT_BED),
+        AreaMember(nest),
+        Transform::from_xyz(0.1, 0.45, -1.0),
     ));
     let tent_bed = app
         .world_mut()
         .spawn((
             CheckpointBed(STARTING_TENT_BED),
+            AreaMember(nivalis),
             Transform::from_xyz(-2.0, 0.45, 0.0),
         ))
         .id();
@@ -562,10 +594,15 @@ fn checkpoint_beds_from_other_areas_are_not_interaction_candidates() {
 #[test]
 fn inn_bed_rechecks_the_authored_refusal_at_use_not_at_the_prompt() {
     let mut app = test_app();
+    let instance = app
+        .world_mut()
+        .spawn(AreaInstance::for_test(AreaId::NivalisBasin))
+        .id();
     let bed = app
         .world_mut()
         .spawn((
             CheckpointBed(CROSSING_INN_BED),
+            AreaMember(instance),
             Transform::from_xyz(0.0, 0.45, -2.0),
         ))
         .id();

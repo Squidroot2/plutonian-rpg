@@ -15,7 +15,7 @@ use plutonian_game::{
     player::{NewAppearance, PlayerAppearance},
     quest::QuestJournal,
     save::{
-        CROSSING_INN_BED, CheckpointBed, RunSave, STARTING_TENT_BED, SaveSlot, Snapshot,
+        CROSSING_INN_BED, RunSave, STARTING_TENT_BED, SaveSlot, Snapshot,
         test_support::{
             TestDirectory, bed_world, decoded_saves, interact_with, learn_recipe,
             record_unknown_fact, record_unknown_objective, set_save_modified, write_edited_save,
@@ -407,7 +407,11 @@ fn title_and_pause_pickers_load_older_and_newer_files_at_their_own_beds() {
     let tent_path = dir.path();
     set_save_modified(&tent_path, 100);
 
-    let inn_bed = world.spawn(CheckpointBed(CROSSING_INN_BED)).id();
+    let inn_bed = plutonian_game::save::test_support::spawn_owned_checkpoint_bed(
+        &mut world,
+        plutonian_game::world::AreaId::NivalisBasin,
+        CROSSING_INN_BED,
+    );
     // The inn bed refuses sleep until the stores hand-in completes;
     // stage that completion so this picker test saves at the inn.
     world

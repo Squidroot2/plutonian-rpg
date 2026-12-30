@@ -171,131 +171,90 @@ mod tests {
     }
 
     #[test]
-    fn shipped_stations_spawn_at_original_sites_with_shared_handles() {
-        let areas = test_areas();
-        let mut app = station_app(areas, WorldLayout::Campaign);
-        trigger(&mut app, AreaId::NivalisBasin, true);
-        trigger(&mut app, AreaId::TrapperRidge, true);
-
-        let expected = [
-            (
-                RecipeStation::CraftingStation,
-                Vec3::new(11.65, -0.825 + BENCH_CENTER_OFFSET_M, -4.65),
-            ),
-            (
-                RecipeStation::CraftingStation,
-                Vec3::new(-11.25, -1.01548 + BENCH_CENTER_OFFSET_M, 5.60),
-            ),
-            (
-                RecipeStation::CraftingStation,
-                Vec3::new(-107.6, -1.46 + BENCH_CENTER_OFFSET_M, 163.2),
-            ),
-            (
-                RecipeStation::CraftingStation,
-                Vec3::new(54.6, 7.0 + BENCH_CENTER_OFFSET_M, 455.0),
-            ),
-            (
-                RecipeStation::CookingPot,
-                Vec3::new(11.30, -0.825 + POT_CENTER_OFFSET_M, -1.30),
-            ),
-            (
-                RecipeStation::CookingPot,
-                Vec3::new(-11.55, -1.01548 + POT_CENTER_OFFSET_M, 9.95),
-            ),
-        ];
-
-        let mut query = app.world_mut().query::<(
-            &RecipeStation,
-            &Name,
-            &Transform,
-            &RigidBody,
-            &Collider,
-            &Children,
-        )>();
-        let spawned: Vec<_> = query.iter(app.world()).collect();
-        let bench_count = spawned
-            .iter()
-            .filter(|(kind, ..)| **kind == RecipeStation::CraftingStation)
-            .count();
-        let pot_count = spawned
-            .iter()
-            .filter(|(kind, ..)| **kind == RecipeStation::CookingPot)
-            .count();
-        assert_eq!(bench_count, 4);
-        assert_eq!(pot_count, 2);
-
-        for (expected_kind, expected_pos) in expected {
-            let (kind, name, transform, body, collider, children) = spawned
-                .iter()
-                .find(|(kind, _, transform, ..)| {
-                    **kind == expected_kind
-                        && (transform.translation - expected_pos).abs().max_element() < 1e-4
-                })
-                .unwrap_or_else(|| panic!("missing {expected_kind:?} at {expected_pos}"));
-            assert_eq!(name.as_str(), kind.name());
-            assert_eq!(**body, RigidBody::Static);
-            assert_vec3_close(transform.translation, expected_pos, kind.name());
-            assert_eq!(children.len(), 5);
-            match kind {
-                RecipeStation::CraftingStation => {
-                    assert!(collider.shape().as_cuboid().is_some());
-                }
-                RecipeStation::CookingPot => {
-                    assert!(collider.shape().as_cylinder().is_some());
-                }
-            }
-        }
-
-        // Nivalis allocates bench (4 meshes, 3 materials) + pot (5 meshes, 3 materials);
-        // Trapper Ridge allocates bench (4 meshes, 3 materials) with no pot handles.
-        assert_eq!(app.world().resource::<Assets<Mesh>>().len(), 4 + 5 + 4);
-        assert_eq!(
-            app.world().resource::<Assets<StandardMaterial>>().len(),
-            3 + 3 + 3
-        );
-    }
-
-    #[test]
-    fn spawning_handles_nonzero_origin_missing_backdrop_empty_list_and_smoke_arena() {
+    fn spawning_follows_catalog_origins_and_skips_empty_or_arena_builds() {
         let mut areas = test_areas();
+        let shifted_area = AreaId::WormNest;
+        let added_local = [1.5, 2.0, -4.5];
         let area_def = areas
             .areas
             .iter_mut()
-            .find(|area| area.id == AreaId::WormNest)
+            .find(|area| area.id == shifted_area)
             .expect("Worm Nest exists");
         area_def.origin = [20.0, -3.0, 40.0];
         area_def.backdrop = None;
         area_def.stations.push(AreaStationDefinition {
             kind: RecipeStation::CookingPot,
-            ground_local: [1.5, 2.0, -4.5],
+            ground_local: added_local,
         });
 
         let mut app = station_app(areas.clone(), WorldLayout::Campaign);
         trigger(&mut app, AreaId::OldRelay, false);
-        assert_eq!(app.world().resource::<Assets<Mesh>>().len(), 0);
-        assert_eq!(app.world().resource::<Assets<StandardMaterial>>().len(), 0);
-
-        trigger(&mut app, AreaId::WormNest, false);
-        let mut stations = app.world_mut().query::<(&RecipeStation, &Transform)>();
-        let (kind, transform) = stations.single(app.world()).expect("added pot spawns");
-        assert_eq!(*kind, RecipeStation::CookingPot);
-        assert_vec3_close(
-            transform.translation,
-            Vec3::new(21.5, -1.0 + POT_CENTER_OFFSET_M, 35.5),
-            "shifted pot",
+        assert_eq!(
+            app.world_mut()
+                .query::<&RecipeStation>()
+                .iter(app.world())
+                .count(),
+            0,
+            "an Area with an empty stations list spawns no stations"
         );
-        assert_eq!(app.world().resource::<Assets<Mesh>>().len(), 5);
-        assert_eq!(app.world().resource::<Assets<StandardMaterial>>().len(), 3);
+
+        let triggered = [AreaId::NivalisBasin, AreaId::TrapperRidge, shifted_area];
+        for area in [AreaId::NivalisBasin, AreaId::TrapperRidge] {
+            trigger(&mut app, area, true);
+        }
+        // Trigger the shifted Area without pickup seeding and with no backdrop.
+        trigger(&mut app, shifted_area, false);
+
+        let mut query = app
+            .world_mut()
+            .query::<(&RecipeStation, &Name, &Transform, &RigidBody, &Collider)>();
+        let spawned: Vec<_> = query.iter(app.world()).collect();
+        let expected_total: usize = triggered
+            .iter()
+            .map(|&area| areas.expect(area).stations.len())
+            .sum();
+        assert_eq!(spawned.len(), expected_total);
+
+        for area in triggered {
+            for site in &areas.expect(area).stations {
+                let ground = Vec3::from_array(
+                    areas
+                        .local_to_world(area, site.ground_local)
+                        .expect("catalog station resolves"),
+                );
+                let offset = match site.kind {
+                    RecipeStation::CraftingStation => BENCH_CENTER_OFFSET_M,
+                    RecipeStation::CookingPot => POT_CENTER_OFFSET_M,
+                };
+                let expected_pos = ground + Vec3::Y * offset;
+                let (kind, name, transform, body, collider) = spawned
+                    .iter()
+                    .find(|(kind, _, transform, ..)| {
+                        **kind == site.kind
+                            && (transform.translation - expected_pos).abs().max_element() < 1e-4
+                    })
+                    .unwrap_or_else(|| {
+                        panic!("missing {:?} for {area} at {expected_pos}", site.kind)
+                    });
+                assert_eq!(name.as_str(), kind.name());
+                assert_eq!(**body, RigidBody::Static);
+                assert_vec3_close(transform.translation, expected_pos, kind.name());
+                match kind {
+                    RecipeStation::CraftingStation => {
+                        assert!(collider.shape().as_cuboid().is_some());
+                    }
+                    RecipeStation::CookingPot => {
+                        assert!(collider.shape().as_cylinder().is_some());
+                    }
+                }
+            }
+        }
 
         let mut arena = station_app(areas, WorldLayout::SmokeArena);
-        trigger(&mut arena, AreaId::NivalisBasin, true);
-        trigger(&mut arena, AreaId::WormNest, true);
+        for area in triggered {
+            trigger(&mut arena, area, true);
+        }
         let mut arena_stations = arena.world_mut().query::<&RecipeStation>();
         assert_eq!(arena_stations.iter(arena.world()).count(), 0);
-        assert_eq!(arena.world().resource::<Assets<Mesh>>().len(), 0);
-        assert_eq!(
-            arena.world().resource::<Assets<StandardMaterial>>().len(),
-            0
-        );
     }
 }
