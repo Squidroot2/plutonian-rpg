@@ -561,6 +561,7 @@ mod tests {
             world_triangles: Vec::new(),
             scenes: vec![vec![0]],
             meshes: vec![],
+            mesh_primitive_materials: vec![],
             morph_targets: vec![],
             materials: vec![],
             nodes,

@@ -7,9 +7,9 @@
 
 use crate::{
     loading::GameAssets,
-    world::{AreaId, SessionEntity, SpawnAreaContent, WorldLayout, sky::NightSky},
+    world::{AreaId, SessionEntity, SpawnAreaContent, WorldLayout},
 };
-use bevy::{gltf::Gltf, prelude::*};
+use bevy::prelude::*;
 
 /// Visual scene for the pass, ridge, abbey, Fellow's trail, and hunting camp.
 pub const CLARA_ABBEY_MODEL: &str = "models/clara_abbey.glb";
@@ -32,9 +32,6 @@ pub const CAMP_LOCAL: Vec3 = Vec3::new(50.0, 7.5, 238.0);
 /// Readable Clan hunting note beside the northern lit focus rig.
 pub const CAMP_NOTE_LOCAL: Vec3 = Vec3::new(52.4, 7.5, 230.0);
 
-/// Local center of the horizon over the walkable ground.
-pub const SKY_CENTER_LOCAL: Vec3 = Vec3::new(20.0, 0.0, 120.0);
-
 pub struct ClaraAbbeyPlugin;
 
 impl Plugin for ClaraAbbeyPlugin {
@@ -46,27 +43,15 @@ impl Plugin for ClaraAbbeyPlugin {
 fn spawn_high_ice(
     event: On<SpawnAreaContent>,
     assets: Res<GameAssets>,
-    models: Res<Assets<Gltf>>,
-    sky: NightSky,
     (layout, areas): (Res<WorldLayout>, Res<crate::content::Areas>),
     mut commands: Commands,
 ) {
     if event.area != AreaId::ClaraAbbey || *layout != WorldLayout::Campaign {
         return;
     }
-    let (Some(_scenes), Some(outpost)) = (
-        assets.area_scenes(AreaId::ClaraAbbey),
-        assets.backdrop(AreaId::ClaraAbbey),
-    ) else {
+    if assets.area_scenes(AreaId::ClaraAbbey).is_none() {
         return;
-    };
-    sky.spawn(
-        &mut commands,
-        &models,
-        outpost,
-        crate::content::world_point(&areas, AreaId::ClaraAbbey, SKY_CENTER_LOCAL),
-    );
-    crate::world::spawn_sky_lights(&mut commands);
+    }
     commands.spawn((
         SessionEntity,
         Name::new("Clan hunting note"),
