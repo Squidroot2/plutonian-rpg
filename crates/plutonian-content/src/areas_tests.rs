@@ -48,6 +48,108 @@ fn shipped_areas_parse_validate_and_preserve_borders_without_bevy() {
 }
 
 #[test]
+fn point_light_profiles_and_sites_reject_invalid_records_with_context() {
+    let base = shipped();
+    let cases: Vec<(&str, Box<dyn Fn(&mut Areas)>, &[&str])> = vec![
+        (
+            "duplicate point-light profile id",
+            Box::new(|areas| {
+                let duplicate = areas.point_light_profiles[0].clone();
+                areas.point_light_profiles.push(duplicate);
+            }),
+            &["relay_cyan", "duplicate id"],
+        ),
+        (
+            "unresolved point-light profile",
+            Box::new(|areas| {
+                area_mut(areas, AreaId::OldRelay).point_lights[0].profile =
+                    ContentId::new("missing_profile");
+            }),
+            &["old_relay", "point_lights[0].profile", "missing_profile"],
+        ),
+        (
+            "point-light tint outside sRGB range",
+            Box::new(|areas| areas.point_light_profiles[0].srgb[0] = 1.01),
+            &["relay_cyan", "srgb"],
+        ),
+        (
+            "negative point-light radius",
+            Box::new(|areas| areas.point_light_profiles[0].radius_m = -0.1),
+            &["relay_cyan", "radius_m"],
+        ),
+        (
+            "nonpositive point-light lumens",
+            Box::new(|areas| area_mut(areas, AreaId::OldRelay).point_lights[0].lumens = 0.0),
+            &["old_relay", "point_lights[0].lumens"],
+        ),
+        (
+            "nonpositive point-light reach",
+            Box::new(|areas| area_mut(areas, AreaId::OldRelay).point_lights[0].range_m = 0.0),
+            &["old_relay", "point_lights[0].range_m"],
+        ),
+        (
+            "nonfinite point-light position",
+            Box::new(|areas| {
+                area_mut(areas, AreaId::OldRelay).point_lights[0].position_local[1] = f32::NAN;
+            }),
+            &["old_relay", "point_lights[0].position_local"],
+        ),
+        (
+            "point-light world position overflow",
+            Box::new(|areas| {
+                let relay = area_mut(areas, AreaId::OldRelay);
+                relay.origin[0] = f32::MAX;
+                relay.point_lights[0].position_local[0] = f32::MAX;
+            }),
+            &["old_relay", "point_lights[0].position_local", "overflowed"],
+        ),
+        (
+            "duplicate point-light record",
+            Box::new(|areas| {
+                let relay = area_mut(areas, AreaId::OldRelay);
+                let duplicate = relay.point_lights[0].clone();
+                relay.point_lights.push(duplicate);
+            }),
+            &["old_relay", "point_lights[7].record", "duplicate"],
+        ),
+        (
+            "blank point-light name",
+            Box::new(|areas| {
+                area_mut(areas, AreaId::OldRelay).point_lights[0].name = Some("  ".to_owned());
+            }),
+            &["old_relay", "point_lights[0].name", "blank"],
+        ),
+    ];
+
+    for (label, mutate, needles) in cases {
+        let mut areas = base.clone();
+        mutate(&mut areas);
+        let error = areas.validate().expect_err(label);
+        for needle in needles {
+            assert!(
+                error.contains(needle),
+                "{label}: expected {needle:?} in {error}"
+            );
+        }
+    }
+}
+
+#[test]
+fn point_light_definitions_reject_unknown_fields() {
+    let profile = crate::parse_ron::<PointLightProfileDefinition>(
+        br#"(id: "test_profile", srgb: (0.2, 0.3, 0.4), radius_m: 0.5, contact_shadows: false, extra: true)"#,
+    )
+    .expect_err("point-light profiles reject unknown fields");
+    assert!(profile.to_string().contains("extra"));
+
+    let site = crate::parse_ron::<AreaPointLightDefinition>(
+        br#"(profile: "test_profile", position_local: (0.0, 1.0, 2.0), lumens: 100.0, range_m: 5.0, extra: true)"#,
+    )
+    .expect_err("point-light sites reject unknown fields");
+    assert!(site.to_string().contains("extra"));
+}
+
+#[test]
 fn story_effects_match_only_the_required_directed_routes() {
     let areas = shipped();
     for binding in REQUIRED_STORY_BINDINGS {

@@ -6,11 +6,6 @@
 //! Permanent infestation placements live in `data/world/catalog.placement.ron`;
 //! the inn hunt's defeat requirements name them in `data/quests/frontier.quest.ron`.
 
-use crate::{
-    content::{AreaId, Areas, world_point},
-    loading::GameAssets,
-    world::SpawnAreaContent,
-};
 use bevy::prelude::*;
 
 /// Visual scene for the Crossing Inn cellar interior.
@@ -58,55 +53,5 @@ pub const MIXED_ROACH_ANCHOR_LOCAL: Vec3 = Vec3::new(0.0, LOWER_FLOOR_Y_LOCAL, -
 pub struct InnCellarPlugin;
 
 impl Plugin for InnCellarPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_observer(spawn_interior);
-    }
-}
-
-fn spawn_interior(
-    event: On<SpawnAreaContent>,
-    assets: Res<GameAssets>,
-    areas: Res<Areas>,
-    mut commands: Commands,
-) {
-    if event.area != crate::world::AreaId::InnCellar {
-        return;
-    }
-    if assets
-        .area_scenes(crate::world::AreaId::InnCellar)
-        .is_none()
-    {
-        return;
-    }
-    spawn_interior_lights(&mut commands, &areas);
-}
-
-fn spawn_interior_lights(commands: &mut Commands, areas: &Areas) {
-    let shaft = Color::srgb(1.0, 0.57, 0.28);
-    let cold = Color::srgb(0.36, 0.64, 0.94);
-    let deep = Color::srgb(0.30, 0.54, 0.84);
-    for (offset, color, intensity, range, contact_shadows_enabled) in [
-        // Hatch shaft spill over the landing and return anchor.
-        (Vec3::new(0.0, 3.2, 1.8), shaft, 52_000.0, 11.0, true),
-        // Vestibule and descent ramp.
-        (Vec3::new(0.0, 3.0, -3.0), shaft, 44_000.0, 11.0, false),
-        (Vec3::new(0.0, 1.8, -11.0), cold, 48_000.0, 13.0, false),
-        // Cold-storage fin gallery.
-        (Vec3::new(0.0, 1.6, -22.0), deep, 52_000.0, 14.0, false),
-        // Infestation vault.
-        (Vec3::new(0.0, 2.0, -32.0), shaft, 64_000.0, 16.0, false),
-    ] {
-        commands.spawn((
-            crate::world::SessionEntity,
-            PointLight {
-                color,
-                intensity,
-                range,
-                radius: 0.45,
-                contact_shadows_enabled,
-                ..default()
-            },
-            Transform::from_translation(world_point(areas, AreaId::InnCellar, offset)),
-        ));
-    }
+    fn build(&self, _app: &mut App) {}
 }

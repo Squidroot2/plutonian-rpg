@@ -47,18 +47,18 @@ pub use plutonian_appearance::{
 };
 pub(crate) use plutonian_content::catalog_id;
 pub use plutonian_content::{
-    ActorCapability, ActorKind, AreaDefinition, AreaId, AreaKind, AreaScene, AreaTransition, Areas,
-    BedDefinition, CROSSING_INN_BED, Catalog, CatalogDiagnostic, ContentId, DiagnosticSeverity,
-    Landmark, LandmarkKind, LightingProfileId, LocationDefinition, LocationId, LocationKind,
-    Locations, ModifierPolicy, MouthHook, MouthInteraction, MouthObstruction, MouthVisual,
-    PowerDefinition, PowerTargeting, Powers, REQUIRED_MOUTH_HOOKS, REQUIRED_STORY_BINDINGS,
-    RegionBounds, RegionDefinition, RequiredMouthHook, RequiredStoryBinding, ResolvedBed,
-    ResolvedTransition, STARTING_TENT_BED, SheetBorder, SkillCondition, SkillDefinition,
-    SkillEffect, SkillModifierTarget, SkillRank, Skills, StatusAttackKind, StatusCombinationPolicy,
-    StatusDefinition, StatusDirection, StatusEventCondition, StatusGroupDefinition, StatusQuantity,
-    StatusReapplicationPolicy, StatusRecipient, StatusStrength, StatusTriggerEvent, StatusUnit,
-    Statuses, StoryEffect, TransitionEnd, TransitionMouth, catalog_relative_path, is_model_path,
-    positive, read_ron,
+    ActorCapability, ActorKind, AreaDefinition, AreaId, AreaKind, AreaPointLightDefinition,
+    AreaScene, AreaTransition, Areas, BedDefinition, CROSSING_INN_BED, Catalog, CatalogDiagnostic,
+    ContentId, DiagnosticSeverity, Landmark, LandmarkKind, LightingProfileId, LocationDefinition,
+    LocationId, LocationKind, Locations, ModifierPolicy, MouthHook, MouthInteraction,
+    MouthObstruction, MouthVisual, PointLightProfileDefinition, PowerDefinition, PowerTargeting,
+    Powers, REQUIRED_MOUTH_HOOKS, REQUIRED_STORY_BINDINGS, RegionBounds, RegionDefinition,
+    RequiredMouthHook, RequiredStoryBinding, ResolvedBed, ResolvedTransition, STARTING_TENT_BED,
+    SheetBorder, SkillCondition, SkillDefinition, SkillEffect, SkillModifierTarget, SkillRank,
+    Skills, StatusAttackKind, StatusCombinationPolicy, StatusDefinition, StatusDirection,
+    StatusEventCondition, StatusGroupDefinition, StatusQuantity, StatusReapplicationPolicy,
+    StatusRecipient, StatusStrength, StatusTriggerEvent, StatusUnit, Statuses, StoryEffect,
+    TransitionEnd, TransitionMouth, catalog_relative_path, is_model_path, positive, read_ron,
 };
 pub use plutonian_content::{
     BackgroundId, Backgrounds, Recipe, RecipeStack, RecipeStation, Recipes, ShopDefinition, ShopId,

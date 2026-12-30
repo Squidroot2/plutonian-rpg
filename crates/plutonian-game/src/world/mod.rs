@@ -1,4 +1,5 @@
 pub mod ambient;
+mod area_point_lights;
 mod instances;
 pub mod lighting;
 pub(crate) mod sky;
