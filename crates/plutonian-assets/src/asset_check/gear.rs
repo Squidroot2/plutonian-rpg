@@ -360,6 +360,7 @@ mod tests {
             world_triangles: Vec::new(),
             scenes: vec![vec![]],
             meshes: vec![],
+            mesh_primitive_materials: vec![],
             morph_targets: vec![],
             nodes: vec![Node {
                 name: Some("root".into()),

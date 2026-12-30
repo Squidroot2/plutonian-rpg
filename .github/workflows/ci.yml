@@ -169,6 +169,9 @@ jobs:
       - name: Check smoke build without test targets
         run: cargo check --locked --features smoke --lib --bins
 
+      - name: Check headless build without test targets
+        run: cargo check --locked --features headless --lib --bins
+
   validation:
     name: Asset and save validation
     needs: changes

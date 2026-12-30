@@ -2,7 +2,7 @@ pub mod ambient;
 mod area_point_lights;
 mod instances;
 pub mod lighting;
-pub(crate) mod sky;
+pub mod sky;
 mod sole_contact;
 pub use instances::*;
 pub use instances::{AreaMember, AreaMembers};
