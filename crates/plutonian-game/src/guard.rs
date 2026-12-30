@@ -9,6 +9,7 @@ use crate::{
     },
     content::{
         ActorCapability, ActorKind, ContentId, Enemies, EnemyArchetype, Items, Npcs, Placements,
+        guard_role,
     },
     dialogue::{Dialogue, Speaker},
     enemy::{self, Enemy, GroundMovement},
@@ -170,10 +171,11 @@ fn spawn_guard_post(
         .expect("the loaded character rig must remain available")
         .scenes[0]
         .clone();
-    let (name, chase_speed, xp) = enemies
-        .get(EnemyArchetype::Guard.id())
-        .expect("guard definition is validated")
-        .guard_role();
+    let (name, chase_speed, xp) = guard_role(
+        enemies
+            .get(EnemyArchetype::Guard.id())
+            .expect("guard definition is validated"),
+    );
     let post = entry.post();
     let npc = entry.npc();
     let (ranks, inventory, equipment) = crate::content::npc_loadout(npcs, npc, items);

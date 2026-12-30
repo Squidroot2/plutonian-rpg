@@ -176,6 +176,9 @@ pub struct AreaPointLightDefinition {
     /// Optional descriptive scene name.
     #[serde(default)]
     pub name: Option<String>,
+    /// Whether standalone exterior art previews include this Nivalis light.
+    #[serde(default)]
+    pub outpost_preview: bool,
 }
 
 /// A checkpoint bed with its owning Area and world-space points.

@@ -6,10 +6,9 @@ This open-world desktop RPG uses Rust 2024, Bevy 0.20, and Avian 0.8.
 The workspace splits the game into three layers: `crates/plutonian-game` holds pure gameplay,
 `crates/plutonian-ui` holds presentation, menus, HUD, and settings UI,
 and the root package (`plutonian-rpg`) constructs the app (`src/lib.rs`), parses process arguments (`src/main.rs`), and houses test/capture drivers.
-`crates/plutonian-content` holds the engine-free authored content code that gameplay and tools share:
-IDs, catalog diagnostics, RON reads, ordered composition,
-the item, Skill, Power, and status definitions with their static checks,
-and the inventory and equipment decisions that gameplay and validation share.
+`crates/plutonian-content` holds the engine-free code that gameplay and tools share:
+authored catalog types, how they are read and validated,
+and the pure rules that play and validation must agree on.
 Tool crates also live under `crates/` (`plutonian-assets`, `plutonian-save`, `plutonian-validate`, `plutonian-art-preview`).
 Unit tests live beside their systems, and `src/smoke/` holds desktop scenarios.
 Keep Blender sources in `art/`, runtime GLBs in `assets/models/`, and asset tooling in `scripts/`.

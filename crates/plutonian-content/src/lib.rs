@@ -13,16 +13,20 @@ extern crate self as plutonian_content;
 mod appearance;
 mod appearance_swatches;
 mod areas;
+mod attacks;
 mod backgrounds;
 mod catalog;
 mod composition;
 mod constraints;
 mod defense_groups;
 mod diagnostic;
+mod enemies;
 mod id;
 mod items;
+mod level;
 mod loadout;
 mod locations;
+mod loot;
 mod meals;
 mod mechanics;
 mod npc_id;
@@ -49,6 +53,7 @@ pub use areas::{
     REQUIRED_STORY_BINDINGS, RequiredStoryBinding, ResolvedBed, ResolvedTransition, RouteIdentity,
     STARTING_TENT_BED, SheetBorder, StoryEffect, TransitionEnd, TransitionMouth,
 };
+pub use attacks::{Bite, Charge, SPIT_MUZZLE_OFFSET, SPIT_RELEASE_SECONDS, Spit, SpitterConfig};
 pub use backgrounds::{BackgroundId, Backgrounds, StartingInputs, StartingRanks};
 pub use catalog::{
     Catalog, catalog_relative_path, is_model_path, parse_ron, positive, read_catalog, read_ron,
@@ -66,11 +71,16 @@ pub use defense_groups::{
     OUTPOST_GROUP,
 };
 pub use diagnostic::{CatalogDiagnostic, DiagnosticSeverity};
+pub use enemies::{
+    CLAN_CASTER_POWERS, ClanCasterConfig, ClanHunterConfig, Enemies, EnemyArchetype, EnemyBehavior,
+    EnemyDefinition,
+};
 pub use id::ContentId;
 pub use items::{
     ConsumableEffect, GearDefinition, ItemDefinition, ItemKind, Items, RangedDetails, RangedStats,
     WeaponStats,
 };
+pub use level::{Level, MAX_LEVEL};
 pub use loadout::{
     ActorRanks, GearEntry, LoadoutPlan, LoadoutRanks, StackPolicy, plan_loadout, plan_stock_stacks,
 };
@@ -78,6 +88,7 @@ pub use locations::{
     Landmark, LandmarkKind, LocationDefinition, LocationId, LocationKind, Locations, RegionBounds,
     RegionDefinition,
 };
+pub use loot::{LootEntry, LootReward};
 pub use meals::{MealEffects, PoolBonus};
 pub use mechanics::{
     AttributeId, DEFAULT_RANK, EquipmentSlot, Handedness, MAX_RANK, MIN_RANK, WeaponKind,

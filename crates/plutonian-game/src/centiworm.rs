@@ -1,5 +1,5 @@
 use crate::{
-    content::EnemyDefinition,
+    content::{EnemyDefinition, enemy_melee},
     enemy::{self, EnemyClip, EnemyModel},
     loading::EnemyVisuals,
     navigation::AgentSize,
@@ -41,7 +41,7 @@ pub(crate) fn spawn(
         home,
         area,
         class,
-        definition.melee(GROUND_OFFSET),
+        enemy_melee(definition, GROUND_OFFSET),
         collider(),
     );
     commands.entity(entity).insert((

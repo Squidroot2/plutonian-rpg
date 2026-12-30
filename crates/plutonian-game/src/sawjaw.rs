@@ -1,7 +1,7 @@
 use crate::{
     GameState,
     combat::{CombatSystems, ConfirmedHit, Dead, Hit},
-    content::EnemyDefinition,
+    content::{EnemyDefinition, enemy_melee},
     enemy::{
         self, ChamberBounds, CorpseDrop, ENCOUNTER_GROUND_PROBE_RANGE, Enemy, EnemyClip,
         EnemyModel, EnemyPose, RenewedEncounter,
@@ -550,7 +550,7 @@ pub(crate) fn spawn_with_bounds(
     floor_y: f32,
     bounds: SawjawBounds,
 ) -> Entity {
-    let config = definition.melee(HOVER_OFFSET_M);
+    let config = enemy_melee(definition, HOVER_OFFSET_M);
     let roost_home = Transform {
         translation: roost_root_from_anchor(ceiling_anchor.translation),
         ..ceiling_anchor
@@ -1752,12 +1752,14 @@ mod tests {
         });
         let health_after = app.world().get::<Health>(player).expect("health").current();
         let expected_damage = f64::from(
-            test_enemies()
-                .get(EnemyArchetype::Sawjaw.id())
-                .expect("sawjaw")
-                .melee(HOVER_OFFSET_M)
-                .bite
-                .damage,
+            enemy_melee(
+                test_enemies()
+                    .get(EnemyArchetype::Sawjaw.id())
+                    .expect("sawjaw"),
+                HOVER_OFFSET_M,
+            )
+            .bite
+            .damage,
         );
         assert!(
             (health_before - health_after - expected_damage).abs() < 0.01,

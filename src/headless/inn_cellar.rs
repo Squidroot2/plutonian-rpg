@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     charger_roach::{self, ChargerPhase, ChargerPursuit, ChargerRoach},
-    content::{ContentId, EnemyArchetype, Placements},
+    content::{ContentId, EnemyArchetype, Placements, enemy_body},
     crossing::{INN_CELLAR_HATCH, INN_CELLAR_HATCH_RETURN},
     dialogue::{Dialogue, DialogueCatalog},
     dungeon::UseDungeonTarget,
@@ -792,7 +792,7 @@ fn catalog_enemy_xp(world: &World, id: ContentId) -> u64 {
         .resource::<crate::content::Enemies>()
         .get(entry.enemy)
         .expect("validated enemy definition");
-    u64::from(definition.body().experience)
+    u64::from(enemy_body(definition).experience)
 }
 
 fn defeat_with_player_hit(app: &mut App, id: ContentId) -> Entity {

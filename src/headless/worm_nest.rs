@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     camera::Orbit,
-    content::ContentId,
+    content::{ContentId, enemy_body, enemy_melee},
     dialogue::{Dialogue, DialogueCatalog, NoticeId},
     enemy::{MeleePhase, MeleePursuit},
     equipment::EquipmentSlot,
@@ -1425,12 +1425,13 @@ fn centiworm_ambush_combat_death_fade_loot_and_renewal() {
     descend_into_worm_nest_from_cove(&mut app);
     assert_centiworms_spawn_grounded_and_route_clear(&mut app);
 
-    let centiworm = app
-        .world()
-        .resource::<crate::content::Enemies>()
-        .get(crate::content::EnemyArchetype::Centiworm.id())
-        .expect("shipped centiworm catalog definition")
-        .melee(crate::centiworm::GROUND_OFFSET);
+    let centiworm = enemy_melee(
+        app.world()
+            .resource::<crate::content::Enemies>()
+            .get(crate::content::EnemyArchetype::Centiworm.id())
+            .expect("shipped centiworm catalog definition"),
+        crate::centiworm::GROUND_OFFSET,
+    );
     let west_id = EncounterId::Added(ContentId::new("worm_nest_west_alcove_centiworm"));
     let west = super::encounter(app.world_mut(), west_id);
     let home = app
@@ -1802,12 +1803,13 @@ fn assert_centiworm_death_fade_loot_and_renewal(
 fn broodmother_single_chamber_combat_drones_consequential_save_and_renewal() {
     let mut app = playing_game();
     descend_into_worm_nest_from_cove(&mut app);
-    let broodmother_def = app
-        .world()
-        .resource::<crate::content::Enemies>()
-        .get(crate::content::EnemyArchetype::Broodmother.id())
-        .expect("shipped broodmother catalog definition")
-        .melee(crate::broodmother::GROUND_OFFSET);
+    let broodmother_def = enemy_melee(
+        app.world()
+            .resource::<crate::content::Enemies>()
+            .get(crate::content::EnemyArchetype::Broodmother.id())
+            .expect("shipped broodmother catalog definition"),
+        crate::broodmother::GROUND_OFFSET,
+    );
     let broodmother_id = EncounterId::Added(crate::broodmother::ENCOUNTER_ID);
     let broodmother = super::encounter(app.world_mut(), broodmother_id);
     let drones = [
@@ -2292,6 +2294,7 @@ fn assert_broodmother_defeat_loot_drones_renewal_and_checkpoint_reload(
             .expect("corpse loot take button")
             .0;
         world.trigger(pointer_click(button));
+        world.flush();
     }
     tap_key(app, KeyCode::Escape, "");
     assert!(
@@ -2366,12 +2369,13 @@ fn assert_broodmother_defeat_loot_drones_renewal_and_checkpoint_reload(
 fn gullet_moth_bounded_flight_combat_melee_reach_drop_loot_and_renewal() {
     let mut app = playing_game();
     descend_into_worm_nest_from_cove(&mut app);
-    let moth_def = app
-        .world()
-        .resource::<crate::content::Enemies>()
-        .get(crate::content::EnemyArchetype::GulletMoth.id())
-        .expect("shipped gullet_moth catalog definition")
-        .melee(crate::gullet_moth::HOVER_OFFSET);
+    let moth_def = enemy_melee(
+        app.world()
+            .resource::<crate::content::Enemies>()
+            .get(crate::content::EnemyArchetype::GulletMoth.id())
+            .expect("shipped gullet_moth catalog definition"),
+        crate::gullet_moth::HOVER_OFFSET,
+    );
     let west_id = EncounterId::Added(ContentId::new("worm_nest_vaulted_west_moth"));
     let west = super::encounter(app.world_mut(), west_id);
     let east = super::encounter(
@@ -3391,12 +3395,13 @@ fn assert_worm_nest_complete(world: &World) {
 
 fn broodmother_xp_and_quest_xp(world: &World) -> (u64, u64) {
     let brood_xp = u64::from(
-        world
-            .resource::<crate::content::Enemies>()
-            .get(crate::content::EnemyArchetype::Broodmother.id())
-            .expect("broodmother catalog entry")
-            .body()
-            .experience,
+        enemy_body(
+            world
+                .resource::<crate::content::Enemies>()
+                .get(crate::content::EnemyArchetype::Broodmother.id())
+                .expect("broodmother catalog entry"),
+        )
+        .experience,
     );
     let quest_xp = world
         .resource::<QuestJournal>()
@@ -3605,14 +3610,15 @@ fn surface_nest_worms_stay_hidden_until_the_last_leg_of_the_canyon() {
 #[test]
 fn surface_worm_nest_entrance_draws_multiple_worms_and_holds_pursuit_past_default_leash() {
     let mut app = playing_game();
-    let worm_speed = app
-        .world()
-        .resource::<crate::content::Enemies>()
-        .get(crate::content::EnemyArchetype::Worm.id())
-        .expect("shipped ice worm definition")
-        .melee(crate::worm::GROUND_OFFSET)
-        .movement
-        .speed;
+    let worm_speed = enemy_melee(
+        app.world()
+            .resource::<crate::content::Enemies>()
+            .get(crate::content::EnemyArchetype::Worm.id())
+            .expect("shipped ice worm definition"),
+        crate::worm::GROUND_OFFSET,
+    )
+    .movement
+    .speed;
     assert!(
         worm_speed > crate::player::WALK_SPEED,
         "ice worms ({worm_speed} m/s) must outpace walking ({} m/s)",
@@ -3715,14 +3721,15 @@ fn returning_surface_worm_leaves_the_burrow_rim_and_goes_home() {
             .iter(world)
             .any(|inst| inst.area == AreaId::NivalisBasin && AreaInstance::ready(inst))
     });
-    let worm_speed = app
-        .world()
-        .resource::<crate::content::Enemies>()
-        .get(crate::content::EnemyArchetype::Worm.id())
-        .expect("shipped ice worm definition")
-        .melee(crate::worm::GROUND_OFFSET)
-        .movement
-        .speed;
+    let worm_speed = enemy_melee(
+        app.world()
+            .resource::<crate::content::Enemies>()
+            .get(crate::content::EnemyArchetype::Worm.id())
+            .expect("shipped ice worm definition"),
+        crate::worm::GROUND_OFFSET,
+    )
+    .movement
+    .speed;
     let worm = super::encounter(
         app.world_mut(),
         EncounterId::Added(ContentId::new("worm_nest_10")),

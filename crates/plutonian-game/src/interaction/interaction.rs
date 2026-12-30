@@ -223,25 +223,26 @@ impl Plugin for InteractionPlugin {
             .init_resource::<ActiveBed>()
             .init_resource::<CombatState>()
             .init_resource::<SaveNotice>()
-            .add_message::<BedRequest>()
-            .add_systems(
-                Update,
-                open_bed_menu
-                    .after(InteractionSystems)
-                    .after(CombatSystems::Engagement)
-                    .run_if(in_state(GameState::Playing)),
-            )
-            .init_resource::<ActiveMerchant>()
-            .init_resource::<ActiveCraftingStation>()
-            .init_resource::<ShopUnlocks>()
-            .add_systems(
-                Update,
-                (dialogue::handle_input, find_target, interact)
-                    .chain()
-                    .in_set(InteractionSystems)
-                    .run_if(in_state(GameState::Playing)),
-            )
-            .add_systems(Last, dialogue::finish_close);
+            .add_message::<BedRequest>();
+        super::loot::register(app);
+        app.add_systems(
+            Update,
+            open_bed_menu
+                .after(InteractionSystems)
+                .after(CombatSystems::Engagement)
+                .run_if(in_state(GameState::Playing)),
+        )
+        .init_resource::<ActiveMerchant>()
+        .init_resource::<ActiveCraftingStation>()
+        .init_resource::<ShopUnlocks>()
+        .add_systems(
+            Update,
+            (dialogue::handle_input, find_target, interact)
+                .chain()
+                .in_set(InteractionSystems)
+                .run_if(in_state(GameState::Playing)),
+        )
+        .add_systems(Last, dialogue::finish_close);
     }
 }
 /// Collects the interaction capabilities that may be present on an entity.

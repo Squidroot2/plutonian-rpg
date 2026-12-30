@@ -1032,6 +1032,7 @@ mod tests {
         GameState,
         combat::{Dead, Health, Hit},
         content::{
+            enemy_body,
             test_support::append_entry,
             tests::{variant_enemies, variant_items, variant_placements},
         },
@@ -1541,11 +1542,12 @@ mod tests {
         let post = GuardPost::West;
         let guard_id = EncounterId::Guard(post);
         let guard_class = placements.guard_post(post).class();
-        let expected_health = enemies
-            .get(ContentId::new("basin_roach"))
-            .expect("test roach definition")
-            .body()
-            .health;
+        let expected_health = enemy_body(
+            enemies
+                .get(ContentId::new("basin_roach"))
+                .expect("test roach definition"),
+        )
+        .health;
 
         let mut app = test_app_builder();
         app.insert_resource(placements)

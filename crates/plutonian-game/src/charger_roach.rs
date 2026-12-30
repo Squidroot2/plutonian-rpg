@@ -1,7 +1,7 @@
 use crate::{
     GameState,
     combat::{CombatSystems, Dead, Hit},
-    content::EnemyDefinition,
+    content::{EnemyDefinition, enemy_body},
     enemy::{self, EnemyClip, EnemyModel, EnemyPose, GroundMovement, PursuitCrowd},
     loading::EnemyVisuals,
     navigation::{AgentSize, PathQueue},
@@ -75,51 +75,7 @@ pub(crate) const COLLIDER_SIZE: Vec3 = Vec3::new(1.20, 1.05, 1.45);
 const WALL_BACKOFF_M: f32 = 0.02;
 const RUSH_SEGMENT_EPSILON_M: f32 = 0.001;
 
-/// Configuration for a Charger roach's brace-and-rush attack.
-///
-/// Distances are in meters, durations in seconds, and speeds in meters per
-/// second. `range` is both the pursuit distance at which the Charger braces
-/// and the maximum distance one rush travels before it runs out of momentum.
-#[derive(Clone, Copy, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Charge {
-    /// Ground pursuit speed before the Charger braces.
-    #[serde(rename = "speed_mps")]
-    pub(crate) speed: f32,
-    /// Committed straight-rush speed once the brace launches.
-    #[serde(rename = "rush_speed_mps")]
-    pub rush_speed: f32,
-    /// Brace trigger distance and maximum rush travel distance.
-    #[serde(rename = "range_m")]
-    pub range: f32,
-    /// Visible brace (telegraph) duration before the rush launches.
-    #[serde(rename = "windup_seconds")]
-    pub windup: f32,
-    /// Vulnerable recovery after a hit or a missed rush.
-    #[serde(rename = "recovery_seconds")]
-    pub recovery: f32,
-    /// Longer vulnerable recovery after the rush impacts solid cover.
-    #[serde(rename = "wall_recovery_seconds")]
-    pub(crate) wall_recovery: f32,
-    /// Damage dealt by the single contact of one rush.
-    pub damage: u16,
-}
-
-impl Charge {
-    pub(crate) fn is_valid(self) -> bool {
-        self.damage != 0
-            && [
-                self.speed,
-                self.rush_speed,
-                self.range,
-                self.windup,
-                self.recovery,
-                self.wall_recovery,
-            ]
-            .into_iter()
-            .all(crate::content::positive)
-    }
-}
+pub use plutonian_content::Charge;
 
 #[derive(Component)]
 pub struct ChargerRoach;
@@ -203,7 +159,7 @@ pub(crate) fn spawn(
         home,
         area,
         class,
-        definition.body(),
+        enemy_body(definition),
         (
             ChargerPursuit {
                 phase: ChargerPhase::Waiting,

@@ -66,8 +66,8 @@ mod tests {
     use crate::{
         attributes::MAX_RANK,
         content::{
-            BackgroundId, EnemyArchetype, GearEntry, NpcId, build_starting_state, test_backgrounds,
-            test_enemies, test_items, test_npcs, test_powers, test_recipes,
+            BackgroundId, EnemyArchetype, GearEntry, NpcId, build_starting_state, clan_loadout,
+            test_backgrounds, test_enemies, test_items, test_npcs, test_powers, test_recipes,
         },
         equipment::EquipmentSlot,
         inventory::{ItemKind, Pickup},
@@ -380,9 +380,8 @@ mod tests {
         let enemies = test_enemies();
         for id in enemies.clan_ids() {
             let enemy = enemies.get(id).expect("clan fighter exists");
-            let (_, bag, equipment) = enemy
-                .clan_loadout(items)
-                .expect("shipped clan loadout materializes");
+            let (_, bag, equipment) =
+                clan_loadout(enemy, items).expect("shipped clan loadout materializes");
             assert_materialized_matches_authored(
                 id.as_str(),
                 enemies.authored_clan_gear(id),

@@ -35,6 +35,11 @@ impl Catalog for Powers {
 }
 
 impl Powers {
+    #[cfg(test)]
+    pub(crate) fn set_test_min_focus(&mut self, id: ContentId, min_focus: u8) {
+        self.0.get_mut(&id).expect("shipped power").min_focus = min_focus;
+    }
+
     pub fn get(&self, id: ContentId) -> Result<&PowerDefinition, String> {
         self.0
             .get(&id)
