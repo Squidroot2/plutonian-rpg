@@ -1,11 +1,11 @@
 use crate::{
     GameState,
     combat::{CombatSystems, Dead},
-    content::EnemyDefinition,
+    content::{EnemyDefinition, enemy_body},
     enemy::{
         self, DESTINATION_EPSILON_SQUARED, EnemyClip, EnemyModel, EnemyPose, GroundMovement, LEASH,
         PursuitCrowd, clear_path, no_dialogue,
-        ranged::{Spit, SpitSource, SpitVisuals, spawn_spit},
+        ranged::{SpitSource, SpitVisuals, spawn_spit},
     },
     loading::EnemyVisuals,
     navigation::{AgentSize, PathQueue},
@@ -39,9 +39,10 @@ use bevy::prelude::*;
 ///   - `SpitterSpit` (`0.900 s`): one-shot planted windup and mouth spit:
 ///     - `0.000–0.800 s`: feet plant firmly, chest rises slightly, and the seven-rib frill unfolds
 ///       into a broad glowing yellow-green fan as a spit droplet swells at the mouth.
-///     - `0.800 s` ([`SPIT_RELEASE_SECONDS`]): projectile release from the mouth at full fan
-///       extension; local Bevy muzzle offset sits at [`SPIT_MUZZLE_OFFSET`] (`(0.0, 0.01, 0.71)`),
-///       authored as the catalog spit muzzle.
+///     - `0.800 s` (`plutonian_content::SPIT_RELEASE_SECONDS`): projectile release from the
+///       mouth at full fan extension; local Bevy muzzle offset sits at
+///       `plutonian_content::SPIT_MUZZLE_OFFSET` (`(0.0, 0.01, 0.71)`), authored as the catalog
+///       spit muzzle.
 ///     - `0.800–0.900 s`: forward spitting follow-through ending in the exact `SpitterRecovery`
 ///       frame 0 pose.
 ///   - `SpitterRecovery` (`0.900 s`, [`RECOVERY_CLIP`]): starts from the full-fan post-spit pose,
@@ -68,15 +69,6 @@ pub(crate) const RECOVERY_DURATION_S: f32 = 0.9;
 
 pub const GROUND_OFFSET: f32 = 0.32;
 
-/// Authored release point inside the `SpitterSpit` clip (projectile spawns at `0.800 s`).
-/// The catalog windup is validated against this release point so the shot
-/// leaves the mouth at full fan extension.
-pub(crate) const SPIT_RELEASE_SECONDS: f32 = 0.8;
-
-/// Authored mouth release offset in the `SpitterSpit` clip. The catalog spit
-/// muzzle is validated against it so the projectile spawns at the mouth.
-pub(crate) const SPIT_MUZZLE_OFFSET: Vec3 = Vec3::new(0.0, 0.01, 0.71);
-
 pub(crate) const COLLIDER_SIZE: Vec3 = Vec3::new(1.00, 1.10, 1.25);
 
 /// Half-width of the firing band around the preferred firing distance: the
@@ -86,36 +78,7 @@ pub(crate) const COLLIDER_SIZE: Vec3 = Vec3::new(1.00, 1.10, 1.25);
 /// check could leave the roach hovering a fraction outside the band forever.
 const FIRING_ARRIVAL_TOLERANCE_M: f32 = 0.25;
 
-/// Configuration for a mobile Spitter roach.
-///
-/// Distances are in meters, durations in seconds, and speeds in meters per
-/// second. `preferred_range` is the horizontal distance from the player at
-/// which the Spitter plants and begins its windup; between volleys it
-/// repositions toward that firing distance. `spit.sight` is the widest
-/// distance at which it can see the player well enough to engage at all.
-#[derive(Clone, Copy, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SpitterConfig {
-    /// Ground repositioning speed between volleys.
-    #[serde(rename = "speed_mps")]
-    pub(crate) speed: f32,
-    /// Horizontal firing distance the Spitter repositions to.
-    #[serde(rename = "preferred_range_m")]
-    pub(crate) preferred_range: f32,
-    /// Projectile, windup, and recovery tuning shared with the Hushcap spit.
-    pub spit: Spit,
-}
-
-impl SpitterConfig {
-    pub(crate) fn is_valid(self) -> bool {
-        crate::content::positive(self.speed)
-            && crate::content::positive(self.preferred_range)
-            && self.preferred_range <= self.spit.sight_m
-            && self.spit.windup_seconds == SPIT_RELEASE_SECONDS
-            && self.spit.muzzle == SPIT_MUZZLE_OFFSET
-            && self.spit.is_valid()
-    }
-}
+pub use plutonian_content::SpitterConfig;
 
 #[derive(Component)]
 pub struct SpitterRoach;
@@ -202,7 +165,7 @@ pub(crate) fn spawn(
         home,
         area,
         class,
-        definition.body(),
+        enemy_body(definition),
         (
             SpitterPursuit {
                 phase: SpitterPhase::Waiting,
@@ -269,7 +232,7 @@ fn firing_solution(
         return None;
     }
     let heading = ground_heading(toward);
-    let muzzle = transform.translation + heading * config.spit.muzzle;
+    let muzzle = transform.translation + heading * Vec3::from(config.spit.muzzle);
     let aim = Dir3::new(target - muzzle).ok()?;
     let filter = SpatialQueryFilter::from_excluded_entities([source, target_entity]);
     clear_path(spatial, &filter, muzzle, target).then_some((heading, aim))

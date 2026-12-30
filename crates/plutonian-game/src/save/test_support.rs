@@ -7,8 +7,8 @@ use crate::{
     GameState,
     combat::{Dead, Health},
     content::{
-        CollectedPickups, ContentId, Placements, test_enemies, test_items, test_placements,
-        test_powers,
+        CollectedPickups, ContentId, Placements, clan_loadout, enemy_body, test_enemies,
+        test_items, test_placements, test_powers,
     },
     crossing::WaystoneRepairs,
     dungeon::DungeonProgress,
@@ -193,12 +193,11 @@ pub fn bed_world_with_placements(
     let authored = placements.encounters().map(|entry| {
         let definition = enemies.get(entry.enemy).expect("fixture enemy exists");
         let health = if definition.archetype().is_clan() {
-            let (ranks, ..) = definition
-                .clan_loadout(test_items())
-                .expect("fixture clan loadout builds");
+            let (ranks, ..) =
+                clan_loadout(definition, test_items()).expect("fixture clan loadout builds");
             ranks.effects().health
         } else {
-            f64::from(definition.body().health)
+            f64::from(enemy_body(definition).health)
         };
         (
             Added(entry.id),

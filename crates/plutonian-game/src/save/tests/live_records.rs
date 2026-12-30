@@ -1,5 +1,6 @@
 use super::super::sections::ActorRecord;
 use super::common::*;
+use crate::content::enemy_melee;
 
 #[test]
 fn dead_sawjaw_corpse_drop_resumes_and_falls_back_on_area_restore() {
@@ -12,11 +13,13 @@ fn dead_sawjaw_corpse_drop_resumes_and_falls_back_on_area_restore() {
         .sawjaw_chamber(ContentId::new("bat_cave"))
         .expect("shipped bat_cave chamber");
     let floor_y = chamber.floor_y();
-    let bite = crate::content::test_enemies()
-        .get(crate::content::EnemyArchetype::Sawjaw.id())
-        .expect("shipped sawjaw")
-        .melee(0.0)
-        .bite;
+    let bite = enemy_melee(
+        crate::content::test_enemies()
+            .get(crate::content::EnemyArchetype::Sawjaw.id())
+            .expect("shipped sawjaw"),
+        0.0,
+    )
+    .bite;
     let roost_home = Transform::from_xyz(-19.0, 5.26, 196.0);
     let make_flight =
         || SawjawFlight::with_bounds(roost_home, floor_y, bite, 3.8, chamber.bounds());
