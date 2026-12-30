@@ -11,7 +11,7 @@ use crate::{
     content::{
         Backgrounds, CatalogSelection, ContentId, Enemies, EnemyArchetype, EnemyDefinition, Items,
         NpcId, Npcs, Placements, PowerTargeting, Powers, Recipes, build_starting_state,
-        load_catalogs,
+        clan_loadout, enemy_body, enemy_melee, load_catalogs,
     },
     equipment::{Equipment, EquipmentSlot},
     experience::{Experience, ExperienceReward},
@@ -272,7 +272,7 @@ fn enemy_stats_for(
         | EnemyArchetype::Sawjaw
         | EnemyArchetype::Broodmother
         | EnemyArchetype::Roach => {
-            let melee = definition.melee(0.0);
+            let melee = enemy_melee(definition, 0.0);
             Ok(EnemyStats {
                 archetype,
                 name: melee.body.name,
@@ -288,7 +288,7 @@ fn enemy_stats_for(
             })
         }
         EnemyArchetype::ChargerRoach => {
-            let body = definition.body();
+            let body = enemy_body(definition);
             let charge = definition.charge();
             let rush_seconds = charge.range / charge.rush_speed;
             Ok(EnemyStats {
@@ -306,7 +306,7 @@ fn enemy_stats_for(
             })
         }
         EnemyArchetype::SpitterRoach => {
-            let body = definition.body();
+            let body = enemy_body(definition);
             let config = definition.spitter_config();
             Ok(EnemyStats {
                 archetype,
@@ -325,7 +325,7 @@ fn enemy_stats_for(
             })
         }
         EnemyArchetype::Hushcap => {
-            let body = definition.body();
+            let body = enemy_body(definition);
             let spit = definition.spit();
             Ok(EnemyStats {
                 archetype,
@@ -343,7 +343,7 @@ fn enemy_stats_for(
         }
         EnemyArchetype::Guard => guard_stats(archetype, definition, items, npcs),
         EnemyArchetype::ClanHunter => {
-            let (ranks, _, equipment) = definition.clan_loadout(items)?;
+            let (ranks, _, equipment) = clan_loadout(definition, items)?;
             melee_humanoid_stats(archetype, definition, items, &ranks, &equipment)
                 .ok_or_else(|| "the clan hunter needs a main-hand weapon".to_owned())
         }
@@ -404,7 +404,7 @@ fn caster_stats(
     items: &Items,
     powers: &Powers,
 ) -> Result<EnemyStats, String> {
-    let (ranks, _, equipment) = definition.clan_loadout(items)?;
+    let (ranks, _, equipment) = clan_loadout(definition, items)?;
     let bolt = powers.get(ContentId::new("crystal_bolt"))?;
     let PowerTargeting::Projectile { damage, .. } = bolt.targeting else {
         return Err("crystal_bolt must be a projectile Power".to_owned());

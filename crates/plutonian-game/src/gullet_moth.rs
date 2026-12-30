@@ -2,7 +2,7 @@ pub(crate) use crate::enemy::CorpseDrop;
 use crate::{
     GameState,
     combat::{CombatSystems, Dead, Hit},
-    content::{Areas, EnemyDefinition},
+    content::{Areas, EnemyDefinition, enemy_melee},
     enemy::{
         self, ChamberBounds, ENCOUNTER_GROUND_PROBE_HEIGHT, ENCOUNTER_GROUND_PROBE_RANGE, Enemy,
         EnemyClip, EnemyModel, EnemyPose, RenewedEncounter,
@@ -245,7 +245,7 @@ pub(crate) fn spawn(
     class: enemy::EncounterClass,
     areas: &Areas,
 ) -> Entity {
-    let config = definition.melee(HOVER_OFFSET);
+    let config = enemy_melee(definition, HOVER_OFFSET);
     enemy::spawn_enemy(
         commands,
         GulletMoth,
@@ -812,7 +812,7 @@ mod tests {
         let definition = crate::content::test_enemies()
             .get(crate::content::EnemyArchetype::GulletMoth.id())
             .expect("shipped gullet moth definition");
-        let config = definition.melee(HOVER_OFFSET);
+        let config = enemy_melee(definition, HOVER_OFFSET);
         let flight = BoundedFlight::new(
             Transform::from_translation(translated_home),
             config.bite,
@@ -862,7 +862,7 @@ mod tests {
         let definition = crate::content::test_enemies()
             .get(crate::content::EnemyArchetype::GulletMoth.id())
             .expect("shipped gullet moth definition");
-        let config = definition.melee(HOVER_OFFSET);
+        let config = enemy_melee(definition, HOVER_OFFSET);
         let mut flight = BoundedFlight::new(
             Transform::from_translation(authored_home),
             config.bite,

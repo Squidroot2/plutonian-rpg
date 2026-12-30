@@ -5,7 +5,7 @@ pub(crate) use super::super::*;
 pub(crate) use crate::trading::RESTOCK_DAYS;
 pub(crate) use crate::{
     attributes::AttributeId,
-    content::{test_items, test_placements, test_powers, test_recipes},
+    content::{enemy_body, test_items, test_placements, test_powers, test_recipes},
     equipment::EquipmentSlot,
     quest::{
         CONTAIN_THE_HUSHCAPS, FIND_YOUR_FOOTING, FactId, LAST_LIGHT, QuestAction, QuestOutcome,
@@ -1245,8 +1245,7 @@ pub(crate) fn reload_with_placements(
     let enemies = crate::content::test_enemies();
     for entry in placements.encounters() {
         let definition = enemies.get(entry.enemy).expect("fixture enemy exists");
-        let item = definition
-            .body()
+        let item = enemy_body(definition)
             .loot
             .iter()
             .find_map(|loot| match loot.reward {
@@ -1259,7 +1258,7 @@ pub(crate) fn reload_with_placements(
             EncounterId::Added(entry.id),
             entry.class(),
             Transform::from_translation(entry.position.into()),
-            Health::new(f64::from(definition.body().health)),
+            Health::new(f64::from(enemy_body(definition).health)),
             CorpseLoot::new(item, entry.area),
             ExperienceReward::new(10),
             Collider::sphere(0.5),

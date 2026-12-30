@@ -1,5 +1,5 @@
 use super::read_shipped;
-use crate::{Backgrounds, Items, Npcs, Powers, Recipes, Shops, Statuses};
+use crate::{Backgrounds, Enemies, Items, Npcs, Powers, Recipes, Shops, Statuses};
 
 /// The shipped Power catalog.
 pub fn test_powers() -> &'static Powers {
@@ -32,6 +32,21 @@ pub fn test_items() -> &'static Items {
             .validate()
             .expect("shipped item catalog must validate");
         items
+    })
+}
+
+/// The shipped enemy catalog, validated against the shipped items and Powers.
+pub fn test_enemies() -> &'static Enemies {
+    static ENEMIES: std::sync::OnceLock<Enemies> = std::sync::OnceLock::new();
+    ENEMIES.get_or_init(|| {
+        let enemies: Enemies = read_shipped();
+        enemies
+            .validate(test_items())
+            .expect("shipped enemies must validate");
+        enemies
+            .validate_powers(test_items(), test_powers())
+            .expect("shipped clan casters must meet their Powers");
+        enemies
     })
 }
 

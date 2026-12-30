@@ -16,7 +16,7 @@ use crate::{
     content::{ActorCapability, ActorKind, EnemyArchetype, EnemyDefinition, Statuses},
     dialogue::Dialogue,
     interaction::CorpseLoot,
-    inventory::{ItemKind, Pickup},
+    inventory::Pickup,
     loading::{EnemyVisuals, PendingScene, scene_ready},
     navigation::{PathQueue, PathSlot, cancel_slot_on_remove},
     player::Player,
@@ -119,27 +119,6 @@ impl EnemyAnimations {
 
 #[derive(Component)]
 pub struct Enemy;
-
-#[derive(Clone, Copy, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Bite {
-    #[serde(rename = "range_m")]
-    pub(crate) range: f32,
-    #[serde(rename = "windup_seconds")]
-    pub windup: f32,
-    #[serde(rename = "recovery_seconds")]
-    pub recovery: f32,
-    pub damage: u16,
-}
-
-impl Bite {
-    pub(crate) fn is_valid(self) -> bool {
-        self.damage != 0
-            && [self.range, self.windup, self.recovery]
-                .into_iter()
-                .all(crate::content::positive)
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ChamberBounds {
@@ -578,20 +557,7 @@ pub struct GroundMelee {
     pub bite: Bite,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
-pub enum LootReward {
-    Item(ItemKind),
-    Scrip,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LootEntry {
-    pub reward: LootReward,
-    pub min: u32,
-    pub max: u32,
-    pub(crate) chance: f32,
-}
+pub use plutonian_content::{Bite, LootEntry, LootReward};
 
 #[derive(Component, Clone, Debug, Default, PartialEq)]
 pub struct LootTable(pub Vec<LootEntry>);
@@ -1613,8 +1579,8 @@ fn light_hits(
 pub(crate) mod tests {
     use super::*;
     use crate::content::{
-        ActorCapability, ActorKind, ContentId, StatusQuantity, test_enemies, test_items,
-        test_statuses,
+        ActorCapability, ActorKind, ContentId, StatusQuantity, enemy_body, enemy_melee,
+        test_enemies, test_items, test_statuses,
     };
 
     use crate::{
@@ -1638,10 +1604,12 @@ pub(crate) mod tests {
     use bevy::ecs::system::RunSystemOnce;
 
     fn melee(archetype: EnemyArchetype, offset: f32) -> GroundMelee {
-        test_enemies()
-            .get(archetype.id())
-            .expect("shipped melee test definition")
-            .melee(offset)
+        enemy_melee(
+            test_enemies()
+                .get(archetype.id())
+                .expect("shipped melee test definition"),
+            offset,
+        )
     }
 
     pub(crate) fn test_app_builder() -> App {
@@ -2217,10 +2185,11 @@ pub(crate) mod tests {
 
     #[test]
     fn catalog_enemy_death_transfers_its_loot_to_the_corpse() {
-        let body = test_enemies()
-            .get(EnemyArchetype::Worm.id())
-            .expect("shipped creature")
-            .body();
+        let body = enemy_body(
+            test_enemies()
+                .get(EnemyArchetype::Worm.id())
+                .expect("shipped creature"),
+        );
         let loot = body.loot.clone();
 
         let mut app = test_app();
