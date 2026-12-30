@@ -17,6 +17,7 @@ mod constraints;
 mod diagnostic;
 mod id;
 mod items;
+mod loadout;
 mod locations;
 mod meals;
 mod mechanics;
@@ -49,6 +50,9 @@ pub use id::ContentId;
 pub use items::{
     ConsumableEffect, GearDefinition, ItemDefinition, ItemKind, Items, RangedDetails, RangedStats,
     WeaponStats,
+};
+pub use loadout::{
+    GearEntry, LoadoutPlan, LoadoutRanks, StackPolicy, plan_loadout, plan_stock_stacks,
 };
 pub use locations::{
     Landmark, LandmarkKind, LocationDefinition, LocationId, LocationKind, Locations, RegionBounds,
