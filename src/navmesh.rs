@@ -14,11 +14,13 @@ use crate::{
     world::{AreaId, AreaInstance, WorldLayout, build_area, remove_area, transfer::assets_ready},
 };
 use bevy::prelude::*;
+#[cfg(feature = "headless")]
+use std::path::PathBuf;
 use std::{
     collections::BTreeSet,
     fmt::Write as _,
     fs,
-    path::{Path, PathBuf},
+    path::Path,
     time::{Duration, Instant},
 };
 use strum::VariantArray;
