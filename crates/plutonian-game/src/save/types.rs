@@ -152,6 +152,8 @@ pub struct SavedPickup<K = ItemKind> {
 
 #[derive(
     Clone,
+    Debug,
+    PartialEq,
     bitcode::Encode,
     bitcode::Decode,
     serde::Serialize,
@@ -300,32 +302,6 @@ pub(crate) struct SavedNpc<I = ItemKind> {
 }
 
 impl<I> SavedNpc<I> {
-    /// Authored post to keep calm living keepers at on load: an undisturbed
-    /// innkeeper stays at the counter even if the inn moves, and any NPC a
-    /// world rule assigns a patrol route restarts at their placement post
-    /// (the route's home stop) since route progress is not saved. Preserve
-    /// explicit poses for corpses and mid-flight states, and leave everyone
-    /// else's saved pose alone.
-    pub(super) fn authored_post(
-        &self,
-        id: NpcId,
-        placements: &crate::content::Placements,
-        rules: Option<&crate::content::WorldRules>,
-    ) -> Option<Vec3> {
-        if self.actor.dead {
-            return None;
-        }
-        match id {
-            NpcId::Innkeeper if self.flee == FleeState::civilian().snapshot() => {
-                placements.npc_post(id)
-            }
-            _ if self.flee.is_calm() && rules.is_some_and(|rules| rules.assigns_route_to(id)) => {
-                placements.npc_post(id)
-            }
-            _ => None,
-        }
-    }
-
     pub(crate) fn restore(
         &self,
         pose: &mut Transform,
@@ -382,96 +358,5 @@ impl<I: Ord, N: Ord> Default for SavedExperience<I, N> {
             npc_contributions: BTreeSet::new(),
             encounter_contributions: BTreeSet::new(),
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::content::{WorldRules, composition, test_placements};
-
-    fn saved_npc(flee: SavedFleeState, dead: bool) -> SavedNpc {
-        SavedNpc {
-            actor: SavedActor {
-                position: [7.0, 8.0, 9.0],
-                rotation: [0.0, 0.0, 0.0, 1.0],
-                dead,
-            },
-            flee,
-            corpse_loot: SavedCorpseLoot::default(),
-        }
-    }
-
-    fn fleeing() -> SavedFleeState {
-        let mut state = FleeState::civilian();
-        state.flee();
-        state.snapshot()
-    }
-
-    #[test]
-    fn calm_patrollers_restart_at_their_post_and_everyone_else_keeps_the_saved_pose() {
-        let placements = test_placements();
-        let shipped: WorldRules = composition::shipped();
-        let calm = FleeState::civilian().snapshot();
-
-        // A calm patroller (Ilo under the shipped rules) restarts at
-        // the placement post, whatever pose was saved.
-        assert_eq!(
-            saved_npc(calm.clone(), false).authored_post(NpcId::Ilo, placements, Some(&shipped)),
-            placements.npc_post(NpcId::Ilo)
-        );
-        // Death and mid-flight preserve the explicit pose.
-        assert_eq!(
-            saved_npc(calm.clone(), true).authored_post(NpcId::Ilo, placements, Some(&shipped)),
-            None,
-            "a corpse never resumes a patrol"
-        );
-        assert_eq!(
-            saved_npc(fleeing(), false).authored_post(NpcId::Ilo, placements, Some(&shipped)),
-            None,
-            "a mid-flight pose is preserved"
-        );
-        // Without the rule catalog assigning the patrol, no restart.
-        assert_eq!(
-            saved_npc(calm.clone(), false).authored_post(NpcId::Ilo, placements, None),
-            None
-        );
-        // An NPC no rule assigns is left alone however calm.
-        assert_eq!(
-            saved_npc(calm.clone(), false).authored_post(NpcId::Sella, placements, Some(&shipped)),
-            None
-        );
-
-        // The policy follows the assignment, not the person: data that
-        // patrols the innkeeper restarts a calm innkeeper at their post.
-        let innkeeper_patrol: WorldRules = ron::from_str(
-            r#"[
-                (id: "innkeeper_rounds", when: Occurred(LitRoadWaystones), applies: NpcRoute(npc: "innkeeper", route: "ilo_waystone_rounds")),
-                (id: "auditor_door", when: Occurred(AuditorAtInn), applies: AuditorDoorOpen),
-            ]"#,
-        )
-        .expect("fixture world rules parse");
-        assert_eq!(
-            saved_npc(calm.clone(), false).authored_post(
-                NpcId::Innkeeper,
-                placements,
-                Some(&innkeeper_patrol),
-            ),
-            placements.npc_post(NpcId::Innkeeper)
-        );
-        // The undisturbed innkeeper keeps the counter post as before.
-        assert_eq!(
-            saved_npc(FleeState::civilian().snapshot(), false).authored_post(
-                NpcId::Innkeeper,
-                placements,
-                Some(&shipped)
-            ),
-            placements.npc_post(NpcId::Innkeeper)
-        );
-        assert_eq!(
-            saved_npc(fleeing(), false).authored_post(NpcId::Innkeeper, placements, Some(&shipped)),
-            None,
-            "a fleeing innkeeper keeps the saved pose"
-        );
     }
 }

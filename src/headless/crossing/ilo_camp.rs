@@ -174,7 +174,7 @@ fn ilo_camp_discovery_awards_xp_once_pins_map_and_compass_and_survives_cot_reloa
             .resource::<RunSave>()
             .checkpoint()
             .expect("cot checkpoint")
-            .checkpoint_bed,
+            .checkpoint_bed(),
         ILO_CAMP_BED
     );
     load_session(&mut app);

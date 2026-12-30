@@ -65,6 +65,9 @@ guard hostility, and pending contribution credit.
 Transient state — UI, input, dialogue, camera orbit, active status effects,
 and current health/stamina/Uumma — is not saved;
 restored living actors load at full pools.
+An Area first visited after a load applies the same rules as the Area the run starts in:
+living guards and Sawjaws stay at their posts,
+and every living actor keeps the loot it spawned with.
 NPC visuals rebuild from their catalog profiles,
 and the player's from the [look](plutonian-appearance.md) saved with their identity.
 

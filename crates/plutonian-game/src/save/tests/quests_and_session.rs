@@ -7,17 +7,20 @@ fn tracked_quests_survive_the_save_codec() {
     interact_with(&mut world, bed);
     let file = dir.path();
     let mut checkpoint = read_save(&file).expect("bed checkpoint");
-    assert_eq!(checkpoint.journal.tracked, [LAST_LIGHT.key().to_owned()]);
+    assert_eq!(
+        checkpoint.player.journal.tracked,
+        [LAST_LIGHT.key().to_owned()]
+    );
 
-    checkpoint.journal.tracked.clear();
+    checkpoint.player.journal.tracked.clear();
     write_unchecked_save(&file, &checkpoint);
     let loaded = read_save(&file).expect("empty tracked list checkpoint");
     assert!(
-        loaded.journal.tracked.is_empty(),
+        loaded.player.journal.tracked.is_empty(),
         "an empty tracked list round-trips through the codec"
     );
     assert!(
-        restore_test_journal(&loaded.journal)
+        restore_test_journal(&loaded.player.journal)
             .tracked_quests()
             .is_empty(),
         "restoring an empty tracked list tracks nothing"
@@ -42,16 +45,16 @@ fn tracked_quests_survive_the_save_codec() {
         full,
         "the fixture journal tracks a full list of active quests"
     );
-    checkpoint.journal = journal.snapshot();
+    checkpoint.player.journal = journal.snapshot();
     write_unchecked_save(&file, &checkpoint);
     let loaded = read_save(&file).expect("full tracked list checkpoint");
     assert_eq!(
-        loaded.journal.tracked,
+        loaded.player.journal.tracked,
         full.map(|id| id.to_owned()),
         "a full tracked list round-trips through the codec in order"
     );
     assert_eq!(
-        restore_test_journal(&loaded.journal)
+        restore_test_journal(&loaded.player.journal)
             .tracked_quests()
             .iter()
             .map(|id| id.key())
@@ -89,7 +92,6 @@ fn new_session_records_seed_the_absent_surface_from_the_checkpoint() {
         Some(&snapshot),
         &crate::content::test_npcs(),
         crate::content::test_placements(),
-        None,
         &crate::content::test_areas().ids().collect::<Vec<_>>(),
         &[],
         AreaId::WormNest,
@@ -97,7 +99,7 @@ fn new_session_records_seed_the_absent_surface_from_the_checkpoint() {
     assert!(records.is_absent(AreaId::NivalisBasin));
     assert!(!records.is_absent(AreaId::WormNest));
     let surface = records.state(AreaId::NivalisBasin);
-    assert!(surface.npcs[&NpcId::Nemi].actor.dead);
+    assert!(surface.npcs[&NpcId::Nemi].actor.dead());
     let merchant = surface.merchants[&merchant_id].clone();
     assert_eq!(merchant.purse(), 77);
     assert_eq!(merchant.stock_of(ItemKind::Scrap), 3);
@@ -110,7 +112,7 @@ fn unknown_checkpoint_bed_stays_inspectable_but_cannot_load_or_be_written() {
     interact_with(&mut world, bed);
     let file = dir.path();
     let mut snapshot = read_save(&file).expect("valid checkpoint");
-    snapshot.checkpoint_bed = ContentId::new("no_such_bed");
+    snapshot.player.checkpoint_bed = ContentId::new("no_such_bed");
     write_unchecked_save(&file, &snapshot);
     let bytes = fs::read(&file).expect("retired-bed save");
 
@@ -224,13 +226,14 @@ fn bed_saves_coexist_and_loading_an_older_save_preserves_its_checkpoint() {
     ));
     assert_eq!(slot.active.as_ref(), Some(&first));
     assert_eq!(
-        run.checkpoint().expect("loaded save").checkpoint_bed,
+        run.checkpoint().expect("loaded save").player.checkpoint_bed,
         STARTING_TENT_BED
     );
     assert_eq!(run.checkpoint().expect("loaded save").world.day, 1);
     assert_eq!(
         run.checkpoint()
             .expect("loaded save")
+            .gear
             .inventory
             .count(ItemKind::Battery),
         0
@@ -245,6 +248,7 @@ fn bed_saves_coexist_and_loading_an_older_save_preserves_its_checkpoint() {
             .resource::<RunSave>()
             .checkpoint()
             .expect("recovery checkpoint")
+            .gear
             .inventory
             .count(ItemKind::Battery),
         0

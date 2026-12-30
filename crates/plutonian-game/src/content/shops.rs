@@ -114,8 +114,7 @@ impl Shops {
 pub fn test_shops() -> &'static Shops {
     static SHOPS: std::sync::OnceLock<Shops> = std::sync::OnceLock::new();
     SHOPS.get_or_init(|| {
-        let shops: Shops = ron::from_str(include_str!("../../../../data/shops/catalog.shop.ron"))
-            .expect("shipped shop catalog parses");
+        let shops: Shops = plutonian_content::test_support::read_shipped();
         shops
             .validate(super::test_items())
             .expect("shipped shop catalog validates");

@@ -662,21 +662,20 @@ mod tests {
     use super::*;
     use plutonian_game::{
         camera::orbit_forward,
-        content::{AreaTransition, ContentId, TransitionEnd, test_areas},
+        content::{AreaTransition, ContentId, TransitionEnd, test_areas, test_locations},
         interaction::pointer_click,
     };
 
     const SHEET_SIZE: Vec2 = Vec2::new(500.0, 400.0);
     const TEST_AREA: AreaId = AreaId::new("test_area");
 
-    fn catalog() -> Locations {
-        ron::from_str(include_str!("../../../data/locations/catalog.location.ron"))
-            .expect("shipped locations parse")
-    }
-
     #[test]
     fn a_point_due_compass_north_projects_above_the_reference_point() {
-        let sheet = Projection::new(&catalog(), AreaId::NivalisBasin, Vec2::new(640.0, 400.0));
+        let sheet = Projection::new(
+            test_locations(),
+            AreaId::NivalisBasin,
+            Vec2::new(640.0, 400.0),
+        );
         let reference = Vec3::new(9.0, 2.0, 14.0);
         let north_yaw = 0.0;
         let north = reference + orbit_forward(north_yaw) * 20.0;
@@ -688,7 +687,7 @@ mod tests {
 
     #[test]
     fn places_in_another_area_never_shift_a_sheet() {
-        let mut locations = catalog();
+        let mut locations = test_locations().clone();
         let place = [9.0, 2.0, 14.0];
         let project = |locations: &Locations| {
             Projection::new(locations, AreaId::NivalisBasin, SHEET_SIZE).project(place)
@@ -706,7 +705,7 @@ mod tests {
     /// The map page on its own, with a player and a laid-out sheet.
     fn map_app(areas: Areas) -> App {
         let mut app = App::new();
-        app.insert_resource(catalog())
+        app.insert_resource(test_locations().clone())
             .insert_resource(areas)
             .init_resource::<PlayerMenu>()
             .init_resource::<RespawnClock>()
@@ -943,9 +942,9 @@ mod tests {
         // A charted interior links to the sheet it opens from, both ways.
         assert_eq!(linked::<MapSheet>(&mut app), [AreaId::NivalisBasin]);
 
-        let relay = catalog()
+        let relay = test_locations()
             .locations
-            .into_iter()
+            .iter()
             .find(|location| location.area == AreaId::OldRelay)
             .expect("Relay location");
         let nivalis = areas.hud_label(AreaId::NivalisBasin);
@@ -976,7 +975,7 @@ mod tests {
     #[test]
     fn landmarks_are_charted_and_discoveries_name_places_on_their_own_sheet() {
         let mut app = map_app(test_areas());
-        let locations = catalog();
+        let locations = test_locations().clone();
         let place = |area, starts_known: bool| {
             locations
                 .locations

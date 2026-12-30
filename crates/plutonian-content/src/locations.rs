@@ -262,13 +262,11 @@ mod tests {
     use super::*;
 
     fn shipped_areas() -> Areas {
-        ron::from_str(include_str!("../../../data/areas/catalog.area.ron"))
-            .expect("shipped Area catalog parses")
+        crate::test_support::read_shipped()
     }
 
     fn shipped_locations() -> Locations {
-        ron::from_str(include_str!("../../../data/locations/catalog.location.ron"))
-            .expect("shipped location catalog parses")
+        crate::test_support::read_shipped()
     }
 
     #[test]

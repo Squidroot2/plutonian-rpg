@@ -49,7 +49,7 @@ const PLACED_CONTENT: &str = r#"
 
 pub(crate) fn variant_enemies(items: &Items) -> Enemies {
     let file = append_entry(
-        include_str!("../../../../data/enemies/catalog.enemy.ron"),
+        &plutonian_content::test_support::read_shipped_text::<Enemies>(),
         BASIN_ROACH,
     );
     let enemies: Enemies = ron::from_str(&file).expect("variant enemies parse");
@@ -92,7 +92,7 @@ fn carried_weight_saturates_for_large_authored_weights() {
         .replace("weight_hg: 51", &format!("weight_hg: {pike_hg}"))
         .replace("profile: Spear", "profile: Shortsword");
     let file = append_entry(
-        include_str!("../../../../data/items/catalog.item.ron"),
+        &plutonian_content::test_support::read_shipped_text::<Items>(),
         &entry,
     );
     let items: Items = ron::from_str(&file).expect("large item weights parse");
@@ -324,7 +324,7 @@ const DRY_HUSHCAP: &str = r#"
 fn boot_validation_rejects_hushcap_placements_without_mycelium() {
     let items = variant_items();
     let file = append_entry(
-        include_str!("../../../../data/enemies/catalog.enemy.ron"),
+        &plutonian_content::test_support::read_shipped_text::<Enemies>(),
         DRY_HUSHCAP,
     );
     let enemies: Enemies = ron::from_str(&file).expect("variant enemies parse");

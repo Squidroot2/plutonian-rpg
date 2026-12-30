@@ -148,7 +148,7 @@ fn create_fixture(
     QuestJournal::from_snapshot(
         catalogs.quests.expect("the fixture selection loads quests"),
         WorldLayout::Campaign,
-        &snapshot.journal,
+        &snapshot.player.journal,
         &catalogs.npcs,
         &catalogs.facts.expect("the fixture selection loads facts"),
     )

@@ -1,63 +1,15 @@
 use super::{
     sections::{
-        ActorCheckpoint, Checkpoint, StoredCheckpoint, StoredGear, StoredPlayer, StoredWorld,
-        WireAppearance,
+        ActorCheckpoint, Checkpoint, GearCheckpoint, PlayerCheckpoint, StoredCheckpoint,
+        StoredWorld,
     },
     *,
-};
-use crate::{
-    content::{AppearanceChoices, BodyBuild, GrowthStyle, MarkingStyle, SurfaceRole},
-    inventory::InventoryEntry,
-    player::PlayerAppearance,
 };
 
 // The stored checkpoint keeps item, encounter, and other authored IDs as
 // strings so they stay stable across code changes. This module converts
-// between the flat runtime `Snapshot` and the four stored sections.
-
-fn wire_appearance(appearance: &PlayerAppearance) -> WireAppearance {
-    let choices = appearance.profile().choices();
-    WireAppearance {
-        scale: choices.scale,
-        build: choices.build.key().to_owned(),
-        growth: choices.growth.map(|style| style.key().to_owned()),
-        marking: choices.marking.map(|style| style.key().to_owned()),
-        tints: choices
-            .tints
-            .iter()
-            .map(|(role, &color)| (role.key().to_owned(), color))
-            .collect(),
-    }
-}
-
-fn parse_appearance(wire: &WireAppearance) -> io::Result<PlayerAppearance> {
-    fn known<T>(
-        parse: impl Fn(&str) -> Option<T>,
-        what: &'static str,
-    ) -> impl Fn(&String) -> io::Result<T> {
-        move |key| parse(key).ok_or_else(|| invalid_save(format!("Unknown {what} {key}")))
-    }
-    PlayerAppearance::new(AppearanceChoices {
-        scale: wire.scale,
-        build: known(BodyBuild::from_key, "body build")(&wire.build)?,
-        growth: wire
-            .growth
-            .as_ref()
-            .map(known(GrowthStyle::from_key, "head growth"))
-            .transpose()?,
-        marking: wire
-            .marking
-            .as_ref()
-            .map(known(MarkingStyle::from_key, "body marking"))
-            .transpose()?,
-        tints: wire
-            .tints
-            .iter()
-            .map(|(role, &color)| Ok((known(SurfaceRole::from_key, "surface role")(role)?, color)))
-            .collect::<io::Result<_>>()?,
-    })
-    .map_err(invalid_save)
-}
+// between the runtime `Snapshot` and the four stored sections;
+// the player and gear sections convert themselves.
 
 pub(super) fn string_item(id: ItemKind) -> String {
     id.as_str().to_owned()
@@ -65,30 +17,6 @@ pub(super) fn string_item(id: ItemKind) -> String {
 
 pub(super) fn parse_item(id: &str) -> io::Result<ItemKind> {
     ItemKind::parse(id).map_err(invalid_save)
-}
-
-fn parse_powers(powers: KnownPowers<String>) -> io::Result<KnownPowers> {
-    Ok(KnownPowers {
-        known: powers
-            .known
-            .into_iter()
-            .map(|id| ContentId::parse(&id).map_err(invalid_save))
-            .collect::<io::Result<_>>()?,
-        active: powers
-            .active
-            .as_deref()
-            .map(ContentId::parse)
-            .transpose()
-            .map_err(invalid_save)?,
-    })
-}
-
-fn parse_recipes(ids: BTreeSet<String>) -> io::Result<crate::crafting::KnownRecipes> {
-    Ok(crate::crafting::KnownRecipes(
-        ids.into_iter()
-            .map(|id| ContentId::parse(&id).map_err(invalid_save))
-            .collect::<io::Result<_>>()?,
-    ))
 }
 
 fn parse_waystones(states: BTreeMap<String, WaystoneState>) -> io::Result<WaystoneRepairs> {
@@ -106,108 +34,12 @@ fn parse_waystones(states: BTreeMap<String, WaystoneState>) -> io::Result<Waysto
     ))
 }
 
-fn string_inventory(inventory: &Inventory) -> Inventory<String> {
-    Inventory {
-        next_key: inventory.next_key,
-        entries: inventory
-            .entries()
-            .map(|entry| InventoryEntry {
-                key: entry.key,
-                item: string_item(entry.item),
-                contents: entry.contents,
-            })
-            .collect(),
-    }
-}
-
-fn parse_inventory(inventory: Inventory<String>) -> io::Result<Inventory> {
-    Ok(Inventory {
-        next_key: inventory.next_key,
-        entries: inventory
-            .entries
-            .into_iter()
-            .map(|entry| {
-                Ok(InventoryEntry {
-                    key: entry.key,
-                    item: parse_item(&entry.item)?,
-                    contents: entry.contents,
-                })
-            })
-            .collect::<io::Result<_>>()?,
-    })
-}
-
 pub(super) fn to_stored(snapshot: &Snapshot) -> StoredCheckpoint {
     Checkpoint {
-        player: store_player(snapshot),
-        gear: store_gear(snapshot),
+        player: snapshot.player.to_stored(),
+        gear: snapshot.gear.to_stored(),
         actors: snapshot.actors.to_stored(),
         world: store_world(snapshot),
-    }
-}
-
-fn store_player(snapshot: &Snapshot) -> StoredPlayer {
-    StoredPlayer {
-        player_name: snapshot.player_name.clone(),
-        checkpoint_bed: snapshot.checkpoint_bed.as_str().to_owned(),
-        background: snapshot.background,
-        appearance: wire_appearance(&snapshot.appearance),
-        order_rank: snapshot.order_rank,
-        journal: snapshot.journal.clone(),
-        progression: snapshot.progression.to_wire(),
-        powers: KnownPowers {
-            known: snapshot
-                .powers
-                .known
-                .iter()
-                .map(|id| id.as_str().to_owned())
-                .collect(),
-            active: snapshot.powers.active.map(|id| id.as_str().to_owned()),
-        },
-        recipes: snapshot
-            .recipes
-            .0
-            .iter()
-            .map(|id| id.as_str().to_owned())
-            .collect(),
-        meal: snapshot.meal,
-        discovered_locations: snapshot
-            .discovered_locations
-            .0
-            .iter()
-            .map(|id| id.as_str().to_owned())
-            .collect(),
-        visited_areas: snapshot.visited_areas.0.clone(),
-    }
-}
-
-fn store_gear(snapshot: &Snapshot) -> StoredGear {
-    StoredGear {
-        inventory: string_inventory(&snapshot.inventory),
-        equipment: Equipment {
-            slots: snapshot
-                .equipment
-                .slots
-                .iter()
-                .map(|(&slot, &id)| (slot, string_item(id)))
-                .collect(),
-            loaded: snapshot.equipment.loaded.clone(),
-        },
-        chests: ChestStorage(
-            snapshot
-                .chests
-                .0
-                .iter()
-                .map(|(&chest, inventory)| (chest, string_inventory(inventory)))
-                .collect(),
-        ),
-        weapon_rack: WeaponRackStorage {
-            slots: snapshot.weapon_rack.slots.map(|slot| slot.map(string_item)),
-            loaded: snapshot.weapon_rack.loaded,
-        },
-        scrip: snapshot.scrip,
-        equipped_consumable: snapshot.equipped_consumable.map(string_item),
-        lantern: snapshot.lantern,
     }
 }
 
@@ -265,31 +97,8 @@ fn store_world(snapshot: &Snapshot) -> StoredWorld {
 
 pub(super) fn from_stored(stored: StoredCheckpoint) -> io::Result<Snapshot> {
     let Checkpoint {
-        player:
-            StoredPlayer {
-                player_name,
-                checkpoint_bed,
-                background,
-                appearance,
-                order_rank,
-                journal,
-                progression,
-                powers,
-                recipes,
-                meal,
-                discovered_locations,
-                visited_areas,
-            },
-        gear:
-            StoredGear {
-                inventory,
-                equipment,
-                chests,
-                weapon_rack,
-                scrip,
-                equipped_consumable,
-                lantern,
-            },
+        player,
+        gear,
         actors,
         world:
             StoredWorld {
@@ -302,41 +111,8 @@ pub(super) fn from_stored(stored: StoredCheckpoint) -> io::Result<Snapshot> {
             },
     } = stored;
     Ok(Snapshot {
-        player_name,
-        checkpoint_bed: ContentId::parse(&checkpoint_bed).map_err(invalid_save)?,
-        background,
-        order_rank,
-        appearance: parse_appearance(&appearance)?,
-        journal,
-        inventory: parse_inventory(inventory)?,
-        equipment: Equipment {
-            slots: equipment
-                .slots
-                .into_iter()
-                .map(|(slot, id)| Ok((slot, parse_item(&id)?)))
-                .collect::<io::Result<_>>()?,
-            loaded: equipment.loaded,
-        },
-        chests: ChestStorage(
-            chests
-                .0
-                .into_iter()
-                .map(|(chest, inventory)| Ok((chest, parse_inventory(inventory)?)))
-                .collect::<io::Result<_>>()?,
-        ),
-        weapon_rack: WeaponRackStorage {
-            slots: [
-                weapon_rack.slots[0]
-                    .as_deref()
-                    .map(parse_item)
-                    .transpose()?,
-                weapon_rack.slots[1]
-                    .as_deref()
-                    .map(parse_item)
-                    .transpose()?,
-            ],
-            loaded: weapon_rack.loaded,
-        },
+        player: PlayerCheckpoint::from_stored(player)?,
+        gear: GearCheckpoint::from_stored(gear)?,
         dungeons: dungeons
             .into_iter()
             .map(|(id, progress)| Ok((ContentId::parse(&id).map_err(invalid_save)?, progress)))
@@ -356,21 +132,7 @@ pub(super) fn from_stored(stored: StoredCheckpoint) -> io::Result<Snapshot> {
             })
             .collect::<io::Result<_>>()?,
         actors: ActorCheckpoint::from_stored(actors)?,
-        progression: SavedProgress::from_wire(progression).map_err(invalid_save)?,
         world: parse_world(world)?,
-        scrip,
-        powers: parse_powers(powers)?,
-        equipped_consumable: equipped_consumable.as_deref().map(parse_item).transpose()?,
-        lantern,
-        recipes: parse_recipes(recipes)?,
-        meal,
-        discovered_locations: DiscoveredLocations(
-            discovered_locations
-                .into_iter()
-                .map(|id| ContentId::parse(&id).map_err(invalid_save))
-                .collect::<io::Result<_>>()?,
-        ),
-        visited_areas: VisitedAreas(visited_areas),
         merchants: parse_merchants(merchants)?,
         collected_pickups: collected_pickups
             .into_iter()

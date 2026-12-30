@@ -267,10 +267,10 @@ fn tovan_sale_pays_once_across_bed_save_and_reload() {
     // Install the restored session pieces (journal, inventory, scrip) from
     // the loaded checkpoint, then restore actors for the shop flags.
     let checkpoint = run.checkpoint().expect("validated checkpoint").clone();
-    world.insert_resource(restore_test_journal(&checkpoint.journal));
+    world.insert_resource(restore_test_journal(&checkpoint.player.journal));
     world
         .entity_mut(player)
-        .insert((checkpoint.inventory.clone(), checkpoint.player_scrip()));
+        .insert((checkpoint.gear.inventory.clone(), checkpoint.player_scrip()));
     world.insert_resource(run);
     world
         .run_system_once(restore_actors)
@@ -573,7 +573,7 @@ impl StoresQuest {
         let journal = QuestJournal::from_snapshot(
             self.quests,
             crate::world::WorldLayout::Campaign,
-            &checkpoint.journal,
+            &checkpoint.player.journal,
             npcs,
             &self.facts,
         )
@@ -810,7 +810,6 @@ fn merchant_stock_follows_its_npc_home_across_departure_and_checkpoint_load() {
         Some(&checkpoint),
         &npcs,
         test_placements(),
-        None,
         &crate::content::test_areas().ids().collect::<Vec<_>>(),
         &[],
         AreaId::default(),

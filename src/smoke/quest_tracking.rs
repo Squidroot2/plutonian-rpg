@@ -636,7 +636,7 @@ fn drive_bed_and_diverge(ctx: &mut PlayingContext) {
                 .checkpoint()
                 .expect("Sleep and Save must write a tent checkpoint");
             assert_eq!(
-                saved.journal.tracked,
+                saved.journal().tracked,
                 [WORM_NEST.key(), OLD_RELAY.key(), AUDITOR_MEETING.key()]
             );
             assert_eq!(ctx.clock.day(), day_before + 1);

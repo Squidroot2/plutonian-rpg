@@ -98,8 +98,8 @@ fn explicit_new_player_name_survives_load_session_and_a_checkpoint_reload_restor
         .resource::<RunSave>()
         .checkpoint()
         .expect("bed save must write a checkpoint")
-        .player_name
-        .clone();
+        .player_name()
+        .to_owned();
     assert_eq!(saved_name, "Explicit Name");
 
     // Diverge the live name without saving; reloading the checkpoint
@@ -157,7 +157,7 @@ fn the_rogue_spawns_knowing_the_pouch_recipe_and_can_craft_pouches() {
             .resource::<RunSave>()
             .checkpoint()
             .expect("bed checkpoint saves the starting recipe")
-            .recipes
+            .recipes()
             .knows(pouch),
         "the starting recipe rides the checkpoint state"
     );

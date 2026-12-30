@@ -1017,9 +1017,11 @@ pub(super) fn settle_villagers(
     if !caravan.single().is_ok_and(Caravan::is_parked) {
         return;
     }
-    let checkpoint = run
-        .checkpoint()
-        .filter(|save| save.journal.has_occurred(QuestAction::CaravanArrived));
+    let checkpoint = run.checkpoint().filter(|save| {
+        save.player
+            .journal
+            .has_occurred(QuestAction::CaravanArrived)
+    });
     let player = players.single().ok();
     for (entity, &id, body, parent, local, mut health) in &mut members {
         let Ok(wagon) = wagons.get(parent.parent()) else {

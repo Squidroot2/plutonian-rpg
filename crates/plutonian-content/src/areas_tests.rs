@@ -1,8 +1,7 @@
 use super::*;
 
 fn shipped() -> Areas {
-    ron::from_str(include_str!("../../../data/areas/catalog.area.ron"))
-        .expect("shipped Area catalog parses")
+    crate::test_support::read_shipped()
 }
 
 #[test]

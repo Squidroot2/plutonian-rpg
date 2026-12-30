@@ -216,7 +216,7 @@ fn apply_projected_rest(
 /// The first requested bed whose stable identity resolves to the
 /// player's Area, with its confirmed allocation. Mismatched and unknown
 /// beds never match, so they never apply sleep effects.
-fn select_checkpoint_bed(
+fn select_bed(
     requested: &[(Entity, Option<ValidatedAllocation>)],
     beds: &Query<&CheckpointBed>,
     areas: &Areas,
@@ -231,43 +231,19 @@ fn select_checkpoint_bed(
     })
 }
 
-/// Capture and validate morning progression for a bed snapshot.
-///
-/// Every checkpoint validates confirmed perk ranks against the skill
-/// catalog before touching disk or live state.
-fn capture_bed_progression(
-    confirmed_ranks: &AttributeRanks,
-    saved_progress: CharacterProgress,
-    confirmed_skills: &SkillRanks,
-    skills: &Skills,
-) -> Result<SavedProgress, String> {
-    let progression = SavedProgress::capture(confirmed_ranks, saved_progress, confirmed_skills);
-    progression.validate_skills(skills)?;
-    Ok(progression)
+fn save_failed() -> SaveNotice {
+    SaveNotice {
+        text: Some("Could not save."),
+        remaining: SAVE_NOTICE_DURATION_SECONDS,
+    }
 }
 
 fn assemble_bed_snapshot(
-    player_name: &crate::player::PlayerName,
-    checkpoint_bed: ContentId,
-    background: Option<&BackgroundId>,
-    appearance: &crate::player::PlayerAppearance,
-    order_rank: OrderRank,
+    player: PlayerCheckpoint,
+    gear: GearCheckpoint,
     projected: &ProjectedRest,
-    inventory: &Inventory,
-    equipment: &Equipment,
-    chests: &ChestStorage,
-    weapon_rack: &WeaponRackStorage,
     dungeon: &DungeonProgress,
     waystones: &WaystoneRepairs,
-    known_powers: &KnownPowers,
-    (equipped_consumable, lantern): (
-        &crate::inventory::EquippedConsumable,
-        &crate::lantern::LanternState,
-    ),
-    known_recipes: &crate::crafting::KnownRecipes,
-    (discovered_locations, visited_areas): (&DiscoveredLocations, &VisitedAreas),
-    progression: SavedProgress,
-    scrip: Scrip,
     (hostility, shop_unlocks, next_clock, due, due_pickups, collected, npcs, live): (
         &Hostility,
         &ShopUnlocks,
@@ -295,30 +271,12 @@ fn assemble_bed_snapshot(
     let merged_pickups = merge_loose_pickups(live, pickups);
     let merged_merchants = merged_merchants(live, merchants, next_clock.day);
     Snapshot {
-        player_name: player_name.0.clone(),
-        checkpoint_bed,
-        background: background.copied(),
-        appearance: appearance.clone(),
-        order_rank,
-        journal: projected.journal.snapshot(),
-        inventory: inventory.clone(),
-        equipment: equipment.clone(),
-        chests: chests.clone(),
-        weapon_rack: weapon_rack.clone(),
+        player,
+        gear,
         dungeons: BTreeMap::from([(OLD_RELAY, *dungeon)]),
         waystones: waystones.clone(),
-        powers: known_powers.clone(),
-        equipped_consumable: equipped_consumable.kind(),
-        lantern: *lantern,
-        recipes: known_recipes.clone(),
-        // Bed checkpoints describe the morning after sleep.
-        meal: Meal::default(),
-        discovered_locations: discovered_locations.clone(),
-        visited_areas: visited_areas.clone(),
         pickups: merged_pickups,
         actors,
-        progression,
-        scrip,
         world: SavedWorld {
             hostile_groups: {
                 let mut rested = hostility.clone();
@@ -454,8 +412,7 @@ pub(crate) fn save_at_bed(
     else {
         return;
     };
-    let Some((checkpoint_bed, allocation)) =
-        select_checkpoint_bed(&requested, &beds, &areas, player.area)
+    let Some((checkpoint_bed, allocation)) = select_bed(&requested, &beds, &areas, player.area)
     else {
         return;
     };
@@ -471,26 +428,40 @@ pub(crate) fn save_at_bed(
     let Some(confirmed) = confirmed_outcome(&allocation, &ranks, &skill_ranks, &projected, &skills)
     else {
         warn!("Confirmed sleep allocation rejected at the bed save");
-        *notice = SaveNotice {
-            text: Some("Could not save."),
-            remaining: SAVE_NOTICE_DURATION_SECONDS,
-        };
+        *notice = save_failed();
         return;
     };
-    let saved_progress = confirmed.progress;
     let progression =
-        match capture_bed_progression(&confirmed.ranks, saved_progress, &confirmed.skills, &skills)
-        {
-            Ok(progression) => progression,
-            Err(error) => {
-                warn!("Could not save game: {error}");
-                *notice = SaveNotice {
-                    text: Some("Could not save."),
-                    remaining: SAVE_NOTICE_DURATION_SECONDS,
-                };
-                return;
-            }
-        };
+        SavedProgress::capture(&confirmed.ranks, confirmed.progress, &confirmed.skills);
+    let player_section = match PlayerCheckpoint::capture(
+        name,
+        checkpoint_bed,
+        background,
+        appearance,
+        order_rank,
+        projected.journal.snapshot(),
+        progression,
+        known_powers,
+        known_recipes,
+        exploration,
+        &skills,
+    ) {
+        Ok(section) => section,
+        Err(error) => {
+            warn!("Could not save game: {error}");
+            *notice = save_failed();
+            return;
+        }
+    };
+    let gear = GearCheckpoint::capture(
+        inventory,
+        equipment,
+        &chests,
+        &weapon_rack,
+        *scrip,
+        equipped_consumable,
+        *lantern,
+    );
     let (next_clock, due, due_pickups) = next_sleep_clock(&clock);
     // Nemi may be absent with her Area; her checkpoint state then comes
     // from the absent records inside `assemble_bed_snapshot` instead of a
@@ -498,24 +469,11 @@ pub(crate) fn save_at_bed(
     // rejects the save and the player gets the normal "Could not save."
     // notice below.
     let snapshot = assemble_bed_snapshot(
-        name,
-        checkpoint_bed,
-        background,
-        appearance,
-        order_rank,
+        player_section,
+        gear,
         &projected,
-        inventory,
-        equipment,
-        &chests,
-        &weapon_rack,
         &dungeon,
         &waystones,
-        known_powers,
-        (equipped_consumable, lantern),
-        known_recipes,
-        exploration,
-        progression,
-        *scrip,
         (
             &hostility,
             &shop_unlocks,
@@ -941,8 +899,8 @@ pub fn reset_session(world: &mut World) {
             collected.remove(id);
         }
         world.insert_resource(CollectedPickups(collected));
-        world.insert_resource(save.chests.clone());
-        world.insert_resource(save.weapon_rack.clone());
+        world.insert_resource(save.gear.chests.clone());
+        world.insert_resource(save.gear.weapon_rack.clone());
         world.insert_resource(save.waystones.clone());
         world.insert_resource(
             *save
@@ -964,7 +922,7 @@ pub fn reset_session(world: &mut World) {
     let startup = checkpoint.as_deref().map_or_else(AreaId::default, |save| {
         world
             .resource::<Areas>()
-            .bed(save.checkpoint_bed)
+            .bed(save.player.checkpoint_bed)
             .expect("validated checkpoint bed is in the Area catalog")
             .area
     });
@@ -973,7 +931,6 @@ pub fn reset_session(world: &mut World) {
         checkpoint.as_deref(),
         world.resource::<Npcs>(),
         world.resource::<Placements>(),
-        world.get_resource::<crate::content::WorldRules>(),
         &area_ids,
         &due,
         startup,
@@ -1013,195 +970,59 @@ pub fn reset_session(world: &mut World) {
     }
 }
 
-pub(super) fn restore_actors(
-    run: Res<RunSave>,
-    (journal, npcs, placements): (Res<QuestJournal>, Res<Npcs>, Res<Placements>),
-    rules: Option<Res<crate::content::WorldRules>>,
-    mut hostility: ResMut<Hostility>,
-    mut nemi: Query<
-        (
-            Entity,
-            &mut Transform,
-            &mut Health,
-            &mut FleeState,
-            &mut ExperienceReward,
-        ),
-        (With<Nemi>, Without<EncounterId>),
-    >,
-    mut encounters: Query<
-        (
-            Entity,
-            &EncounterId,
-            &mut Transform,
-            &mut Health,
-            &mut CorpseLoot,
-            &mut ExperienceReward,
-            &EncounterClass,
-            Has<crate::sawjaw::Sawjaw>,
-        ),
-        Without<Nemi>,
-    >,
-    mut stationed_speakers: Query<
-        (
-            Entity,
-            &NpcId,
-            &mut Transform,
-            &mut Health,
-            &mut FleeState,
-            Option<&mut CorpseLoot>,
-            Option<&mut Inventory>,
-        ),
-        (With<NpcId>, Without<Nemi>, Without<EncounterId>),
-    >,
-    quest_targets: Query<(Entity, &Target)>,
-    mut merchants: Query<&mut Merchant>,
-    mut shop_unlocks: ResMut<ShopUnlocks>,
-    mut commands: Commands,
-    mut statuses: Query<&mut ActorStatuses>,
-    mut relevances: Query<&mut crate::simulation_level::ActorRelevance>,
-    mut event_log: Option<ResMut<StatusEventLog>>,
-) {
-    for mut relevance in &mut relevances {
+pub(super) fn restore_actors(world: &mut World) {
+    for mut relevance in world
+        .query::<&mut crate::simulation_level::ActorRelevance>()
+        .iter_mut(world)
+    {
         *relevance = crate::simulation_level::ActorRelevance::active();
     }
     // Restoration starts clean even when actors are reused: checkpoints
     // omit temporary statuses, so every resident actor's instances,
     // reservations, and cooldowns clear and learned triggers are ready,
     // whatever state the reused entities carried into the load.
-    for mut actor_statuses in &mut statuses {
+    for mut actor_statuses in world.query::<&mut ActorStatuses>().iter_mut(world) {
         if !actor_statuses.is_empty() {
             actor_statuses.clear();
         }
     }
-    if let Some(log) = event_log.as_deref_mut() {
+    if let Some(mut log) = world.get_resource_mut::<StatusEventLog>() {
         log.clear();
     }
-    commands.trigger(crate::consumables::ClearTransientBombs);
-    let Some(save) = run.checkpoint() else {
-        return;
-    };
-    shop_unlocks.replace(save.world.unlocked_shops.clone());
-    if let Ok((entity, mut transform, mut health, mut nemi, mut reward)) = nemi.single_mut() {
-        if let Some(saved) = save.actors.npcs.get(&NpcId::Nemi) {
-            saved.restore(
-                &mut transform,
-                &mut health,
-                &mut nemi,
-                &mut commands.entity(entity),
-            );
+    world.trigger(crate::consumables::ClearTransientBombs);
+    world.resource_scope(|world, run: Mut<RunSave>| {
+        if let Some(save) = run.checkpoint() {
+            restore_checkpoint(world, save);
         }
-        reward.player_contributed = save
-            .actors
-            .experience
-            .npc_contributions
-            .contains(&NpcId::Nemi);
-    }
-    for (entity, &id, mut transform, mut health, mut flee, mut loot, mut bag) in
-        &mut stationed_speakers
-    {
-        if npcs.persists_in_checkpoint(id)
-            && !NpcId::CARAVAN.contains(&id)
-            && let Some(saved) = save.actors.npcs.get(&id)
-            && saved
-                .authored_post(id, &placements, rules.as_deref())
-                .is_none()
-        {
-            saved.restore(
-                &mut transform,
-                &mut health,
-                &mut flee,
-                &mut commands.entity(entity),
-            );
-            if let Some(loot) = &mut loot {
-                if saved.actor.dead {
-                    saved.corpse_loot.apply_to(loot);
-                    // The fresh catalog loadout still carries the
-                    // holder's unique item; the saved corpse stacks
-                    // are now authoritative, so no second copy may
-                    // ride in the dead holder's bag. The bag copy
-                    // goes whenever the item was already issued to
-                    // the player or the corpse stacks carry it.
-                    if let Some(bag) = &mut bag {
-                        let duplicates: Vec<ItemKind> = bag
-                            .entries()
-                            .map(|entry| entry.item)
-                            .filter(|&item| {
-                                journal.is_unique_item_issued(item)
-                                    || saved
-                                        .corpse_loot
-                                        .stacks
-                                        .iter()
-                                        .any(|stack| stack.item == item)
-                            })
-                            .collect::<std::collections::BTreeSet<_>>()
-                            .into_iter()
-                            .collect();
-                        for item in duplicates {
-                            // The whole rebuilt bag quantity goes:
-                            // the saved corpse stacks are
-                            // authoritative for every copy.
-                            let quantity = bag.count(item);
-                            assert!(
-                                bag.remove(item, quantity),
-                                "the catalogued holder carries {item} until it is issued"
-                            );
-                        }
-                    }
-                } else {
-                    SavedCorpseLoot::default().apply_to(loot);
-                }
-            }
-        }
-    }
+    });
+    world.flush();
+}
+
+fn restore_checkpoint(world: &mut World, save: &Snapshot) {
+    world
+        .resource_mut::<ShopUnlocks>()
+        .replace(save.world.unlocked_shops.clone());
+    restore_checkpoint_actors(world, save);
     let clock = RespawnClock::from_world(&save.world);
+    let mut hostility = world.resource_mut::<Hostility>();
     hostility.clone_from(&save.world.hostile_groups);
     hostility.renew(|area| clock.due(area));
-    for (entity, id, mut transform, mut health, mut loot, mut reward, class, sawjaw) in
-        &mut encounters
-    {
-        // A due area rebuilds its disposable population from freshly spawned
-        // actors. Consequential individuals keep their saved state regardless.
-        if class.is_disposable() && clock.due(loot.area) {
-            continue;
-        }
-        if let Some(encounter) = save.actors.encounters.get(id) {
-            // Keep guards at their posts and living Sawjaws at the current holds.
-            // A saved roost may belong to a chamber that has since moved.
-            if (sawjaw || matches!(id, EncounterId::Guard(_))) && !encounter.actor.dead {
-                health.restore();
-            } else {
-                encounter
-                    .actor
-                    .restore(&mut transform, &mut health, &mut commands.entity(entity));
-            }
-            reward.player_contributed = class.is_consequential()
-                && save.actors.experience.encounter_contributions.contains(id);
-            if encounter.actor.dead {
-                match save.actors.corpse_loot.get(id) {
-                    Some(saved_loot) if !saved_loot.is_empty() => {
-                        saved_loot.apply_to(&mut loot);
-                    }
-                    // No un-hide here: reset_session despawns every
-                    // SessionEntity root on entering Loading, so restore
-                    // always runs against freshly spawned visible actors.
-                    _ => {
-                        SavedCorpseLoot::default().apply_to(&mut loot);
-                        commands.entity(entity).insert(Visibility::Hidden);
-                    }
-                }
-            }
-        }
-    }
-    for mut merchant in &mut merchants {
+    for mut merchant in world.query::<&mut Merchant>().iter_mut(world) {
         if let Some(saved) = save.merchants.get(&merchant.id()) {
             merchant.apply_saved(saved);
         }
     }
-    if journal.has_occurred(QuestAction::RecoveredCore) {
-        for (entity, &target) in &quest_targets {
-            if target == Target::Core {
-                commands.entity(entity).despawn();
-            }
+    if world
+        .resource::<QuestJournal>()
+        .has_occurred(QuestAction::RecoveredCore)
+    {
+        let cores: Vec<Entity> = world
+            .query::<(Entity, &Target)>()
+            .iter(world)
+            .filter_map(|(entity, &target)| (target == Target::Core).then_some(entity))
+            .collect();
+        for entity in cores {
+            world.despawn(entity);
         }
     }
 }

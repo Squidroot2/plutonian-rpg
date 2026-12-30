@@ -4,6 +4,7 @@ pub(crate) use super::super::test_support::{
 pub(crate) use super::super::*;
 pub(crate) use crate::trading::RESTOCK_DAYS;
 pub(crate) use crate::{
+    attributes::AttributeId,
     content::{test_items, test_placements, test_powers, test_recipes},
     equipment::EquipmentSlot,
     quest::{
@@ -251,19 +252,22 @@ pub(crate) fn rest_save_at_bed_mode(
         .checkpoint()
         .expect("sleep and save checkpoint")
         .clone();
-    let mut restored = restore_test_journal(&checkpoint.journal);
+    let mut restored = restore_test_journal(&checkpoint.player.journal);
     assert!(restored.is_complete(REST_BEFORE_THE_RELAY));
     assert_eq!(restored.take_completion_xp(), 0);
     assert!(restored.expects(QuestAction::EnteredRelay));
     assert_eq!(checkpoint.player_experience(), expected_experience);
-    assert_eq!(checkpoint.progression.level(), expected_progress.level);
     assert_eq!(
-        checkpoint.progression.skill_ranks(),
+        checkpoint.player.progression.level(),
+        expected_progress.level
+    );
+    assert_eq!(
+        checkpoint.player.progression.skill_ranks(),
         SkillRanks::default(),
         "the direct night banks skill points without learning perks"
     );
     assert_eq!(
-        checkpoint.progression.skill_balance(),
+        checkpoint.player.progression.skill_balance(),
         expected_progress.skill_unspent
     );
     assert_eq!(
@@ -413,19 +417,23 @@ pub(crate) fn rest_save_with_allocation_mode(world: &mut World, bed: Entity, pla
         .checkpoint()
         .expect("allocation sleep and save checkpoint")
         .clone();
-    assert_eq!(checkpoint.progression.ranks(), *allocation.ranks());
-    assert_eq!(checkpoint.progression.skill_ranks(), *allocation.skills());
+    assert_eq!(checkpoint.player.progression.ranks(), *allocation.ranks());
     assert_eq!(
-        checkpoint.progression.skill_balance(),
+        checkpoint.player.progression.skill_ranks(),
+        *allocation.skills()
+    );
+    assert_eq!(
+        checkpoint.player.progression.skill_balance(),
         allocation.remaining_skill_points()
     );
-    assert_eq!(checkpoint.progression.level(), projected.level);
+    assert_eq!(checkpoint.player.progression.level(), projected.level);
     assert_eq!(checkpoint.player_experience(), expected_experience);
-    let mut restored = restore_test_journal(&checkpoint.journal);
+    let mut restored = restore_test_journal(&checkpoint.player.journal);
     assert!(restored.is_complete(REST_BEFORE_THE_RELAY));
     assert_eq!(restored.take_completion_xp(), 0);
     assert_ne!(
         checkpoint
+            .player
             .progression
             .ranks()
             .rank(crate::attributes::AttributeId::Vitality),
@@ -459,9 +467,12 @@ pub(crate) fn rest_save_with_allocation_mode(world: &mut World, bed: Entity, pla
         .checkpoint()
         .expect("checkpoint survives the rejected repeat");
     assert_eq!(checkpoint_after.world.day, checkpoint.world.day);
-    assert_eq!(checkpoint_after.progression.ranks(), *allocation.ranks());
     assert_eq!(
-        checkpoint_after.progression.skill_ranks(),
+        checkpoint_after.player.progression.ranks(),
+        *allocation.ranks()
+    );
+    assert_eq!(
+        checkpoint_after.player.progression.skill_ranks(),
         *allocation.skills()
     );
     assert_eq!(world.get::<SkillRanks>(player), Some(allocation.skills()));
@@ -677,9 +688,12 @@ pub(crate) fn rest_failed_allocation_mode(
         .resource::<RunSave>()
         .checkpoint()
         .expect("retry bed save checkpoint");
-    assert!(restore_test_journal(&checkpoint.journal).is_complete(REST_BEFORE_THE_RELAY));
-    assert_eq!(checkpoint.progression.ranks(), starting_ranks);
-    assert_eq!(checkpoint.progression.skill_ranks(), confirmed_skills);
+    assert!(restore_test_journal(&checkpoint.player.journal).is_complete(REST_BEFORE_THE_RELAY));
+    assert_eq!(checkpoint.player.progression.ranks(), starting_ranks);
+    assert_eq!(
+        checkpoint.player.progression.skill_ranks(),
+        confirmed_skills
+    );
     assert_eq!(checkpoint.player_experience(), expected_experience);
 }
 

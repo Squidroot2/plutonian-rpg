@@ -717,7 +717,8 @@ fn check(
     let checkpoint = run.checkpoint();
     let dead_npcs = checkpoint.map_or_else(Vec::new, |save| save.all_dead_npcs(&placements));
     let hostile = checkpoint.is_some_and(|save| save.guards_hostile());
-    let checkpoint = checkpoint.map(|save| (&save.journal, &save.discovered_locations));
+    let checkpoint =
+        checkpoint.map(|save| (&save.player.journal, &save.player.discovered_locations));
     let journal = match journal_for_run(
         catalog.clone(),
         *layout,

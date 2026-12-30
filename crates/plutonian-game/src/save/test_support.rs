@@ -47,6 +47,16 @@ pub fn decoded_saves(directory: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+/// Add a recipe the catalogs may not know, to write a save that fails to load.
+pub fn learn_recipe(snapshot: &mut super::Snapshot, recipe: ContentId) {
+    snapshot.player.recipes.learn(recipe);
+}
+
+/// Record a location as discovered without visiting it.
+pub fn discover_location(snapshot: &mut super::Snapshot, location: ContentId) {
+    snapshot.player.discovered_locations.0.insert(location);
+}
+
 pub struct TestDirectory(pub PathBuf);
 
 impl Default for TestDirectory {

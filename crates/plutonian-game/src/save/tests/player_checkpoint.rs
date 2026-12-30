@@ -2,7 +2,12 @@ use super::common::*;
 
 #[test]
 fn player_progress_survives_the_bed_checkpoint() {
-    use crate::{combat::Uumma, order::OrderRank, player::Stamina};
+    use crate::{
+        combat::Uumma,
+        content::{AppearanceChoices, BodyBuild, MarkingStyle, SurfaceRole},
+        order::OrderRank,
+        player::{PlayerAppearance, Stamina},
+    };
 
     let dir = TestDirectory::new();
     let (mut world, bed, player, _) = bed_world(dir.path());
@@ -24,6 +29,14 @@ fn player_progress_survives_the_bed_checkpoint() {
         BackgroundId::Guard,
         OrderRank::Novice,
     ));
+    let look = PlayerAppearance::new(AppearanceChoices {
+        build: BodyBuild::Broad,
+        marking: Some(MarkingStyle::ShoulderBand),
+        tints: BTreeMap::from([(SurfaceRole::Skin, [0.375, 0.25, 0.5])]),
+        ..default()
+    })
+    .expect("a valid player look");
+    world.entity_mut(player).insert(look.clone());
 
     let learned = ContentId::new("healing_potion");
     let unlearned = ContentId::new("methane_pouch");
@@ -51,6 +64,12 @@ fn player_progress_survives_the_bed_checkpoint() {
 
     let data = crate::save::read_document(&dir.path()).expect("inspect bed save");
     assert_eq!(data["background"], "guard");
+    assert_eq!(data["appearance"]["build"], BodyBuild::Broad.key());
+    assert_eq!(
+        data["appearance"]["marking"],
+        MarkingStyle::ShoulderBand.key()
+    );
+    assert!(data["appearance"]["tints"][SurfaceRole::Skin.key()].is_array());
     let mut saved = read_save(&dir.path()).expect("read bed checkpoint");
     let areas = crate::content::test_areas();
     let npcs = crate::content::test_npcs();
@@ -62,25 +81,27 @@ fn player_progress_survives_the_bed_checkpoint() {
         ))
         .expect("resolve bed checkpoint");
 
-    assert_eq!(saved.background, Some(BackgroundId::Guard));
-    assert_eq!(saved.order_rank, OrderRank::Novice);
-    assert!(saved.recipes.knows(learned));
-    assert!(!saved.recipes.knows(unlearned));
+    assert_eq!(saved.player.background, Some(BackgroundId::Guard));
+    assert_eq!(saved.player.order_rank, OrderRank::Novice);
+    assert_eq!(saved.player.appearance, look);
+    assert!(saved.player.recipes.knows(learned));
+    assert!(!saved.player.recipes.knows(unlearned));
     let powers = saved.player_powers();
     assert!(powers.knows(heal));
     assert!(powers.knows(bolt));
     assert_eq!(powers.active(), Some(bolt));
     assert_eq!(
-        saved.discovered_locations.0,
+        saved.player.discovered_locations.0,
         BTreeSet::from([ContentId::new("nivalis"), nest])
     );
-    assert_eq!(saved.visited_areas, visited);
+    assert_eq!(saved.player.visited_areas, visited);
 
     let restored = world.spawn((
         Player::default(),
         saved
+            .player
             .progression
-            .player_components(saved.meal, crate::content::test_skills()),
+            .player_components(saved.player.meal, crate::content::test_skills()),
         saved.player_experience(),
     ));
     assert_eq!(restored.get::<AttributeRanks>(), Some(&ranks));
@@ -143,24 +164,25 @@ fn a_meal_benefits_both_pools_survives_loading_and_ends_on_sleep() {
 
     // Save at bed clears the active meal both live and in the checkpoint.
     let morning = read_save(&dir.path()).expect("morning checkpoint");
-    assert_eq!(morning.meal, Meal::default());
+    assert_eq!(morning.player.meal, Meal::default());
     assert!(!world.actor_data::<Meal>().has_eaten());
 
     // Round-trip a midday snapshot carrying an active meal and verify
     // derived pools match the catalog bonuses.
     let mut midday = morning;
-    midday.meal = meal;
+    midday.player.meal = meal;
     let midday_path = dir.0.join("midday.save");
     write_save(&midday_path, &midday).expect("write midday save");
     let loaded = read_save(&midday_path).expect("read midday save");
-    assert_eq!(loaded.meal, meal);
+    assert_eq!(loaded.player.meal, meal);
 
     let mut check = World::new();
     let restored = check.spawn((
         Player::default(),
         loaded
+            .player
             .progression
-            .player_components(loaded.meal, crate::content::test_skills()),
+            .player_components(loaded.player.meal, crate::content::test_skills()),
     ));
     let health = restored.get::<Health>().expect("restored health");
     let uumma = restored.get::<Uumma>().expect("restored uumma");
@@ -185,7 +207,10 @@ fn loading_rejects_unknown_recipes_without_replacing_checkpoint() {
         .learn(ContentId::new("methane_pouch"));
     interact_with(&mut world, bed);
     let mut snapshot = read_save(&dir.path()).expect("valid checkpoint");
-    snapshot.recipes.learn(ContentId::new("removed_recipe"));
+    snapshot
+        .player
+        .recipes
+        .learn(ContentId::new("removed_recipe"));
     let invalid_path = dir.0.join("removed-recipe.save");
     write_save(&invalid_path, &snapshot).expect("write structurally valid save");
     let mut slot = SaveSlot::open(Some(dir.0.clone()));
@@ -210,7 +235,11 @@ fn loading_rejects_unknown_recipes_without_replacing_checkpoint() {
         },
     ));
     assert!(slot.error().expect("load error").contains("removed_recipe"));
-    let known = &run.checkpoint().expect("old checkpoint retained").recipes;
+    let known = &run
+        .checkpoint()
+        .expect("old checkpoint retained")
+        .player
+        .recipes;
     assert!(known.knows(ContentId::new("methane_pouch")));
     assert!(!known.knows(ContentId::new("removed_recipe")));
 }
@@ -284,12 +313,12 @@ fn checkpoint_keeps_an_empty_consumable_selection_and_rejects_invalid_kinds() {
         .expect("bed checkpoint path");
     assert!(load(path, &mut run).0);
     let saved = run.checkpoint().expect("loaded checkpoint");
-    assert_eq!(saved.equipped_consumable, Some(potion));
-    assert_eq!(saved.inventory.count(potion), 0);
+    assert_eq!(saved.gear.equipped_consumable, Some(potion));
+    assert_eq!(saved.gear.inventory.count(potion), 0);
 
     let removed = ItemKind::parse("removed_consumable").expect("valid item ID");
     for invalid in [removed, ItemKind::Scrap] {
-        snapshot.equipped_consumable = Some(invalid);
+        snapshot.gear.equipped_consumable = Some(invalid);
         let path = dir.0.join(format!("{invalid}.save"));
         write_save(&path, &snapshot).expect("write structurally valid checkpoint");
         let (loaded, slot) = load(&path, &mut run);
@@ -298,6 +327,7 @@ fn checkpoint_keeps_an_empty_consumable_selection_and_rejects_invalid_kinds() {
         assert_eq!(
             run.checkpoint()
                 .expect("previous checkpoint")
+                .gear
                 .equipped_consumable,
             Some(potion)
         );

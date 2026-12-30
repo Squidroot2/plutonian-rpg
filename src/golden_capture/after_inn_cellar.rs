@@ -245,7 +245,7 @@ fn sleep_at_the_inn(app: &mut App) -> Result<(), String> {
         .world()
         .resource::<RunSave>()
         .checkpoint()
-        .map(|checkpoint| checkpoint.checkpoint_bed);
+        .map(|checkpoint| checkpoint.checkpoint_bed());
     if bed != Some(CROSSING_INN_BED) {
         return Err(format!(
             "bed save did not record the inn checkpoint: {bed:?}"
