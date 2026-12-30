@@ -8,7 +8,7 @@ use super::golden_capture::{defeat_with_hit, wait_for_combat_clear};
 use crate::{
     GameState,
     camera::Orbit,
-    content::{BackgroundId, ContentId, Locations, NpcId, Placements},
+    content::{Areas, BackgroundId, ContentId, Locations, NpcId, Placements},
     crossing::{INN_AUDITOR_POST, INN_CELLAR_HATCH_RETURN},
     dialogue::Dialogue,
     dungeon::{DungeonProgress, DungeonTarget, HATCH, PortalMouth},
@@ -239,7 +239,7 @@ fn clear_the_inn(app: &mut App) -> Result<(), String> {
 fn sleep_at_the_inn(app: &mut App) -> Result<(), String> {
     wait_for_combat_clear(app)?;
     close_dialogue(app);
-    let approach = checkpoint_origin(&crate::content::test_areas(), CROSSING_INN_BED)
+    let approach = checkpoint_origin(app.world().resource::<Areas>(), CROSSING_INN_BED)
         .ok_or("the inn bed has no checkpoint origin")?
         .arrival;
     sleep_through_menu(app, approach, "inn bed", SleepMenuChoice::SleepAndSave);
@@ -287,7 +287,7 @@ fn close_dialogue(app: &mut App) {
     }
 }
 
-/// Stand beside an Old Relay fixture and use it.
+/// Stand beside an Old Relay mouth and use it.
 fn use_relay_portal(app: &mut App, wanted: &str, offset: Vec3) -> Result<(), String> {
     let world = app.world_mut();
     let anchor = world
@@ -300,6 +300,7 @@ fn use_relay_portal(app: &mut App, wanted: &str, offset: Vec3) -> Result<(), Str
     Ok(())
 }
 
+/// Stand beside an Old Relay fixture and use it.
 fn use_relay_fixture(app: &mut App, wanted: DungeonTarget, offset: Vec3) -> Result<(), String> {
     let world = app.world_mut();
     let anchor = world

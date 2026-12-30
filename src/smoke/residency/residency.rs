@@ -21,14 +21,16 @@ use crate::{
     camera::Orbit,
     combat::Health,
     content::SaveCatalogResources,
-    dungeon::{DungeonTarget, PortalMouth, UseDungeonTarget},
+    dungeon::{PortalMouth, UseDungeonTarget},
     loading::LoadStatus,
     navigation::NavigationMeshes,
     player::{NewPlayerName, PLAYER_GROUND_OFFSET, Player},
     save::{RunSave, SaveSlot},
     smoke::{SmokeInputPlugin, directional_shadows_env_override},
     terrain::walkable_height,
-    world::{AreaId, DirectionalShadowPreference, SmokeRun, transfer::Transfer},
+    world::{
+        AreaId, AreaInstance, AreaMember, DirectionalShadowPreference, SmokeRun, transfer::Transfer,
+    },
 };
 use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
 use bevy::{
@@ -56,37 +58,16 @@ const PROBE_RANGE_M: f32 = 8.0;
 const SPRINT_SPEED_MPS: f32 = 8.4;
 const CHECKPOINT_FILE: &str = "residency-checkpoint.save";
 
-#[derive(Clone, Copy)]
-enum MouthRef {
-    Hook(DungeonTarget),
-    Portal(&'static str),
-}
-
-const INTERIORS: [(AreaId, MouthRef, MouthRef); 5] = [
-    (
-        AreaId::OldRelay,
-        MouthRef::Hook(DungeonTarget::Hatch),
-        MouthRef::Portal("exit"),
-    ),
-    (
-        AreaId::WormNest,
-        MouthRef::Portal("worm_nest_entrance"),
-        MouthRef::Portal("worm_nest_exit"),
-    ),
-    (
-        AreaId::InnCellar,
-        MouthRef::Hook(DungeonTarget::InnCellarEntrance),
-        MouthRef::Portal("inn_cellar_exit"),
-    ),
-    (
-        AreaId::ClaraAbbey,
-        MouthRef::Portal("clara_pass_entrance"),
-        MouthRef::Portal("clara_pass_exit"),
-    ),
+/// Each interior with the portal keys leading in from the surface and back out.
+const INTERIORS: [(AreaId, &str, &str); 5] = [
+    (AreaId::OldRelay, "hatch", "exit"),
+    (AreaId::WormNest, "worm_nest_entrance", "worm_nest_exit"),
+    (AreaId::InnCellar, "inn_cellar_entrance", "inn_cellar_exit"),
+    (AreaId::ClaraAbbey, "clara_pass_entrance", "clara_pass_exit"),
     (
         AreaId::TrapperRidge,
-        MouthRef::Portal("trapper_pass_entrance"),
-        MouthRef::Portal("trapper_pass_exit"),
+        "trapper_pass_entrance",
+        "trapper_pass_exit",
     ),
 ];
 
@@ -108,7 +89,7 @@ enum Step {
     Travel {
         round: u16,
         destination: AreaId,
-        target: MouthRef,
+        target: &'static str,
     },
     Exit,
 }
@@ -342,15 +323,8 @@ struct Actors<'w, 's> {
             &'static mut Health,
         ),
     >,
-    targets: Query<
-        'w,
-        's,
-        (
-            Entity,
-            Option<&'static DungeonTarget>,
-            Option<&'static PortalMouth>,
-        ),
-    >,
+    mouths: Query<'w, 's, (Entity, &'static PortalMouth, &'static AreaMember)>,
+    instances: Query<'w, 's, &'static AreaInstance>,
     spatial: SpatialQuery<'w, 's>,
     orbit: ResMut<'w, Orbit>,
 }
@@ -461,15 +435,14 @@ fn drive(
                     return;
                 }
                 let entity = actors
-                    .targets
+                    .mouths
                     .iter()
-                    .find_map(|(entity, hook, mouth)| {
-                        match target {
-                            MouthRef::Hook(expected) => hook.is_some_and(|t| *t == expected),
-                            MouthRef::Portal(expected) => {
-                                mouth.is_some_and(|m| m.key.as_str() == expected)
-                            }
-                        }
+                    .find_map(|(entity, mouth, owner)| {
+                        (mouth.key.as_str() == target
+                            && actors
+                                .instances
+                                .get(owner.0)
+                                .is_ok_and(|instance| instance.area == player.area))
                         .then_some(entity)
                     })
                     .expect("every planned portal exists in the current Area");

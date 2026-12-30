@@ -297,7 +297,7 @@ impl CandidateItem<'_, '_> {
         if self.pickup.is_some() {
             consider(local + Vec3::Y * PICKUP_INTERACTION_OFFSET);
         }
-        if self.dungeon.is_some() {
+        if self.portal.is_some() {
             consider(local + Vec3::Y * HATCH_INTERACTION_OFFSET);
         }
         if self.pettable
@@ -378,11 +378,7 @@ impl CandidateItem<'_, '_> {
         } else if let Some(&pickup) = self.pickup {
             (InteractionTarget::Pickup(pickup), PICKUP_INTERACTION_OFFSET)
         } else if let Some(&dungeon) = self.dungeon {
-            let height = match dungeon {
-                DungeonTarget::Hatch | DungeonTarget::InnCellarEntrance => HATCH_INTERACTION_OFFSET,
-                _ => 0.0,
-            };
-            (InteractionTarget::Dungeon(dungeon), height)
+            (InteractionTarget::Dungeon(dungeon), 0.0)
         } else if let Some(mouth) = self.portal {
             (
                 InteractionTarget::Portal(mouth.key),

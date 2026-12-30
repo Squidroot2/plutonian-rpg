@@ -469,7 +469,7 @@ fn first_entry_after_checkpoint_load_restores_absent_pickups() {
             crate::quest::FactId::new("returned_beacon_core"),
         )
         .expect("shipped fact");
-    use_dungeon(&mut app, DungeonTarget::Hatch);
+    use_portal(&mut app, AreaId::NivalisBasin, "hatch");
     wait_for_transfer(&mut app, AreaId::OldRelay);
     let world = app.world_mut();
     let relay = instance(world, AreaId::OldRelay);
@@ -487,7 +487,7 @@ pub(super) fn failed_preparation_and_duplicate_requests_keep_the_resident_run_co
     let world = app.world_mut();
     power_relay(world);
     let source = instance(world, AreaId::NivalisBasin);
-    let hatch = dungeon_entity(world, DungeonTarget::Hatch);
+    let hatch = portal_entity(world, AreaId::NivalisBasin, "hatch");
     assert!(
         world
             .resource::<GameAssets>()
@@ -540,7 +540,7 @@ pub(super) fn failed_preparation_and_duplicate_requests_keep_the_resident_run_co
             .resource::<crate::world::transfer::Transfer>()
             .busy()
     );
-    use_portal(&mut app, "exit");
+    use_portal(&mut app, AreaId::OldRelay, "exit");
     let player = app.world().player_entity();
     let catalog = crate::content::test_statuses();
     let slow = catalog
@@ -593,9 +593,9 @@ fn encounter_entity(world: &mut World, id: EncounterId) -> Entity {
 fn a_wound_taken_after_a_checkpoint_first_visit_survives_a_failed_transfer_back() {
     let mut app = playing_campaign();
     power_relay(app.world_mut());
-    use_dungeon(&mut app, DungeonTarget::Hatch);
+    use_portal(&mut app, AreaId::NivalisBasin, "hatch");
     wait_for_transfer(&mut app, AreaId::OldRelay);
-    use_portal(&mut app, "exit");
+    use_portal(&mut app, AreaId::OldRelay, "exit");
     wait_for_transfer(&mut app, AreaId::NivalisBasin);
     let bed = tent_bed(app.world_mut());
     app.world_mut().write_message(SaveAtBed::new(bed));
@@ -604,7 +604,7 @@ fn a_wound_taken_after_a_checkpoint_first_visit_survives_a_failed_transfer_back(
     assert_resident(app.world_mut(), AreaId::NivalisBasin);
 
     let roach_id = EncounterId::Added(crate::content::ContentId::new("relay_roach"));
-    use_dungeon(&mut app, DungeonTarget::Hatch);
+    use_portal(&mut app, AreaId::NivalisBasin, "hatch");
     wait_for_transfer(&mut app, AreaId::OldRelay);
     let world = app.world_mut();
     let roach = encounter_entity(world, roach_id);
@@ -614,7 +614,7 @@ fn a_wound_taken_after_a_checkpoint_first_visit_survives_a_failed_transfer_back(
     assert_eq!(health.current(), health.maximum(), "seeded at full pools");
     let wounded = health.maximum() - 1.0;
     health.set_current(wounded);
-    use_portal(&mut app, "exit");
+    use_portal(&mut app, AreaId::OldRelay, "exit");
     wait_for_transfer(&mut app, AreaId::NivalisBasin);
 
     let departed = instance(app.world_mut(), AreaId::NivalisBasin);
@@ -634,7 +634,7 @@ fn a_wound_taken_after_a_checkpoint_first_visit_survives_a_failed_transfer_back(
         "the failure came after teardown"
     );
 
-    use_dungeon(&mut app, DungeonTarget::Hatch);
+    use_portal(&mut app, AreaId::NivalisBasin, "hatch");
     wait_for_transfer(&mut app, AreaId::OldRelay);
     let world = app.world_mut();
     let roach = encounter_entity(world, roach_id);
@@ -972,7 +972,7 @@ fn transfer_rollback_preserves_statuses_and_success_discards_them() {
     let source = instance(world, AreaId::NivalisBasin);
     let player = world.player_entity();
     let old_nemi = nemi_entity(world);
-    let hatch = dungeon_entity(world, DungeonTarget::Hatch);
+    let hatch = portal_entity(world, AreaId::NivalisBasin, "hatch");
     let seeded = seed_transfer_statuses(world, player, old_nemi);
 
     // Phase 1: failed preparation before teardown.
@@ -1018,7 +1018,7 @@ fn transfer_rollback_preserves_statuses_and_success_discards_them() {
     assert_meal_pools_checkpoint(app.world(), player, &seeded);
 
     // Phase 3: successful transfer and return discard all temporary status state.
-    use_dungeon(&mut app, DungeonTarget::Hatch);
+    use_portal(&mut app, AreaId::NivalisBasin, "hatch");
     wait_for_transfer(&mut app, AreaId::OldRelay);
     assert!(
         app.world()
@@ -1035,7 +1035,7 @@ fn transfer_rollback_preserves_statuses_and_success_discards_them() {
     );
     assert_meal_pools_checkpoint(app.world(), player, &seeded);
 
-    use_portal(&mut app, "exit");
+    use_portal(&mut app, AreaId::OldRelay, "exit");
     wait_for_transfer(&mut app, AreaId::NivalisBasin);
     let final_nemi = nemi_entity(app.world_mut());
     assert!(

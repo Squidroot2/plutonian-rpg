@@ -292,14 +292,14 @@ fn location_lighting_blends_across_boundaries_snaps_before_reveal_and_recovers_c
     assert_sky_light(app.world_mut(), true, LightingProfileId::SurfaceTrail);
     assert_transfer_snaps_before_reveal(
         &mut app,
-        Err("worm_nest_entrance"),
+        (AreaId::NivalisBasin, "worm_nest_entrance"),
         AreaId::WormNest,
         LightingProfileId::WormNest,
         false,
     );
     assert_transfer_snaps_before_reveal(
         &mut app,
-        Err("worm_nest_exit"),
+        (AreaId::WormNest, "worm_nest_exit"),
         AreaId::NivalisBasin,
         LightingProfileId::SurfaceTrail,
         true,
@@ -324,14 +324,14 @@ fn location_lighting_blends_across_boundaries_snaps_before_reveal_and_recovers_c
     );
     assert_transfer_snaps_before_reveal(
         &mut app,
-        Ok(DungeonTarget::Hatch),
+        (AreaId::NivalisBasin, "hatch"),
         AreaId::OldRelay,
         LightingProfileId::OldRelay,
         false,
     );
     assert_transfer_snaps_before_reveal(
         &mut app,
-        Err("exit"),
+        (AreaId::OldRelay, "exit"),
         AreaId::NivalisBasin,
         LightingProfileId::NivalisCourtyard,
         true,
@@ -698,15 +698,12 @@ fn walk_steps(start: Vec3, end: Vec3) -> usize {
 
 fn assert_transfer_snaps_before_reveal(
     app: &mut App,
-    mouth: Result<DungeonTarget, &str>,
+    (source, portal): (AreaId, &str),
     destination: AreaId,
     profile: crate::world::lighting::LightingProfileId,
     outdoors: bool,
 ) {
-    let entity = match mouth {
-        Ok(hook) => dungeon_entity(app.world_mut(), hook),
-        Err(portal) => portal_entity(app.world_mut(), portal),
-    };
+    let entity = portal_entity(app.world_mut(), source, portal);
     app.world_mut().trigger(UseDungeonTarget(entity));
     let mut saw_reveal = false;
     step_until(app, 5_000, |world| {
@@ -790,7 +787,7 @@ fn assert_failed_transfer_preserves_lighting_and_lights(
     );
     app.update();
     assert_sky_light(app.world_mut(), true, LightingProfileId::NivalisCourtyard);
-    let hatch = dungeon_entity(app.world_mut(), DungeonTarget::Hatch);
+    let hatch = portal_entity(app.world_mut(), AreaId::NivalisBasin, "hatch");
 
     // Failed preparation before teardown.
     super::area_instances::break_destination(app.world_mut(), AreaId::OldRelay);
@@ -1304,7 +1301,7 @@ fn assert_reentry_failed_probe_and_fall_recovery(app: &mut App) {
 
     // Block the destination capsule after the source is gone, forcing a rebuild of the source.
     let before = app.world().actor_data::<Transform>().translation;
-    let stale = portal_entity(app.world_mut(), "worm_nest_entrance");
+    let stale = portal_entity(app.world_mut(), AreaId::NivalisBasin, "worm_nest_entrance");
     tap_key(app, KeyCode::KeyE, "e");
     let mut destination = None;
     step_until(app, 100, |world| {

@@ -263,7 +263,8 @@ pub(super) fn assert_landed(app: &App, area: AreaId, expected: Vec3, yaw: f32) {
 pub(super) fn take_pass(app: &mut App, stand: Vec3, expected: &str) {
     place_player(app, stand + Vec3::Y * (PLAYER_GROUND_OFFSET + 0.05));
     let world = app.world_mut();
-    let entity = portal_entity(world, expected);
+    let area = world.actor_data::<Player>().area;
+    let entity = portal_entity(world, area, expected);
     assert!(
         world.get::<PortalMouth>(entity).is_some(),
         "the pass mouth is a generic PortalMouth fixture"

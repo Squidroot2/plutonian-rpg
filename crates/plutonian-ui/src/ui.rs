@@ -175,7 +175,7 @@ pub(crate) fn hud_slot_glyph(image: Handle<Image>) -> impl Bundle {
     )
 }
 #[derive(Component)]
-struct StatusText;
+pub struct StatusText;
 #[derive(Component)]
 struct ExperienceText;
 #[derive(Component)]
@@ -1277,14 +1277,6 @@ fn refresh_prompt(
                         .get(entity)
                         .map_or_else(|_| "Read".into(), |item| item.label.into()),
                     InteractionTarget::Dungeon(target) => match target {
-                        DungeonTarget::Hatch if !quest.beacon_powered() => {
-                            "Inspect the sealed hatch".into()
-                        }
-                        DungeonTarget::Hatch => "Enter the Old Relay".into(),
-                        DungeonTarget::InnCellarEntrance if !has_cellar_key => {
-                            "Try the locked cellar hatch".into()
-                        }
-                        DungeonTarget::InnCellarEntrance => "Open the cellar hatch".into(),
                         DungeonTarget::Switch if dungeon.gate_open() => {
                             "Check maintenance switch".into()
                         }
@@ -1293,7 +1285,13 @@ fn refresh_prompt(
                     },
                     InteractionTarget::Portal(_key) => portals
                         .get(entity)
-                        .map_or("Take the passage", |mouth| mouth.label.as_str())
+                        .map_or("Take the passage", |mouth| {
+                            inventory
+                                .single()
+                                .ok()
+                                .and_then(|(_, bag)| mouth.blocking_gate(&quest, bag))
+                                .map_or(mouth.label.as_str(), |gate| gate.blocked_label.as_str())
+                        })
                         .into(),
                 };
                 format!("[{key}] {action}")
