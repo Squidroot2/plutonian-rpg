@@ -1,10 +1,11 @@
 use super::*;
 use crate::{
-    content::{CollectedPickups, PlacedPickup, Placements},
+    content::{Areas, BedDefinition, CollectedPickups, ContentId, PlacedPickup, Placements},
+    headless_harness::{SleepMenuChoice, confirm_sleep_choice, open_sleep_menu},
     inventory::{Pickup, PickupArea, pickup_scene, spawn_pickup_with_scene},
     loading::{GameAssets, PendingScene},
     quest::Beacon,
-    save::{EncounterId, LiveRestoreMode, capture_area_records},
+    save::{ActiveBed, CheckpointBed, EncounterId, LiveRestoreMode, RunSave, capture_area_records},
     storage::{RackDisplay, WeaponRackStorage},
     world::{
         AreaInstance, AreaMember, AreaMembers, SessionEntity, build_area, own_in_area, remove_area,
@@ -70,6 +71,163 @@ fn wait_for_area(app: &mut App, instance: Entity) {
             .get::<AreaInstance>(instance)
             .is_some_and(AreaInstance::ready)
     });
+}
+
+const TEST_CATALOG_BED: ContentId = ContentId::new("test_catalog_checkpoint_bed");
+const TEST_CATALOG_BED_NAME: &str = "Test catalog cot";
+const TEST_CATALOG_BED_ANCHOR: [f32; 3] = [10.5, -0.12, -4.4];
+const TEST_CATALOG_BED_ARRIVAL_OFFSET: [f32; 3] = [0.25, 0.20, 1.68];
+const TEST_CATALOG_BED_APPROACH_OFFSET: Vec3 = Vec3::new(0.0, 0.20, 0.85);
+
+fn add_test_catalog_bed(areas: &mut Areas) {
+    areas
+        .areas
+        .iter_mut()
+        .find(|area| area.id == AreaId::NivalisBasin)
+        .expect("Nivalis Basin definition")
+        .beds
+        .push(BedDefinition {
+            id: TEST_CATALOG_BED,
+            name: TEST_CATALOG_BED_NAME.to_owned(),
+            // Near, but not on top of, the shipped tent cot so the real
+            // interaction query selects this test-only catalog definition.
+            anchor_local: TEST_CATALOG_BED_ANCHOR,
+            arrival_offset: TEST_CATALOG_BED_ARRIVAL_OFFSET,
+        });
+}
+
+fn catalog_bed_entity(world: &mut World) -> Entity {
+    world
+        .query::<(Entity, &CheckpointBed)>()
+        .iter(world)
+        .find_map(|(entity, bed)| (bed.0 == TEST_CATALOG_BED).then_some(entity))
+        .expect("test catalog bed is spawned")
+}
+
+fn assert_catalog_bed_owned_by(world: &mut World, bed: Entity, owner: Entity) {
+    assert_eq!(
+        world.get::<AreaMember>(bed),
+        Some(&AreaMember(owner)),
+        "catalog bed belongs to the live Area build"
+    );
+    assert_eq!(
+        world.get::<Name>(bed).map(Name::as_str),
+        Some(TEST_CATALOG_BED_NAME)
+    );
+    let expected_anchor = world
+        .resource::<Areas>()
+        .bed(TEST_CATALOG_BED)
+        .expect("test catalog bed resolves")
+        .anchor;
+    assert_eq!(
+        world
+            .get::<Transform>(bed)
+            .expect("bed transform")
+            .translation,
+        Vec3::from_array(expected_anchor)
+    );
+}
+
+#[test]
+fn catalog_checkpoint_bed_sleeps_saves_recovers_and_tracks_area_lifecycle() {
+    let mut app = game();
+    step_until(&mut app, 10_000, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::Title
+    });
+    add_test_catalog_bed(&mut app.world_mut().resource_mut::<Areas>());
+    load_session(&mut app);
+
+    let initial_area = instance(app.world_mut(), AreaId::NivalisBasin);
+    wait_for_area(&mut app, initial_area);
+    let bed = catalog_bed_entity(app.world_mut());
+    assert_catalog_bed_owned_by(app.world_mut(), bed, initial_area);
+    let (approach, arrival) = {
+        let areas = app.world().resource::<Areas>();
+        let bed = areas
+            .bed(TEST_CATALOG_BED)
+            .expect("test catalog bed resolves");
+        let anchor = Vec3::from_array(bed.anchor);
+        (
+            anchor + TEST_CATALOG_BED_APPROACH_OFFSET,
+            Vec3::from_array(bed.arrival),
+        )
+    };
+
+    // Both checkpoint-menu actions remain available: plain sleep advances
+    // the day without replacing the rollback snapshot, then save publishes
+    // this dynamically cataloged identity as the checkpoint.
+    let day_before = open_sleep_menu(&mut app, approach, TEST_CATALOG_BED_NAME);
+    assert_eq!(app.world().resource::<ActiveBed>().0, Some(bed));
+    confirm_sleep_choice(
+        &mut app,
+        TEST_CATALOG_BED_NAME,
+        SleepMenuChoice::Sleep,
+        day_before,
+    );
+    assert!(
+        app.world().resource::<RunSave>().checkpoint().is_none(),
+        "plain sleep at a checkpoint bed must not create a checkpoint"
+    );
+
+    let day_before = open_sleep_menu(&mut app, approach, TEST_CATALOG_BED_NAME);
+    assert_eq!(app.world().resource::<ActiveBed>().0, Some(bed));
+    confirm_sleep_choice(
+        &mut app,
+        TEST_CATALOG_BED_NAME,
+        SleepMenuChoice::SleepAndSave,
+        day_before,
+    );
+    assert_eq!(
+        app.world()
+            .resource::<RunSave>()
+            .checkpoint()
+            .expect("Sleep and Save writes a checkpoint")
+            .checkpoint_bed(),
+        TEST_CATALOG_BED
+    );
+
+    // Reloading resolves the saved bed through the catalog and makes its
+    // arrival the player's fall-recovery pose.
+    load_session(&mut app);
+    let loaded_area = instance(app.world_mut(), AreaId::NivalisBasin);
+    wait_for_area(&mut app, loaded_area);
+    let loaded_bed = catalog_bed_entity(app.world_mut());
+    assert_catalog_bed_owned_by(app.world_mut(), loaded_bed, loaded_area);
+    let position = app.world().actor_data::<Transform>().translation;
+    assert!(
+        position.xz().distance(arrival.xz()) < 0.15,
+        "checkpoint reload must arrive beside the test bed: {position} vs {arrival}"
+    );
+
+    app.world_mut().actor_data_mut::<Transform>().translation.y = -60.0;
+    step_until(&mut app, 200, |world| {
+        let player = world.actor_data::<Player>();
+        let position = world.actor_data::<Transform>().translation;
+        player.area == AreaId::NivalisBasin
+            && player.grounded
+            && position.xz().distance(arrival.xz()) < 0.15
+    });
+
+    // A real absent-then-reentered Area takes the pickup-free build path.
+    // Its bed is still recreated, owned by the new instance, and removed
+    // by the old instance's linked membership.
+    let bed = catalog_bed_entity(app.world_mut());
+    capture_area_records(app.world_mut(), AreaId::NivalisBasin);
+    remove_area(app.world_mut(), loaded_area);
+    assert!(
+        app.world().get_entity(bed).is_err(),
+        "removing the Area must remove its catalog bed"
+    );
+    let rebuilt = build_area(
+        app.world_mut(),
+        AreaId::NivalisBasin,
+        LiveRestoreMode::Reentry,
+    )
+    .expect("Nivalis Basin rebuilds from its live record");
+    wait_for_area(&mut app, rebuilt);
+    let rebuilt_bed = catalog_bed_entity(app.world_mut());
+    assert_ne!(rebuilt_bed, bed);
+    assert_catalog_bed_owned_by(app.world_mut(), rebuilt_bed, rebuilt);
 }
 
 #[test]

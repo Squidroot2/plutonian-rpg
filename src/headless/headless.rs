@@ -1383,7 +1383,7 @@ fn sleep_away_in_clara_abbey(app: &mut App, deadline: u32) {
     super::wait_for_transfer(app, AreaId::ClaraAbbey);
     let arrival = crate::save::checkpoint_origin(
         app.world().resource::<crate::content::Areas>(),
-        crate::save::CLARA_ABBEY_BED,
+        crate::content::ContentId::new("clara_abbey_bed"),
     )
     .expect("the guest bed is a checkpoint")
     .arrival;

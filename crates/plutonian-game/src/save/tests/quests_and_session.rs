@@ -144,9 +144,11 @@ fn unknown_checkpoint_bed_stays_inspectable_but_cannot_load_or_be_written() {
     assert!(!output.exists());
 
     // A live bed with that identity writes nothing.
-    let stray = world
-        .spawn(CheckpointBed(ContentId::new("no_such_bed")))
-        .id();
+    let stray = crate::save::test_support::spawn_owned_checkpoint_bed(
+        &mut world,
+        AreaId::NivalisBasin,
+        ContentId::new("no_such_bed"),
+    );
     let saves = SaveSlot::open(Some(dir.0.clone())).entries.len();
     interact_with(&mut world, stray);
     assert_eq!(SaveSlot::open(Some(dir.0.clone())).entries.len(), saves);
