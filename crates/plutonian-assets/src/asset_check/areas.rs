@@ -8,6 +8,7 @@ use plutonian_game::runtime::{
         WAGON_WHEEL_PREFIX,
     },
     loading::{OUTPOST_COLLISION_MODEL, OUTPOST_MODEL},
+    world::SKY_NODE_NAMES,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -49,7 +50,79 @@ pub(super) fn check(
     check_repairable_waystones(models, failures);
     check_crossing_models(models, failures);
     if let Some(areas) = areas {
+        check_backdrops(areas, models, failures);
         check_landings(areas, models, failures);
+    }
+}
+
+/// Every Area backdrop model must supply the named sky nodes with non-empty
+/// meshes and a material on every primitive.
+fn check_backdrops(areas: &Areas, models: &Models, failures: &mut Failures) {
+    for definition in &areas.areas {
+        let Some(backdrop) = &definition.backdrop else {
+            continue;
+        };
+        let model_path = backdrop.model.as_str();
+        let Some(model) = models.get(model_path) else {
+            failures.add(
+                model_path,
+                format!("Area {}: backdrop model was not loaded", definition.id),
+            );
+            continue;
+        };
+        for node_name in SKY_NODE_NAMES {
+            let Some(node) = model.node_index(node_name).map(|index| &model.nodes[index]) else {
+                failures.add(
+                    model_path,
+                    format!(
+                        "Area {}: backdrop node {node_name:?} is missing",
+                        definition.id
+                    ),
+                );
+                continue;
+            };
+            let Some(mesh_index) = node.mesh else {
+                failures.add(
+                    model_path,
+                    format!(
+                        "Area {}: backdrop node {node_name:?} has no mesh",
+                        definition.id
+                    ),
+                );
+                continue;
+            };
+            let Some(materials) = model.mesh_primitive_materials.get(mesh_index) else {
+                failures.add(
+                    model_path,
+                    format!(
+                        "Area {}: backdrop node {node_name:?} mesh {mesh_index} is missing",
+                        definition.id
+                    ),
+                );
+                continue;
+            };
+            if materials.is_empty() {
+                failures.add(
+                    model_path,
+                    format!(
+                        "Area {}: backdrop node {node_name:?} mesh has no primitives",
+                        definition.id
+                    ),
+                );
+                continue;
+            }
+            for (primitive_index, material) in materials.iter().enumerate() {
+                if material.is_none_or(|index| index >= model.materials.len()) {
+                    failures.add(
+                        model_path,
+                        format!(
+                            "Area {}: backdrop node {node_name:?} primitive {primitive_index} has no material",
+                            definition.id
+                        ),
+                    );
+                }
+            }
+        }
     }
 }
 
@@ -628,5 +701,98 @@ mod landing_tests {
             "a ceiling under standing height blocks the capsule"
         );
         let _ = landing;
+    }
+
+    fn backdrop_model(nodes: Vec<Node>, primitive_materials: Vec<Vec<Option<usize>>>) -> Model {
+        Model {
+            scenes: vec![],
+            meshes: vec![vec![]; primitive_materials.len()],
+            mesh_primitive_materials: primitive_materials,
+            morph_targets: vec![],
+            materials: vec!["sky_mat".to_owned()],
+            nodes,
+            has_skin: false,
+            has_external_images: false,
+            has_external_buffers: false,
+            animations: vec![],
+            world_triangles: vec![],
+            decode_failures: vec![],
+        }
+    }
+
+    fn sky_node(name: &str, mesh: Option<usize>) -> Node {
+        Node {
+            name: Some(name.to_owned()),
+            transform: super::super::Transform::Trs {
+                translation: [0.0; 3],
+                rotation: [0.0, 0.0, 0.0, 1.0],
+                scale: [1.0; 3],
+            },
+            mesh,
+            children: vec![],
+        }
+    }
+
+    #[test]
+    fn backdrop_checks_report_area_model_and_bad_node() {
+        use plutonian_game::runtime::content::Catalog;
+        let areas_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../data")
+            .join(Areas::PATH.trim_start_matches("data://"));
+        let mut areas: Areas = plutonian_game::runtime::content::read_ron(areas_path)
+            .expect("shipped Area catalog reads");
+        areas.areas.retain(|area| area.id == AreaId::ClaraAbbey);
+        let model_path = areas.areas[0]
+            .backdrop
+            .as_ref()
+            .expect("clara backdrop")
+            .model
+            .clone();
+
+        let cases = [
+            (
+                "missing named node",
+                backdrop_model(vec![sky_node("Polar night", Some(0))], vec![vec![Some(0)]]),
+                "Charon",
+            ),
+            (
+                "empty mesh",
+                backdrop_model(
+                    vec![
+                        sky_node("Polar night", Some(0)),
+                        sky_node("Charon", Some(1)),
+                    ],
+                    vec![vec![], vec![Some(0)]],
+                ),
+                "Polar night",
+            ),
+            (
+                "missing material",
+                backdrop_model(
+                    vec![
+                        sky_node("Polar night", Some(0)),
+                        sky_node("Charon", Some(1)),
+                    ],
+                    vec![vec![Some(0)], vec![None]],
+                ),
+                "Charon",
+            ),
+        ];
+
+        for (label, model, bad_node) in cases {
+            let mut models = Models::new();
+            models.insert(model_path.clone(), model);
+            let mut failures = Failures::default();
+            check_backdrops(&areas, &models, &mut failures);
+            assert!(
+                failures.0.iter().any(|message| {
+                    message.contains("clara_abbey")
+                        && message.contains(&model_path)
+                        && message.contains(bad_node)
+                }),
+                "{label}: expected Area, model and node {bad_node:?} in {:?}",
+                failures.0
+            );
+        }
     }
 }

@@ -145,6 +145,80 @@ fn point_light_definitions_reject_unknown_fields() {
 }
 
 #[test]
+fn backdrop_rejects_invalid_records_with_context() {
+    let base = shipped();
+    assert!(base.expect(AreaId::NivalisBasin).backdrop.is_none());
+    assert!(base.expect(AreaId::ClaraAbbey).backdrop.is_some());
+    assert!(base.expect(AreaId::TrapperRidge).backdrop.is_some());
+
+    let cases: Vec<(&str, Box<dyn Fn(&mut Areas)>, &[&str])> = vec![
+        (
+            "interior backdrop rejected",
+            Box::new(|areas| {
+                area_mut(areas, AreaId::OldRelay).backdrop = Some(AreaBackdropDefinition {
+                    model: "models/outpost.glb".to_owned(),
+                    center_local: [0.0, 0.0, 0.0],
+                });
+            }),
+            &["old_relay", "backdrop", "outdoor"],
+        ),
+        (
+            "bad backdrop model path",
+            Box::new(|areas| {
+                area_mut(areas, AreaId::ClaraAbbey)
+                    .backdrop
+                    .as_mut()
+                    .expect("clara backdrop")
+                    .model = "../outpost.glb".to_owned();
+            }),
+            &["clara_abbey", "backdrop.model", "../outpost.glb"],
+        ),
+        (
+            "nonfinite backdrop center",
+            Box::new(|areas| {
+                area_mut(areas, AreaId::TrapperRidge)
+                    .backdrop
+                    .as_mut()
+                    .expect("trapper backdrop")
+                    .center_local[2] = f32::NAN;
+            }),
+            &["trapper_ridge", "backdrop.center_local"],
+        ),
+        (
+            "overflowing resolved backdrop center",
+            Box::new(|areas| {
+                let clara = area_mut(areas, AreaId::ClaraAbbey);
+                clara.origin[0] = f32::MAX;
+                clara
+                    .backdrop
+                    .as_mut()
+                    .expect("clara backdrop")
+                    .center_local[0] = f32::MAX;
+            }),
+            &["clara_abbey", "backdrop.center_local", "overflowed"],
+        ),
+    ];
+
+    for (label, mutate, needles) in cases {
+        let mut broken = base.clone();
+        mutate(&mut broken);
+        let error = broken.validate().expect_err(label);
+        for needle in needles {
+            assert!(
+                error.contains(needle),
+                "{label}: expected {needle:?} in {error}"
+            );
+        }
+    }
+
+    let extra_field = crate::parse_ron::<AreaBackdropDefinition>(
+        br#"(model: "models/outpost.glb", center_local: (0.0, 0.0, 0.0), extra: true)"#,
+    )
+    .expect_err("backdrop records reject unknown fields");
+    assert!(extra_field.to_string().contains("extra"));
+}
+
+#[test]
 fn story_effects_match_only_the_required_directed_routes() {
     let areas = shipped();
     for binding in REQUIRED_STORY_BINDINGS {

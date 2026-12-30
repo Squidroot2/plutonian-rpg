@@ -33,11 +33,11 @@ mod statuses;
 pub mod test_support;
 
 pub use areas::{
-    AreaDefinition, AreaId, AreaKind, AreaPointLightDefinition, AreaScene, AreaTransition, Areas,
-    BedDefinition, CROSSING_INN_BED, LightingProfileId, MouthHook, MouthInteraction,
-    MouthObstruction, MouthVisual, PointLightProfileDefinition, REQUIRED_MOUTH_HOOKS,
-    REQUIRED_STORY_BINDINGS, RequiredMouthHook, RequiredStoryBinding, ResolvedBed,
-    ResolvedTransition, STARTING_TENT_BED, SheetBorder, StoryEffect, TransitionEnd,
+    AreaBackdropDefinition, AreaDefinition, AreaId, AreaKind, AreaPointLightDefinition, AreaScene,
+    AreaTransition, Areas, BedDefinition, CROSSING_INN_BED, LightingProfileId, MouthHook,
+    MouthInteraction, MouthObstruction, MouthVisual, PointLightProfileDefinition,
+    REQUIRED_MOUTH_HOOKS, REQUIRED_STORY_BINDINGS, RequiredMouthHook, RequiredStoryBinding,
+    ResolvedBed, ResolvedTransition, STARTING_TENT_BED, SheetBorder, StoryEffect, TransitionEnd,
     TransitionMouth,
 };
 pub use backgrounds::{BackgroundId, Backgrounds, StartingInputs, StartingRanks};
