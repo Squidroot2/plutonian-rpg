@@ -54,10 +54,9 @@ impl schemars::JsonSchema for AreaId {
 }
 
 /// Areas Rust mechanics name, so the catalog has to supply each one.
-const HOOKS: [(AreaId, &str); 6] = [
-    (AreaId::NivalisBasin, "the starting and default Area"),
-    (AreaId::OldRelay, "the archive hatch"),
-    (AreaId::WormNest, "the descent burrow"),
+/// The Nivalis Basin, Old Relay and Worm Nest identities are required by
+/// `REQUIRED_STORY_BINDINGS` below.
+const HOOKS: [(AreaId, &str); 3] = [
     (AreaId::InnCellar, "the inn cellar hatch"),
     (AreaId::ClaraAbbey, "the Clara pass"),
     (AreaId::TrapperRidge, "the Trapper's pass"),
@@ -279,6 +278,48 @@ impl ShippedMouth {
     ];
 }
 
+/// A gameplay response selected by one exact directed Area route.
+/// The content crate names the response; gameplay owns its mutation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StoryEffect {
+    EnteredRelay,
+    OfferCavernReport,
+    EnteredWormNest,
+}
+
+/// A required story binding between a shipped transition and its gameplay
+/// response. These declarations are shared by catalog validation and route
+/// selection so authored identities cannot drift apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RequiredStoryBinding {
+    pub transition_id: ContentId,
+    pub source: ShippedMouth,
+    pub destination: AreaId,
+    pub effect: StoryEffect,
+}
+
+/// Story responses that require an exact, validated directed route.
+pub const REQUIRED_STORY_BINDINGS: [RequiredStoryBinding; 3] = [
+    RequiredStoryBinding {
+        transition_id: ContentId::new("old_relay_hatch"),
+        source: ShippedMouth::HATCH,
+        destination: AreaId::OldRelay,
+        effect: StoryEffect::EnteredRelay,
+    },
+    RequiredStoryBinding {
+        transition_id: ContentId::new("old_relay_hatch"),
+        source: ShippedMouth::EXIT,
+        destination: AreaId::NivalisBasin,
+        effect: StoryEffect::OfferCavernReport,
+    },
+    RequiredStoryBinding {
+        transition_id: ContentId::new("worm_nest_burrow"),
+        source: ShippedMouth::WORM_NEST_ENTRANCE,
+        destination: AreaId::WormNest,
+        effect: StoryEffect::EnteredWormNest,
+    },
+];
+
 #[cfg_attr(
     feature = "bevy",
     derive(
@@ -392,6 +433,20 @@ impl Areas {
         self.resolve_end(transition, end).ok()
     }
 
+    /// Select the gameplay response for a resolved directed route, if the
+    /// route matches one of the required story bindings exactly.
+    pub fn story_effect_for(&self, route: &ResolvedTransition<'_>) -> Option<StoryEffect> {
+        REQUIRED_STORY_BINDINGS
+            .iter()
+            .find(|binding| {
+                route.transition_id == binding.transition_id
+                    && route.source_area == binding.source.area
+                    && route.source_portal == binding.source.key
+                    && route.destination == binding.destination
+            })
+            .map(|binding| binding.effect)
+    }
+
     /// Resolve every transition direction in catalog order.
     pub fn resolved_transitions(&self) -> impl Iterator<Item = ResolvedTransition<'_>> + '_ {
         self.transitions.iter().flat_map(|transition| {
@@ -451,7 +506,53 @@ impl Areas {
     pub fn validate(&self) -> Result<(), String> {
         let ids = self.validate_definitions()?;
         self.validate_entrance_chains()?;
-        self.validate_transitions(&ids)
+        self.validate_transitions(&ids)?;
+        self.validate_story_bindings()
+    }
+
+    /// Ensure every required story response still names its transition,
+    /// source mouth and destination in the authored Area catalog.
+    pub fn validate_story_bindings(&self) -> Result<(), String> {
+        for binding in REQUIRED_STORY_BINDINGS {
+            let transition = self
+                .transitions
+                .iter()
+                .find(|transition| transition.id == binding.transition_id)
+                .ok_or_else(|| {
+                    format!(
+                        "Transition {}: required source end {}/{} -> {} is missing",
+                        binding.transition_id,
+                        binding.source.area,
+                        binding.source.key,
+                        binding.destination
+                    )
+                })?;
+            let end = transition
+                .ends
+                .iter()
+                .find(|end| end.area == binding.source.area && end.portal == binding.source.key)
+                .ok_or_else(|| {
+                    format!(
+                        "Transition {}: required source end {}/{} -> {} is missing",
+                        binding.transition_id,
+                        binding.source.area,
+                        binding.source.key,
+                        binding.destination
+                    )
+                })?;
+            let route = self.resolve_end(transition, end)?;
+            if route.destination != binding.destination {
+                return Err(format!(
+                    "Transition {} source {}/{}: destination {} does not match required destination {}",
+                    binding.transition_id,
+                    binding.source.area,
+                    binding.source.key,
+                    route.destination,
+                    binding.destination
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// Check every shipped mouth fixture against the Area catalog in both
@@ -549,6 +650,16 @@ impl Areas {
         for (id, hook) in HOOKS {
             if !ids.contains(&id) {
                 return Err(format!("Area {id}: missing definition required by {hook}"));
+            }
+        }
+        for binding in REQUIRED_STORY_BINDINGS {
+            for area in [binding.source.area, binding.destination] {
+                if !ids.contains(&area) {
+                    return Err(format!(
+                        "Area {area}: missing definition required by Transition {} source {}/{}",
+                        binding.transition_id, binding.source.area, binding.source.key
+                    ));
+                }
             }
         }
         Ok(ids)

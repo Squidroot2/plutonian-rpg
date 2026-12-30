@@ -51,6 +51,12 @@ pub(super) fn old_relay_hatch_gate_and_log_follow_quest_progression() {
             .resource::<QuestJournal>()
             .has_occurred(QuestAction::InspectedSealedHatch)
     );
+    assert!(
+        !app.world()
+            .resource::<QuestJournal>()
+            .has_occurred(QuestAction::EnteredRelay),
+        "a sealed hatch does not apply the entry effect"
+    );
     tap_key(&mut app, KeyCode::KeyE, "e");
 
     let mut journal = app.world_mut().resource_mut::<QuestJournal>();
@@ -68,6 +74,12 @@ pub(super) fn old_relay_hatch_gate_and_log_follow_quest_progression() {
     super::wait_for_transfer(&mut app, AreaId::OldRelay);
     let relay_landing = app.world().actor_data::<Transform>().translation;
     assert_eq!(app.world().actor_data::<Player>().area, AreaId::OldRelay);
+    assert!(
+        app.world()
+            .resource::<QuestJournal>()
+            .has_occurred(QuestAction::EnteredRelay),
+        "the entry effect settles after a successful transfer"
+    );
     assert!((relay_landing.y - (ORIGIN.y + 0.9)).abs() < 0.1);
     assert_eq!(
         gate_passage(&mut app),
@@ -143,6 +155,56 @@ pub(super) fn old_relay_hatch_gate_and_log_follow_quest_progression() {
 
     defeat_and_loot_relay_encounters(&mut app, hushcap);
     leave_and_revisit_relay(&mut app);
+}
+
+#[test]
+fn relay_entry_effect_waits_for_a_clear_landing_and_survives_retry() {
+    let mut app = playing_game();
+    super::power_relay(app.world_mut());
+    place_player(&mut app, HATCH + Vec3::new(0.0, 0.1, 1.35));
+    assert!(
+        !app.world()
+            .resource::<QuestJournal>()
+            .has_occurred(QuestAction::EnteredRelay)
+    );
+
+    tap_key(&mut app, KeyCode::KeyE, "e");
+    assert!(
+        app.world()
+            .resource::<crate::world::transfer::Transfer>()
+            .busy(),
+        "the powered hatch requests a real transfer"
+    );
+    // Requests made while this transfer is busy cannot replace its effect.
+    super::use_dungeon(&mut app, DungeonTarget::Hatch);
+    let blocker = super::outdoor_pass::block_next_landing(
+        &mut app,
+        AreaId::OldRelay,
+        ORIGIN + Vec3::new(0.0, 0.9, -2.65),
+    );
+    super::wait_for_transfer(&mut app, AreaId::NivalisBasin);
+    assert!(app.world().get_entity(blocker).is_err());
+    assert!(
+        !app.world()
+            .resource::<QuestJournal>()
+            .has_occurred(QuestAction::EnteredRelay),
+        "an obstructed landing rolls back without applying the entry effect"
+    );
+    assert_notice(app.world(), NoticeId::OldRelayHatchObstructed);
+    tap_key(&mut app, KeyCode::Escape, "");
+    step_until(&mut app, 100, |world| {
+        !world.resource::<Dialogue>().is_open()
+    });
+
+    place_player(&mut app, HATCH + Vec3::new(0.0, 0.1, 1.35));
+    tap_key(&mut app, KeyCode::KeyE, "e");
+    super::wait_for_transfer(&mut app, AreaId::OldRelay);
+    assert!(
+        app.world()
+            .resource::<QuestJournal>()
+            .has_occurred(QuestAction::EnteredRelay),
+        "retrying through the clear landing applies the entry effect"
+    );
 }
 
 #[test]
@@ -459,6 +521,12 @@ fn leave_and_revisit_relay(app: &mut App) {
             - 2.1)
             .abs()
             < 0.1
+    );
+    assert!(
+        app.world()
+            .resource::<QuestJournal>()
+            .has_occurred(QuestAction::ReturnedThroughRelayHatch),
+        "the Old Relay exit applies its reverse route effect after arrival"
     );
     assert!(
         app.world()
