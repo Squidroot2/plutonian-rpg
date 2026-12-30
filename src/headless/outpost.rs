@@ -1,4 +1,5 @@
 use super::{playing_game, queue_key, sprint_to_waypoint, step_until, tap_key};
+use crate::guard::guard_home;
 use crate::{
     GameState,
     combat::Hit,
@@ -430,7 +431,7 @@ pub(super) fn provoke_guards_and_wait_for_defeat(app: &mut App) {
     let placements = world.resource::<Placements>();
     assert!(
         guards.iter().all(|&(post, position)| {
-            let home = placements.guard_post(post).home();
+            let home = guard_home(placements.guard_post(post));
             position.xz().distance(home.translation.xz()) > 1.0
         }),
         "both guards must leave their posts when Nemi is attacked"
@@ -454,7 +455,7 @@ fn guards_spawn_at_authored_posts_and_return_after_the_shared_alarm() {
         .iter(world)
         .map(|(entity, post, pose, speaker, equipment)| {
             let entry = world.resource::<Placements>().guard_post(*post);
-            let home = entry.home();
+            let home = guard_home(entry);
             assert!(pose.translation.xz().distance(home.translation.xz()) < 0.05);
             assert!(pose.rotation.angle_between(home.rotation).abs() < 0.01);
             assert_eq!(speaker.profile, entry.npc());
@@ -724,7 +725,7 @@ fn watch_training_ground_approach_and_bypasses_are_walkable_without_jumping() {
                 .unwrap_or_else(|| panic!("missing {post:?} guard entity"))
         };
         let entry = app.world().resource::<Placements>().guard_post(post);
-        let approach = entry.home().translation + Vec3::new(1.2, 0.2, 0.0);
+        let approach = guard_home(entry).translation + Vec3::new(1.2, 0.2, 0.0);
         place_player(&mut app, approach);
         assert_eq!(
             app.world().resource::<Nearby>().0,
@@ -764,7 +765,10 @@ fn footing_open_orren(app: &mut App, expected_topic: &str) {
         .world()
         .resource::<Placements>()
         .guard_post(GuardPost::East);
-    place_player(app, entry.home().translation + Vec3::new(1.2, 0.2, 0.0));
+    place_player(
+        app,
+        guard_home(entry).translation + Vec3::new(1.2, 0.2, 0.0),
+    );
     tap_key(app, KeyCode::KeyE, "e");
     assert_eq!(
         app.world().resource::<Dialogue>().selected_topic(),

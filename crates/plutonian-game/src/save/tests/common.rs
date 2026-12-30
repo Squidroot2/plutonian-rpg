@@ -2,6 +2,7 @@ pub(crate) use super::super::test_support::{
     TestDirectory, bed_world, bed_world_with_placements, interact_with,
 };
 pub(crate) use super::super::*;
+use crate::guard::guard_home;
 pub(crate) use crate::trading::RESTOCK_DAYS;
 pub(crate) use crate::{
     attributes::AttributeId,
@@ -1269,7 +1270,7 @@ pub(crate) fn reload_with_placements(
             crate::world::SessionEntity,
             EncounterId::Guard(entry.post()),
             entry.class(),
-            entry.home(),
+            guard_home(entry),
             Health::new(140.0),
             CorpseLoot::new(ItemKind::Scrap, AreaId::NivalisBasin),
             ExperienceReward::new(10),
@@ -1654,7 +1655,7 @@ pub(crate) fn stage_live_people(
     crate::crossing::village::SavedHomebound,
 ) {
     use crate::combat::HealthRecovery;
-    let guard_home = placements.guard_post(GuardPost::West).home();
+    let guard_home = guard_home(placements.guard_post(GuardPost::West));
     let guard_pose = guard_home.translation + Vec3::X * 2.0;
     let guard = world
         .spawn((
@@ -1834,7 +1835,7 @@ pub(crate) fn stage_live_originals(world: &mut World) -> LiveFixture {
         player,
         worm_home,
         moth_home,
-        guard_home: placements.guard_post(GuardPost::West).home(),
+        guard_home: guard_home(placements.guard_post(GuardPost::West)),
         nemi_pose,
         isera_pose,
         vey_pose,

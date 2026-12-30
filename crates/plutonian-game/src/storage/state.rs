@@ -1,3 +1,4 @@
+pub use plutonian_content::ChestId;
 use std::collections::BTreeMap;
 
 use bevy::{gltf::Gltf, prelude::*};
@@ -18,38 +19,6 @@ impl Plugin for StoragePlugin {
             .init_resource::<WeaponRackStorage>()
             .add_observer(spawn_chests)
             .add_systems(Update, sync_rack_display);
-    }
-}
-
-#[derive(
-    Component,
-    Clone,
-    Copy,
-    Debug,
-    PartialEq,
-    Eq,
-    PartialOrd,
-    Ord,
-    VariantArray,
-    bitcode::Encode,
-    bitcode::Decode,
-    serde::Deserialize,
-    serde::Serialize,
-    schemars::JsonSchema,
-)]
-pub enum ChestId {
-    Lamp,
-    Supply,
-    Gear,
-}
-
-impl ChestId {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Lamp => "Lamp chest",
-            Self::Supply => "Supply chest",
-            Self::Gear => "Gear chest",
-        }
     }
 }
 

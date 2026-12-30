@@ -16,11 +16,14 @@ mod areas;
 mod attacks;
 mod backgrounds;
 mod catalog;
+mod chest;
 mod composition;
 mod constraints;
 mod defense_groups;
 mod diagnostic;
+mod encounter;
 mod enemies;
+mod guard_post;
 mod id;
 mod items;
 mod level;
@@ -32,6 +35,7 @@ mod mechanics;
 mod npc_id;
 mod npcs;
 mod pickup;
+mod placements;
 mod powers;
 mod recipes;
 mod shops;
@@ -59,6 +63,7 @@ pub use backgrounds::{BackgroundId, Backgrounds, StartingInputs, StartingRanks};
 pub use catalog::{
     Catalog, catalog_relative_path, is_model_path, parse_ron, positive, read_catalog, read_ron,
 };
+pub use chest::ChestId;
 pub use composition::{
     Entry, ModularCatalog, SourcePath, assemble, compose_from_root, listed_in, parse_entry,
     parse_module,
@@ -69,13 +74,15 @@ pub use constraints::{
 };
 pub use defense_groups::{
     AlarmLifetime, BASIN_PATROL_GROUP, DEFENSE_GROUPS, DefenseGroup, Faction, HUNTING_CAMP_GROUP,
-    OUTPOST_GROUP,
+    OUTPOST_GROUP, alarm_lifetime,
 };
 pub use diagnostic::{CatalogDiagnostic, DiagnosticSeverity};
+pub use encounter::{EncounterClass, EncounterId};
 pub use enemies::{
     CLAN_CASTER_POWERS, ClanCasterConfig, ClanHunterConfig, Enemies, EnemyArchetype, EnemyBehavior,
     EnemyDefinition,
 };
+pub use guard_post::GuardPost;
 pub use id::ContentId;
 pub use items::{
     ConsumableEffect, GearDefinition, ItemDefinition, ItemKind, Items, RangedDetails, RangedStats,
@@ -97,6 +104,11 @@ pub use mechanics::{
 pub use npc_id::NpcId;
 pub use npcs::{FlightProfile, HitQuestAction, NpcRole, Npcs};
 pub use pickup::Pickup;
+pub use placements::{
+    Footprint, GuardPostPlacement, NpcPlacement, NpcRouteDefinition, NpcRouteId,
+    NpcRouteStopDefinition, PickupPlacement, PlacedEncounter, Placements, SPEAKER_HEIGHT_M,
+    SawjawChamber,
+};
 pub use powers::{PowerDefinition, PowerTargeting, Powers};
 pub use recipes::{Recipe, RecipeStack, RecipeStation, Recipes};
 pub use shops::{ShopDefinition, ShopId, Shops};

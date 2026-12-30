@@ -1,4 +1,5 @@
 use super::{FLATS_FLOOR, HOMES};
+use crate::sawjaw::sawjaw_bounds;
 use crate::{
     content::{ContentId, Locations, NpcId, Placements},
     crossing::GATE_CENTER,
@@ -665,7 +666,7 @@ fn check_colony_holds(
 
     let filter = SpatialQueryFilter::from_excluded_entities(bats.iter());
     for (anchor, chamber) in &anchors {
-        let bounds = chamber.bounds();
+        let bounds = sawjaw_bounds(chamber);
         assert!(
             bounds.max_y < anchor.y - 0.69,
             "the flight ceiling must reserve the wingbeat band below hold {anchor}"

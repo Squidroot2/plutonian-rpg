@@ -1,4 +1,5 @@
 use super::common::*;
+use crate::content::starter_stock;
 
 #[test]
 fn authored_ids_round_trip_and_removed_placements_do_not_revive_loot() {
@@ -35,8 +36,7 @@ fn authored_ids_round_trip_and_removed_placements_do_not_revive_loot() {
         "no saved actor overrides its fresh spawn"
     );
 
-    let mut bag = placements
-        .stock(&items)
+    let mut bag = starter_stock(&placements, &items)
         .expect("starter stock")
         .get(crate::storage::ChestId::Gear)
         .clone();

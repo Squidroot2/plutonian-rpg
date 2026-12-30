@@ -1,5 +1,6 @@
 use super::super::{outpost::place_player, playing_game};
 use super::{geometry, petting};
+use crate::guard::guard_home;
 use crate::headless_harness::{
     SleepMenuChoice, encounter, load_session, sleep_through_menu, step_until, tap_key,
 };
@@ -836,7 +837,7 @@ fn watch_residents_walk_home(app: &mut App) {
         assert_eq!(guards.iter(world).count(), GuardPost::VARIANTS.len());
         let placements = world.resource::<Placements>();
         for (post, pose, gait) in guards.iter(world) {
-            let home = placements.guard_post(*post).home();
+            let home = guard_home(placements.guard_post(*post));
             assert_eq!(*gait, NpcGait::Idle);
             assert!(pose.translation.xz().distance(home.translation.xz()) < 0.25);
         }

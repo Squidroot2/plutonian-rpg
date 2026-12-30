@@ -5,6 +5,7 @@ use super::{
 };
 #[cfg(test)]
 use crate::player::PlayerWorldExt as _;
+use crate::sawjaw::sawjaw_bounds;
 use crate::workload::{Counter, count};
 use crate::{
     GameState,
@@ -663,37 +664,7 @@ pub struct EnemyBody {
 #[derive(Component)]
 pub struct RenewedEncounter;
 
-/// How an encounter behaves at renewal, death, and reward time.
-///
-/// Disposable actors are populations: their bodies return with their area,
-/// their corpses clear at sleep, and their kills award repeatable,
-/// level-scaled XP. Consequential actors are individuals: their bodies,
-/// corpses, and contribution credit persist in a checkpoint, and their
-/// one-time reward is gated on player damage.
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum EncounterClass {
-    #[default]
-    Disposable,
-    Consequential,
-}
-
-impl EncounterClass {
-    pub(crate) const fn is_disposable(self) -> bool {
-        matches!(self, Self::Disposable)
-    }
-
-    pub(crate) const fn is_consequential(self) -> bool {
-        matches!(self, Self::Consequential)
-    }
-
-    pub(crate) const fn from_consequential(consequential: bool) -> Self {
-        if consequential {
-            Self::Consequential
-        } else {
-            Self::Disposable
-        }
-    }
-}
+pub use plutonian_content::EncounterClass;
 
 /// Spawn one authored species at `home`, owned by `area`.
 pub fn spawn_variant(
@@ -728,7 +699,7 @@ pub fn spawn_variant(
                 area,
                 class,
                 chamber.floor_y(),
-                chamber.bounds(),
+                sawjaw_bounds(chamber),
             )
         }
         EnemyArchetype::Broodmother => {

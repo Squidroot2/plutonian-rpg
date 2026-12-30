@@ -2,7 +2,7 @@
 //!
 //! Runtime alarm state, observers, and hostility checks live in gameplay.
 
-use crate::{AreaId, ContentId};
+use crate::{AreaId, ContentId, EncounterClass};
 
 /// Who a group belongs to.
 /// Affiliation alone never spreads an alarm from one group to another.
@@ -30,6 +30,15 @@ pub enum AlarmLifetime {
     Permanent,
     /// Until this Area renews its disposable population.
     UntilRenewal(AreaId),
+}
+
+/// The alarm lifetime matching an encounter's renewal rules in `area`.
+pub const fn alarm_lifetime(area: AreaId, class: EncounterClass) -> AlarmLifetime {
+    if class.is_disposable() {
+        AlarmLifetime::UntilRenewal(area)
+    } else {
+        AlarmLifetime::Permanent
+    }
 }
 
 /// The actors that answer one alarm together.

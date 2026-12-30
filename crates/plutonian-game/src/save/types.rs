@@ -90,24 +90,7 @@ pub(crate) struct SleepEffectsSet;
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SleepFadeSet;
 
-#[derive(Component, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum EncounterId {
-    Guard(GuardPost),
-    Added(ContentId),
-}
-
-impl EncounterId {
-    pub fn key(self) -> ContentId {
-        match self {
-            Self::Guard(post) => post.key(),
-            Self::Added(id) => id,
-        }
-    }
-
-    pub(super) fn from_key(id: ContentId) -> Self {
-        GuardPost::from_key(id).map_or(Self::Added(id), Self::Guard)
-    }
-}
+pub use plutonian_content::EncounterId;
 
 #[derive(
     Clone,

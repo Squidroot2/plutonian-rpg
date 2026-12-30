@@ -40,6 +40,8 @@ use save_io::read_save;
 use crate::player::PlayerWorldExt as _;
 use strum::VariantArray;
 
+#[cfg(test)]
+use crate::guard::GuardPost;
 use crate::{
     GameState,
     attributes::{AttributeRanks, DerivedPools, DerivedPoolsItem, ValidatedAllocation},
@@ -61,7 +63,7 @@ use crate::{
         LastDiscovery, LevelGained, VisitedAreas,
     },
     food::Meal,
-    guard::{GuardPost, OUTPOST_GROUP},
+    guard::OUTPOST_GROUP,
     hostility::Hostility,
     interaction::{
         ActiveChest, ActiveRack, CorpseLoot, InteractionSystems, LootTarget, Nearby, Target,

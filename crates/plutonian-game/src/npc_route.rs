@@ -3,7 +3,7 @@
 use crate::{
     GameState,
     combat::Dead,
-    content::NpcId,
+    content::{NpcId, NpcPlacement, NpcRouteDefinition, NpcRouteStopDefinition},
     dialogue::{Dialogue, Screen},
     enemy::{self, GroundMovement, clear_path},
     navigation::{
@@ -55,6 +55,35 @@ impl RouteStop {
             pause_seconds,
         }
     }
+}
+
+/// Build the route for `placement`'s NPC: the home stop (if any)
+/// resolves to that placement's pose, every other stop stands as authored.
+pub fn build_npc_route(definition: &NpcRouteDefinition, placement: &NpcPlacement) -> NpcRoute {
+    let stop = |position: [f32; 2], facing_xz: [f32; 2], pause_seconds| {
+        RouteStop::new(
+            Vec2::from_array(position),
+            Vec3::new(facing_xz[0], 0.0, facing_xz[1]),
+            pause_seconds,
+        )
+    };
+    let stops = definition
+        .stops
+        .iter()
+        .map(|authored| match *authored {
+            NpcRouteStopDefinition::Home { pause_seconds } => stop(
+                [placement.position[0], placement.position[2]],
+                placement.facing_xz,
+                pause_seconds,
+            ),
+            NpcRouteStopDefinition::Point {
+                position,
+                facing_xz,
+                pause_seconds,
+            } => stop(position, facing_xz, pause_seconds),
+        })
+        .collect();
+    NpcRoute::starting_at(definition.area, stops, definition.start_stop)
 }
 
 /// Repeating navigation-mesh walk through an ordered list of stops.
