@@ -74,7 +74,7 @@ mod tests {
             let inputs = backgrounds
                 .starting_inputs(id, items, powers, recipes)
                 .expect("validated starting inputs");
-            let state = build_starting_state(&backgrounds, id, items, powers, recipes);
+            let state = build_starting_state(backgrounds, id, items, powers, recipes);
             for attribute in [
                 AttributeId::Vitality,
                 AttributeId::Endurance,
