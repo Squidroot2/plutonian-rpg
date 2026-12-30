@@ -120,6 +120,20 @@ Do not spend tests on guarantees already provided by construction, the type syst
 (getters, bool-to-enum mappings, arg-parser field reflection, constructor read-backs).
 Round-trip tests belong at the layer that owns the format: one kitchen-sink save round-trip plus focused edge cases (empty selection, unknown IDs, loaded chambers).
 Do not assert optimizations (idle frames doing nothing, unchanged ticks, skipped reformats) unless pinning a named regression mechanism such as [change-detection hygiene](#change-detection-hygiene-for-per-frame-systems) with a comment explaining it.
+When auditing or trimming tests, delete first:
+remove a test whose only claim repeats shipped data, implementation details, or another test,
+and drop any local setup it leaves unused.
+Reserve a typed negative fixture for an invariant that the type system and shipped-catalog validators cannot reject on their own.
+
+## Load shipped data at runtime in tests
+
+Do not compile shipped RON catalogs into test builds with `include_str!` or `include_bytes!`.
+Read shipped single-file catalogs at runtime through `plutonian_content::test_support::read_shipped` (or `read_shipped_text` when patching raw text),
+and modular catalogs through `plutonian_game::content::composition::shipped`,
+which resolve from the manifest-relative repository `data/` root regardless of the shell working directory.
+Reuse the lazy `OnceLock` caches such as `test_items()` and `test_locations()` for read-only lookups,
+and clone into owned local values when a test mutates catalog data.
+Keep `TempDataRoot` for tests that need custom roots or file-failure paths.
 
 ## Drive scenarios through the harness
 

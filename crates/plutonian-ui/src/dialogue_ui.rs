@@ -999,13 +999,6 @@ mod tests {
             .0
     }
 
-    /// The shipped locations, parsed the same way the experience tests
-    /// parse them, so the discovery syncs run against the real catalog.
-    fn shipped_locations() -> plutonian_game::content::Locations {
-        ron::from_str(include_str!("../../../data/locations/catalog.location.ron"))
-            .expect("the shipped locations must parse")
-    }
-
     /// A point farther than every catalogued location's discovery radius
     /// from the origin, so no location can be discovered from there.
     fn far_from_all_locations(locations: &plutonian_game::content::Locations) -> Vec3 {
@@ -1028,7 +1021,7 @@ mod tests {
     fn topics_app() -> (App, Entity) {
         use plutonian_game::{dialogue::Speaker, experience::ExperiencePlugin, world::AreaId};
 
-        let locations = shipped_locations();
+        let locations = plutonian_game::content::test_locations().clone();
         let far = far_from_all_locations(&locations);
         let mut app = dialogue_app();
         app.add_message::<plutonian_game::combat::ConfirmedHit>()

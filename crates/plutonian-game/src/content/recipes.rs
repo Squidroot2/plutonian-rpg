@@ -119,9 +119,7 @@ impl Recipes {
 pub fn test_recipes() -> &'static Recipes {
     static RECIPES: std::sync::OnceLock<Recipes> = std::sync::OnceLock::new();
     RECIPES.get_or_init(|| {
-        let recipes: Recipes =
-            ron::from_str(include_str!("../../../../data/recipes/catalog.recipe.ron"))
-                .expect("bundled recipe catalog");
+        let recipes: Recipes = plutonian_content::test_support::read_shipped();
         recipes
             .validate(crate::content::test_items())
             .expect("bundled recipes are valid");

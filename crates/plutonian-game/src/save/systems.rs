@@ -965,7 +965,6 @@ pub fn reset_session(world: &mut World) {
         checkpoint.as_deref(),
         world.resource::<Npcs>(),
         world.resource::<Placements>(),
-        world.get_resource::<crate::content::WorldRules>(),
         &area_ids,
         &due,
         startup,
@@ -1005,195 +1004,59 @@ pub fn reset_session(world: &mut World) {
     }
 }
 
-pub(super) fn restore_actors(
-    run: Res<RunSave>,
-    (journal, npcs, placements): (Res<QuestJournal>, Res<Npcs>, Res<Placements>),
-    rules: Option<Res<crate::content::WorldRules>>,
-    mut hostility: ResMut<Hostility>,
-    mut nemi: Query<
-        (
-            Entity,
-            &mut Transform,
-            &mut Health,
-            &mut FleeState,
-            &mut ExperienceReward,
-        ),
-        (With<Nemi>, Without<EncounterId>),
-    >,
-    mut encounters: Query<
-        (
-            Entity,
-            &EncounterId,
-            &mut Transform,
-            &mut Health,
-            &mut CorpseLoot,
-            &mut ExperienceReward,
-            &EncounterClass,
-            Has<crate::sawjaw::Sawjaw>,
-        ),
-        Without<Nemi>,
-    >,
-    mut stationed_speakers: Query<
-        (
-            Entity,
-            &NpcId,
-            &mut Transform,
-            &mut Health,
-            &mut FleeState,
-            Option<&mut CorpseLoot>,
-            Option<&mut Inventory>,
-        ),
-        (With<NpcId>, Without<Nemi>, Without<EncounterId>),
-    >,
-    quest_targets: Query<(Entity, &Target)>,
-    mut merchants: Query<&mut Merchant>,
-    mut shop_unlocks: ResMut<ShopUnlocks>,
-    mut commands: Commands,
-    mut statuses: Query<&mut ActorStatuses>,
-    mut relevances: Query<&mut crate::simulation_level::ActorRelevance>,
-    mut event_log: Option<ResMut<StatusEventLog>>,
-) {
-    for mut relevance in &mut relevances {
+pub(super) fn restore_actors(world: &mut World) {
+    for mut relevance in world
+        .query::<&mut crate::simulation_level::ActorRelevance>()
+        .iter_mut(world)
+    {
         *relevance = crate::simulation_level::ActorRelevance::active();
     }
     // Restoration starts clean even when actors are reused: checkpoints
     // omit temporary statuses, so every resident actor's instances,
     // reservations, and cooldowns clear and learned triggers are ready,
     // whatever state the reused entities carried into the load.
-    for mut actor_statuses in &mut statuses {
+    for mut actor_statuses in world.query::<&mut ActorStatuses>().iter_mut(world) {
         if !actor_statuses.is_empty() {
             actor_statuses.clear();
         }
     }
-    if let Some(log) = event_log.as_deref_mut() {
+    if let Some(mut log) = world.get_resource_mut::<StatusEventLog>() {
         log.clear();
     }
-    commands.trigger(crate::consumables::ClearTransientBombs);
-    let Some(save) = run.checkpoint() else {
-        return;
-    };
-    shop_unlocks.replace(save.world.unlocked_shops.clone());
-    if let Ok((entity, mut transform, mut health, mut nemi, mut reward)) = nemi.single_mut() {
-        if let Some(saved) = save.actors.npcs.get(&NpcId::Nemi) {
-            saved.restore(
-                &mut transform,
-                &mut health,
-                &mut nemi,
-                &mut commands.entity(entity),
-            );
+    world.trigger(crate::consumables::ClearTransientBombs);
+    world.resource_scope(|world, run: Mut<RunSave>| {
+        if let Some(save) = run.checkpoint() {
+            restore_checkpoint(world, save);
         }
-        reward.player_contributed = save
-            .actors
-            .experience
-            .npc_contributions
-            .contains(&NpcId::Nemi);
-    }
-    for (entity, &id, mut transform, mut health, mut flee, mut loot, mut bag) in
-        &mut stationed_speakers
-    {
-        if npcs.persists_in_checkpoint(id)
-            && !NpcId::CARAVAN.contains(&id)
-            && let Some(saved) = save.actors.npcs.get(&id)
-            && saved
-                .authored_post(id, &placements, rules.as_deref())
-                .is_none()
-        {
-            saved.restore(
-                &mut transform,
-                &mut health,
-                &mut flee,
-                &mut commands.entity(entity),
-            );
-            if let Some(loot) = &mut loot {
-                if saved.actor.dead {
-                    saved.corpse_loot.apply_to(loot);
-                    // The fresh catalog loadout still carries the
-                    // holder's unique item; the saved corpse stacks
-                    // are now authoritative, so no second copy may
-                    // ride in the dead holder's bag. The bag copy
-                    // goes whenever the item was already issued to
-                    // the player or the corpse stacks carry it.
-                    if let Some(bag) = &mut bag {
-                        let duplicates: Vec<ItemKind> = bag
-                            .entries()
-                            .map(|entry| entry.item)
-                            .filter(|&item| {
-                                journal.is_unique_item_issued(item)
-                                    || saved
-                                        .corpse_loot
-                                        .stacks
-                                        .iter()
-                                        .any(|stack| stack.item == item)
-                            })
-                            .collect::<std::collections::BTreeSet<_>>()
-                            .into_iter()
-                            .collect();
-                        for item in duplicates {
-                            // The whole rebuilt bag quantity goes:
-                            // the saved corpse stacks are
-                            // authoritative for every copy.
-                            let quantity = bag.count(item);
-                            assert!(
-                                bag.remove(item, quantity),
-                                "the catalogued holder carries {item} until it is issued"
-                            );
-                        }
-                    }
-                } else {
-                    SavedCorpseLoot::default().apply_to(loot);
-                }
-            }
-        }
-    }
+    });
+    world.flush();
+}
+
+fn restore_checkpoint(world: &mut World, save: &Snapshot) {
+    world
+        .resource_mut::<ShopUnlocks>()
+        .replace(save.world.unlocked_shops.clone());
+    restore_checkpoint_actors(world, save);
     let clock = RespawnClock::from_world(&save.world);
+    let mut hostility = world.resource_mut::<Hostility>();
     hostility.clone_from(&save.world.hostile_groups);
     hostility.renew(|area| clock.due(area));
-    for (entity, id, mut transform, mut health, mut loot, mut reward, class, sawjaw) in
-        &mut encounters
-    {
-        // A due area rebuilds its disposable population from freshly spawned
-        // actors. Consequential individuals keep their saved state regardless.
-        if class.is_disposable() && clock.due(loot.area) {
-            continue;
-        }
-        if let Some(encounter) = save.actors.encounters.get(id) {
-            // Keep guards at their posts and living Sawjaws at the current holds.
-            // A saved roost may belong to a chamber that has since moved.
-            if (sawjaw || matches!(id, EncounterId::Guard(_))) && !encounter.actor.dead {
-                health.restore();
-            } else {
-                encounter
-                    .actor
-                    .restore(&mut transform, &mut health, &mut commands.entity(entity));
-            }
-            reward.player_contributed = class.is_consequential()
-                && save.actors.experience.encounter_contributions.contains(id);
-            if encounter.actor.dead {
-                match save.actors.corpse_loot.get(id) {
-                    Some(saved_loot) if !saved_loot.is_empty() => {
-                        saved_loot.apply_to(&mut loot);
-                    }
-                    // No un-hide here: reset_session despawns every
-                    // SessionEntity root on entering Loading, so restore
-                    // always runs against freshly spawned visible actors.
-                    _ => {
-                        SavedCorpseLoot::default().apply_to(&mut loot);
-                        commands.entity(entity).insert(Visibility::Hidden);
-                    }
-                }
-            }
-        }
-    }
-    for mut merchant in &mut merchants {
+    for mut merchant in world.query::<&mut Merchant>().iter_mut(world) {
         if let Some(saved) = save.merchants.get(&merchant.id()) {
             merchant.apply_saved(saved);
         }
     }
-    if journal.has_occurred(QuestAction::RecoveredCore) {
-        for (entity, &target) in &quest_targets {
-            if target == Target::Core {
-                commands.entity(entity).despawn();
-            }
+    if world
+        .resource::<QuestJournal>()
+        .has_occurred(QuestAction::RecoveredCore)
+    {
+        let cores: Vec<Entity> = world
+            .query::<(Entity, &Target)>()
+            .iter(world)
+            .filter_map(|(entity, &target)| (target == Target::Core).then_some(entity))
+            .collect();
+        for entity in cores {
+            world.despawn(entity);
         }
     }
 }

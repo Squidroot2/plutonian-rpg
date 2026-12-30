@@ -1,3 +1,6 @@
+use super::sections::{
+    ActorRecord, ActorRestore, CapturedActor, RestoreHealth, encounter_restore, npc_restore,
+};
 use super::*;
 use crate::{
     combat::{HealthRecovery, RestoredCorpse},
@@ -7,61 +10,28 @@ use crate::{
     },
     enemy::{CorpseDrop, SavedCorpseDrop},
     gullet_moth::{BoundedFlight, CORPSE_GROUND_OFFSET},
-    sawjaw::{CORPSE_GROUND_OFFSET as SAWJAW_CORPSE_GROUND_OFFSET, SawjawFlight},
+    sawjaw::{CORPSE_GROUND_OFFSET as SAWJAW_CORPSE_GROUND_OFFSET, Sawjaw, SawjawFlight},
 };
 
-/// Exact live state of one actor at the moment its Area went absent.
-///
-/// Health is part of the record because a bed checkpoint deliberately
-/// stores living actors at full health instead; the live record keeps the
-/// wound so a failed transfer can rebuild the source unchanged.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct LiveActor {
-    pub(super) position: [f32; 3],
-    pub(super) rotation: [f32; 4],
-    /// Captured with the rest of the actor transform so restoration
-    /// rebuilds it exactly. Appearance scale is not part of it: that lives
-    /// on the visual child, derived from the catalog profile at spawn.
-    pub(super) scale: [f32; 3],
-    pub(super) health: f64,
-    pub(super) maximum: f64,
-    pub(super) dead: bool,
-    /// Remaining delay before natural recovery resumes, so a failed
-    /// transfer does not shorten or extend it.
-    pub(super) recovery_wait: Option<std::time::Duration>,
-}
-
-impl LiveActor {
-    fn capture(
-        transform: &Transform,
-        health: &Health,
-        dead: bool,
-        recovery: Option<&HealthRecovery>,
-    ) -> Self {
-        Self {
-            position: transform.translation.to_array(),
-            rotation: transform.rotation.to_array(),
-            scale: transform.scale.to_array(),
-            health: health.current(),
-            maximum: health.maximum(),
-            dead,
-            recovery_wait: recovery.map(HealthRecovery::wait),
-        }
-    }
-
-    fn saved(&self) -> SavedActor {
-        SavedActor {
-            position: self.position,
-            rotation: self.rotation,
-            dead: self.dead,
-        }
-    }
+fn capture_actor(
+    transform: &Transform,
+    health: &Health,
+    dead: bool,
+    recovery: Option<&HealthRecovery>,
+) -> ActorRecord {
+    ActorRecord::Captured(CapturedActor {
+        pose: SavedActor::capture(transform, dead),
+        scale: transform.scale.to_array(),
+        health: health.current(),
+        maximum: health.maximum(),
+        recovery_wait: recovery.map(HealthRecovery::wait),
+    })
 }
 
 /// One encounter's live record, keyed by its stable encounter ID.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct LiveEncounter {
-    pub(super) actor: LiveActor,
+    pub(super) actor: ActorRecord,
     pub(super) class: EncounterClass,
     pub(super) corpse_loot: SavedCorpseLoot,
     pub(super) player_contributed: bool,
@@ -73,7 +43,7 @@ pub(super) struct LiveEncounter {
 /// One named NPC's live record, keyed by its stable NPC ID.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct LiveNpc {
-    pub(super) actor: LiveActor,
+    pub(super) actor: ActorRecord,
     pub(super) flee: SavedFleeState,
     /// Remaining corpse contents while the NPC is dead (the innkeeper's
     /// unlooted cellar key and other contents); empty while living.
@@ -89,11 +59,6 @@ pub(super) struct LiveNpc {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct LiveAreaState {
     pub(super) encounters: BTreeMap<EncounterId, LiveEncounter>,
-    /// These records still use checkpoint pose and full-health semantics.
-    checkpoint_encounters: BTreeSet<EncounterId>,
-    /// NPC records seeded from a checkpoint rather than captured live;
-    /// restored living at full health like checkpoint encounters.
-    checkpoint_npcs: BTreeSet<NpcId>,
     /// Remaining loose pickup stacks in this Area, keyed by nothing but
     /// their stack, owning Area, and pose: loose pickups have no stable
     /// ID, so identical stacks at one pose stay distinct entries.
@@ -126,8 +91,6 @@ fn default_state() -> &'static LiveAreaState {
     static DEFAULT: std::sync::LazyLock<LiveAreaState> =
         std::sync::LazyLock::new(|| LiveAreaState {
             encounters: BTreeMap::new(),
-            checkpoint_encounters: BTreeSet::new(),
-            checkpoint_npcs: BTreeSet::new(),
             pickups: Vec::new(),
             npcs: BTreeMap::new(),
             merchants: BTreeMap::new(),
@@ -166,7 +129,7 @@ impl LiveAreaRecords {
                 continue;
             }
             for (id, record) in &self.state(area).encounters {
-                if record.actor.dead
+                if record.actor.dead()
                     && let EncounterId::Added(content) = id
                 {
                     defeated.insert(*content);
@@ -188,7 +151,6 @@ impl LiveAreaRecords {
         checkpoint: Option<&Snapshot>,
         npcs: &Npcs,
         placements: &Placements,
-        rules: Option<&crate::content::WorldRules>,
         area_ids: &[AreaId],
         due: &[AreaId],
         startup: AreaId,
@@ -220,47 +182,19 @@ impl LiveAreaRecords {
             }))
             .filter(|(_, _, area)| *area != startup)
         {
-            let Some(saved) = save.actors.encounters.get(&id) else {
-                continue;
-            };
             if class.is_disposable() && due.contains(&area) {
                 continue;
             }
-            let state = records.state_mut(area);
-            state.checkpoint_encounters.insert(id);
-            state.encounters.insert(
-                id,
-                LiveEncounter {
-                    actor: LiveActor {
-                        position: saved.actor.position,
-                        rotation: saved.actor.rotation,
-                        scale: Vec3::ONE.to_array(),
-                        health: 0.0,
-                        maximum: 0.0,
-                        dead: saved.actor.dead,
-                        recovery_wait: None,
-                    },
-                    class,
-                    corpse_loot: save
-                        .actors
-                        .corpse_loot
-                        .get(&id)
-                        .cloned()
-                        .unwrap_or_default(),
-                    player_contributed: save
-                        .actors
-                        .experience
-                        .encounter_contributions
-                        .contains(&id),
-                    corpse_drop: None,
-                },
-            );
+            if let Some(record) = checkpoint_encounter(save, id, class) {
+                records.state_mut(area).encounters.insert(id, record);
+            }
         }
-        for (&id, saved) in &save.actors.npcs {
+        for &id in save.actors.npcs.keys() {
             let area = npcs.area(id);
-            if area != startup {
-                let contributed = save.actors.experience.npc_contributions.contains(&id);
-                records.seed_npc(area, (id, saved), contributed, placements, rules);
+            if area != startup
+                && let Some(record) = checkpoint_npc(save, id)
+            {
+                records.state_mut(area).npcs.insert(id, record);
             }
         }
         // Seed merchants in absent Areas before their first build restores them.
@@ -274,40 +208,6 @@ impl LiveAreaRecords {
             }
         }
         records
-    }
-
-    /// Seed an absent Area with one checkpoint NPC record for its first
-    /// build to restore.
-    fn seed_npc(
-        &mut self,
-        area: AreaId,
-        (id, saved): (NpcId, &SavedNpc),
-        player_contributed: bool,
-        placements: &Placements,
-        rules: Option<&crate::content::WorldRules>,
-    ) {
-        let state = self.state_mut(area);
-        state.checkpoint_npcs.insert(id);
-        state.npcs.insert(
-            id,
-            LiveNpc {
-                actor: LiveActor {
-                    position: saved
-                        .authored_post(id, placements, rules)
-                        .map_or(saved.actor.position, |post| post.to_array()),
-                    rotation: saved.actor.rotation,
-                    scale: Vec3::ONE.to_array(),
-                    health: 0.0,
-                    maximum: 0.0,
-                    dead: saved.actor.dead,
-                    recovery_wait: None,
-                },
-                flee: saved.flee.clone(),
-                corpse_loot: saved.corpse_loot.clone(),
-                player_contributed,
-                homebound: None,
-            },
-        );
     }
 
     /// Apply one sleep turnover to absent records: heal every living
@@ -331,13 +231,13 @@ impl LiveAreaRecords {
             let absent = self.is_absent(area);
             let state = self.state_mut(area);
             for record in state.encounters.values_mut() {
-                heal_record(&mut record.actor);
-                if record.actor.dead && record.class.is_disposable() {
+                record.actor.heal();
+                if record.actor.dead() && record.class.is_disposable() {
                     record.corpse_loot.clear();
                 }
             }
             for record in state.npcs.values_mut() {
-                heal_record(&mut record.actor);
+                record.actor.heal();
             }
             for merchant in state.merchants.values_mut() {
                 merchant.restock_if_due(next_day);
@@ -346,9 +246,6 @@ impl LiveAreaRecords {
                 state
                     .encounters
                     .retain(|_, record| !record.class.is_disposable());
-                state
-                    .checkpoint_encounters
-                    .retain(|id| state.encounters.contains_key(id));
             }
             if absent {
                 for entry in placements.renewing_pickups(area) {
@@ -377,7 +274,7 @@ impl LiveAreaRecords {
                 builder.project_encounter(
                     EncounterInput {
                         id,
-                        actor: record.actor.saved(),
+                        actor: record.actor.saved().clone(),
                         area,
                         class: record.class,
                         loot: Some(LootRef::Saved(&record.corpse_loot)),
@@ -390,7 +287,7 @@ impl LiveAreaRecords {
                 builder.project_npc(
                     NpcInput {
                         id,
-                        actor: record.actor.saved(),
+                        actor: record.actor.saved().clone(),
                         flee: std::borrow::Cow::Borrowed(&record.flee),
                         loot: Some(LootRef::Saved(&record.corpse_loot)),
                         player_contributed: record.player_contributed,
@@ -428,10 +325,38 @@ impl LiveAreaRecords {
     }
 }
 
-fn heal_record(actor: &mut LiveActor) {
-    if !actor.dead {
-        actor.health = actor.maximum;
-    }
+/// The record one checkpoint holds for an encounter, if any.
+fn checkpoint_encounter(
+    save: &Snapshot,
+    id: EncounterId,
+    class: EncounterClass,
+) -> Option<LiveEncounter> {
+    let saved = save.actors.encounters.get(&id)?;
+    Some(LiveEncounter {
+        actor: ActorRecord::Checkpoint(saved.actor.clone()),
+        class,
+        corpse_loot: save
+            .actors
+            .corpse_loot
+            .get(&id)
+            .cloned()
+            .unwrap_or_default(),
+        player_contributed: class.is_consequential()
+            && save.actors.experience.encounter_contributions.contains(&id),
+        corpse_drop: None,
+    })
+}
+
+/// The record one checkpoint holds for a named NPC, if any.
+fn checkpoint_npc(save: &Snapshot, id: NpcId) -> Option<LiveNpc> {
+    let saved = save.actors.npcs.get(&id)?;
+    Some(LiveNpc {
+        actor: ActorRecord::Checkpoint(saved.actor.clone()),
+        flee: saved.flee.clone(),
+        corpse_loot: saved.corpse_loot.clone(),
+        player_contributed: save.actors.experience.npc_contributions.contains(&id),
+        homebound: None,
+    })
 }
 
 /// Record the named NPCs who live in `area`. Travelling caravan villagers
@@ -457,7 +382,7 @@ fn capture_npc_records(world: &mut World, area: AreaId, state: &mut LiveAreaStat
         state.npcs.insert(
             *id,
             LiveNpc {
-                actor: LiveActor::capture(transform, health, dead, recovery),
+                actor: capture_actor(transform, health, dead, recovery),
                 flee: flee.map_or_else(|| FleeState::civilian().snapshot(), FleeState::snapshot),
                 corpse_loot: match loot {
                     Some(loot) if dead && !loot.is_empty() => SavedCorpseLoot::from_live(loot),
@@ -502,7 +427,7 @@ pub fn capture_area_records(world: &mut World, area: AreaId) {
                 state.encounters.insert(
                     *id,
                     LiveEncounter {
-                        actor: LiveActor::capture(transform, health, dead, recovery),
+                        actor: capture_actor(transform, health, dead, recovery),
                         class: *class,
                         corpse_loot: SavedCorpseLoot::from_live(loot),
                         player_contributed: reward.player_contributed,
@@ -605,8 +530,57 @@ fn restore_encounters(world: &mut World, state: &LiveAreaState, mode: LiveRestor
             .encounters
             .get(&id)
             .expect("record found while collecting entities");
-        let checkpoint = state.checkpoint_encounters.contains(&id);
-        restore_encounter_entity(world, entity, record, checkpoint, regenerates, mode);
+        restore_encounter_entity(world, entity, record, regenerates, mode);
+    }
+}
+
+/// Apply a checkpoint to the startup Area's freshly spawned actors through
+/// the same decisions a later first visit uses. Caravan residents are left
+/// to the convoy's spawn hooks.
+pub(super) fn restore_checkpoint_actors(world: &mut World, save: &Snapshot) {
+    // The mode only affects captured records, never a checkpoint seed.
+    let mode = LiveRestoreMode::Reentry;
+    let clock = RespawnClock::from_world(&save.world);
+    let encounters: Vec<(Entity, EncounterId, EncounterClass, bool)> = world
+        .query_filtered::<(
+            Entity,
+            &EncounterId,
+            &EncounterClass,
+            &CorpseLoot,
+            Has<HealthRecovery>,
+        ), Without<Nemi>>()
+        .iter(world)
+        // A due area rebuilds its disposable population from freshly spawned
+        // actors. Consequential individuals keep their saved state regardless.
+        .filter(|(_, _, class, loot, _)| !(class.is_disposable() && clock.due(loot.area)))
+        .map(|(entity, &id, &class, _, regenerates)| (entity, id, class, regenerates))
+        .collect();
+    for (entity, id, class, regenerates) in encounters {
+        if let Some(record) = checkpoint_encounter(save, id, class) {
+            restore_encounter_entity(world, entity, &record, regenerates, mode);
+        }
+    }
+    let mut speakers: Vec<(Entity, NpcId, bool)> = world
+        .query_filtered::<(Entity, &NpcId, Has<HealthRecovery>), (
+            With<FleeState>,
+            Without<Nemi>,
+            Without<EncounterId>,
+        )>()
+        .iter(world)
+        .map(|(entity, &id, regenerates)| (entity, id, regenerates))
+        .collect();
+    let npcs = world.resource::<Npcs>();
+    speakers.retain(|&(_, id, _)| npcs.persists_in_checkpoint(id) && !NpcId::CARAVAN.contains(&id));
+    if let Ok((entity, regenerates)) = world
+        .query_filtered::<(Entity, Has<HealthRecovery>), (With<Nemi>, Without<EncounterId>)>()
+        .single(world)
+    {
+        speakers.push((entity, NpcId::Nemi, regenerates));
+    }
+    for (entity, id, regenerates) in speakers {
+        if let Some(record) = checkpoint_npc(save, id) {
+            restore_npc_entity(world, entity, id, &record, regenerates, mode);
+        }
     }
 }
 
@@ -614,36 +588,31 @@ fn restore_encounter_entity(
     world: &mut World,
     entity: Entity,
     record: &LiveEncounter,
-    checkpoint: bool,
     regenerates: bool,
     mode: LiveRestoreMode,
 ) {
-    let actor = &record.actor;
-    // Living actors keep the freshly spawned transform on successful
-    // Area re-entry: it already sits at the authored post, corrected
-    // against the terrain. Writing the raw catalog pose over it
-    // would discard that grounding. Recovery and corpses take the
-    // exact captured pose instead.
-    // Living Sawjaws resume roosting even when the checkpoint was made
-    // in another area. Their old hold may no longer exist.
-    let keep_fresh_pose = mode == LiveRestoreMode::Reentry
-        && !actor.dead
-        && (!checkpoint || world.get::<SawjawFlight>(entity).is_some());
-    let corpse_drop = if actor.dead {
+    let holds_post = matches!(
+        world.get::<EncounterId>(entity),
+        Some(EncounterId::Guard(_))
+    ) || world.get::<Sawjaw>(entity).is_some()
+        || world.get::<SawjawFlight>(entity).is_some();
+    let restore = encounter_restore(&record.actor, holds_post, regenerates, mode);
+    let dead = record.actor.dead();
+    let corpse_drop = if dead {
         match &record.corpse_drop {
             Some(saved) => Some(saved.to_drop()),
             None => {
-                let captured_y = Vec3::from_array(actor.position).y;
+                let recorded_y = record.actor.saved().position[1];
                 world
                     .get::<BoundedFlight>(entity)
                     .and_then(|flight| {
-                        (captured_y > flight.floor_y() + CORPSE_GROUND_OFFSET)
-                            .then(|| flight.corpse_drop(flight.floor_y(), captured_y))
+                        (recorded_y > flight.floor_y() + CORPSE_GROUND_OFFSET)
+                            .then(|| flight.corpse_drop(flight.floor_y(), recorded_y))
                     })
                     .or_else(|| {
                         world.get::<SawjawFlight>(entity).and_then(|flight| {
-                            (captured_y > flight.floor_y() + SAWJAW_CORPSE_GROUND_OFFSET)
-                                .then(|| flight.corpse_drop(flight.floor_y(), captured_y))
+                            (recorded_y > flight.floor_y() + SAWJAW_CORPSE_GROUND_OFFSET)
+                                .then(|| flight.corpse_drop(flight.floor_y(), recorded_y))
                         })
                     })
             }
@@ -651,42 +620,53 @@ fn restore_encounter_entity(
     } else {
         None
     };
-    if !keep_fresh_pose && let Some(mut transform) = world.get_mut::<Transform>(entity) {
-        *transform = actor_transform(actor);
+    apply_actor_restore(world, entity, restore);
+    let mut commands = world.entity_mut(entity);
+    if let Some(drop) = corpse_drop {
+        commands.insert(drop);
     }
-    if let Some(mut health) = world.get_mut::<Health>(entity) {
-        if actor.dead {
-            health.set_current(0.0);
-        } else if checkpoint || (mode == LiveRestoreMode::Reentry && regenerates) {
-            health.restore();
-        } else {
-            health.set_current(actor.health);
+    if dead && record.corpse_loot.is_empty() {
+        commands.insert(Visibility::Hidden);
+    }
+    if restore.replace_loot
+        && let Some(mut loot) = world.get_mut::<CorpseLoot>(entity)
+    {
+        record.corpse_loot.apply_to(&mut loot);
+    }
+    if let Some(mut reward) = world.get_mut::<ExperienceReward>(entity) {
+        reward.player_contributed = record.player_contributed;
+    }
+}
+
+/// Write the pose, health, recovery delay, death flags and collider an
+/// actor's restore decision carries.
+fn apply_actor_restore(world: &mut World, entity: Entity, restore: ActorRestore) {
+    if let Some(pose) = restore.pose
+        && let Some(mut transform) = world.get_mut::<Transform>(entity)
+    {
+        transform.translation = pose.position;
+        transform.rotation = pose.rotation;
+        if let Some(scale) = pose.scale {
+            transform.scale = scale;
         }
     }
-    if !actor.dead
-        && mode == LiveRestoreMode::Recovery
-        && let Some(wait) = actor.recovery_wait
+    if let Some(mut health) = world.get_mut::<Health>(entity) {
+        match restore.health {
+            RestoreHealth::Dead => health.set_current(0.0),
+            RestoreHealth::Full => health.restore(),
+            RestoreHealth::Wounded(current) => health.set_current(current),
+        }
+    }
+    if let Some(wait) = restore.recovery_wait
         && let Some(mut recovery) = world.get_mut::<HealthRecovery>(entity)
     {
         recovery.set_wait(wait);
     }
     let mut commands = world.entity_mut(entity);
-    if actor.dead {
+    if restore.health == RestoreHealth::Dead {
         commands.insert((Dead, RestoredCorpse)).remove::<Collider>();
-        if let Some(drop) = corpse_drop {
-            commands.insert(drop);
-        }
-        if record.corpse_loot.is_empty() {
-            commands.insert(Visibility::Hidden);
-        }
     } else {
         commands.remove::<(Dead, RestoredCorpse)>();
-    }
-    if let Some(mut loot) = world.get_mut::<CorpseLoot>(entity) {
-        record.corpse_loot.apply_to(&mut loot);
-    }
-    if let Some(mut reward) = world.get_mut::<ExperienceReward>(entity) {
-        reward.player_contributed = record.player_contributed;
     }
 }
 
@@ -708,8 +688,7 @@ fn restore_npcs(world: &mut World, state: &LiveAreaState, mode: LiveRestoreMode)
             .npcs
             .get(&id)
             .expect("record found while collecting entities");
-        let checkpoint = state.checkpoint_npcs.contains(&id);
-        restore_npc_entity(world, entity, id, record, checkpoint, regenerates, mode);
+        restore_npc_entity(world, entity, id, record, regenerates, mode);
     }
 }
 
@@ -718,42 +697,22 @@ fn restore_npc_entity(
     entity: Entity,
     id: NpcId,
     record: &LiveNpc,
-    checkpoint: bool,
     regenerates: bool,
     mode: LiveRestoreMode,
 ) {
-    let actor = &record.actor;
-    // A calm living patroller restarts at their authored post on
-    // re-entry (the fresh spawn pose), as on checkpoint restore:
-    // route progress is transient. Corpses, mid-flight poses, and
-    // NPCs no world rule assigns a route keep the captured pose.
-    let reset_to_authored_post = mode == LiveRestoreMode::Reentry
-        && !actor.dead
-        && record.flee.is_calm()
-        && world
-            .get_resource::<crate::content::WorldRules>()
-            .is_some_and(|rules| rules.assigns_route_to(id));
-    if !reset_to_authored_post && let Some(mut transform) = world.get_mut::<Transform>(entity) {
-        *transform = actor_transform(actor);
-    }
-    if let Some(mut health) = world.get_mut::<Health>(entity) {
-        if actor.dead {
-            health.set_current(0.0);
-        } else if checkpoint || (mode == LiveRestoreMode::Reentry && regenerates) {
-            health.restore();
-        } else {
-            health.set_current(actor.health);
-        }
-    }
-    if !actor.dead
-        && mode == LiveRestoreMode::Recovery
-        && let Some(wait) = actor.recovery_wait
-        && let Some(mut recovery) = world.get_mut::<HealthRecovery>(entity)
-    {
-        recovery.set_wait(wait);
-    }
+    let dead = record.actor.dead();
+    let restore = npc_restore(
+        &record.actor,
+        id,
+        &record.flee,
+        world.get_resource::<crate::content::WorldRules>(),
+        regenerates,
+        mode,
+    );
+    apply_actor_restore(world, entity, restore);
     let mut behaviors = world.resource::<Npcs>().hit_behaviors(id);
-    if !reset_to_authored_post {
+    // An actor kept at its fresh pose also keeps its fresh, calm flight state.
+    if restore.pose.is_some() {
         if let Some(mut flee) = world.get_mut::<FleeState>(entity) {
             flee.restore(&record.flee);
         } else if let Some(flee) = &mut behaviors.flee {
@@ -769,19 +728,17 @@ fn restore_npc_entity(
     if let Some(mut reward) = world.get_mut::<ExperienceReward>(entity) {
         reward.player_contributed = record.player_contributed;
     }
-    if let Some(mut loot) = world.get_mut::<CorpseLoot>(entity) {
-        if actor.dead {
-            record.corpse_loot.apply_to(&mut loot);
-        } else {
-            SavedCorpseLoot::default().apply_to(&mut loot);
-        }
+    if restore.replace_loot
+        && let Some(mut loot) = world.get_mut::<CorpseLoot>(entity)
+    {
+        record.corpse_loot.apply_to(&mut loot);
     }
-    // As on checkpoint restore, a rebuilt dead holder's fresh
+    // A rebuilt dead holder's fresh
     // catalog bag must not hide a second copy of its unique item
     // beside the corpse stacks: the bag copy goes whenever the item
     // was already issued to the player or the saved corpse stacks
     // already carry it, since the stacks are authoritative now.
-    if actor.dead {
+    if dead {
         let candidates: Vec<crate::content::ItemKind> = world
             .get::<Inventory>(entity)
             .map(|bag| {
@@ -820,7 +777,7 @@ fn restore_npc_entity(
     }
     settle_restored_resident(world, entity, id, record);
     if id == NpcId::Auditor
-        && !actor.dead
+        && !dead
         && let Some(homebound) = &record.homebound
     {
         world.entity_mut(entity).insert((
@@ -830,12 +787,6 @@ fn restore_npc_entity(
     }
     if let Some(mut relevance) = world.get_mut::<crate::simulation_level::ActorRelevance>(entity) {
         *relevance = crate::simulation_level::ActorRelevance::active();
-    }
-    let mut commands = world.entity_mut(entity);
-    if actor.dead {
-        commands.insert((Dead, RestoredCorpse)).remove::<Collider>();
-    } else {
-        commands.remove::<(Dead, RestoredCorpse)>();
     }
 }
 
@@ -970,13 +921,5 @@ fn restore_pickups(world: &mut World, area: AreaId, state: &LiveAreaState) {
             pickup.area,
             pickup.position.into(),
         );
-    }
-}
-
-fn actor_transform(actor: &LiveActor) -> Transform {
-    Transform {
-        translation: Vec3::from_array(actor.position),
-        rotation: Quat::from_array(actor.rotation),
-        scale: Vec3::from_array(actor.scale),
     }
 }

@@ -1,5 +1,6 @@
 //! The shipped Orbit graph and typed builders for synthetic ones.
 
+use super::read_shipped;
 use crate::{
     AttributeId, AttributeRequirement, ContentId, ModifierGroupDefinition, ModifierPolicy,
     SkillCondition, SkillDefinition, SkillEffect, SkillLink, SkillModifierTarget, SkillPosition,
@@ -9,9 +10,7 @@ use crate::{
 pub fn test_skills() -> &'static Skills {
     static SKILLS: std::sync::OnceLock<Skills> = std::sync::OnceLock::new();
     SKILLS.get_or_init(|| {
-        let skills: Skills =
-            ron::from_str(include_str!("../../../../data/skills/catalog.skill.ron"))
-                .expect("bundled skill catalog parses");
+        let skills: Skills = read_shipped();
         skills.validate().expect("bundled skill catalog is valid");
         skills
     })

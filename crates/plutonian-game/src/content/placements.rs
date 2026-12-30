@@ -985,9 +985,7 @@ pub(crate) fn spawn_encounters(
 pub fn test_placements() -> &'static Placements {
     static PLACEMENTS: std::sync::OnceLock<Placements> = std::sync::OnceLock::new();
     PLACEMENTS.get_or_init(|| {
-        let placements: Placements =
-            ron::from_str(include_str!("../../../../data/world/catalog.placement.ron"))
-                .expect("shipped placement catalog must parse");
+        let placements: Placements = plutonian_content::test_support::read_shipped();
         placements
             .validate(
                 super::test_items(),
@@ -1239,7 +1237,7 @@ mod tests {
 
         // A guard is spawned only by a post, so an unposted one never appears.
         let npcs: Npcs = ron::from_str(&append_entry(
-            include_str!("../../../../data/npcs/catalog.npc.ron"),
+            &plutonian_content::test_support::read_shipped_text::<Npcs>(),
             r#"(id: "relief", name: "Relief", role: guard, attributes: (vitality: 15, strength: 98),
                 equipment: [(slot: MainHand, item: "guard_polearm")]),"#,
         ))

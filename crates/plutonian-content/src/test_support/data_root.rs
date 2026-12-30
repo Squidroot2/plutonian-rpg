@@ -27,6 +27,26 @@ pub fn append_entry(file: &str, entry: &str) -> String {
     format!("{list}{entry}]")
 }
 
+/// Repository `data/` directory resolved from this crate's manifest path,
+/// independent of the caller's working directory.
+pub fn shipped_data_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data")
+}
+
+/// Read and parse a single-file shipped catalog at runtime using
+/// [`crate::catalog_relative_path`], without compiling the RON into test builds.
+pub fn read_shipped<T: crate::Catalog>() -> T {
+    crate::read_catalog(&shipped_data_root())
+        .unwrap_or_else(|error| panic!("shipped catalog reads: {error}"))
+}
+
+/// Read a single-file shipped catalog's raw RON text at runtime.
+pub fn read_shipped_text<T: crate::Catalog>() -> String {
+    let path = shipped_data_root().join(crate::catalog_relative_path::<T>());
+    std::fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("could not read {}: {error}", path.display()))
+}
+
 impl TempDataRoot {
     /// An empty root; `name` must be unique among concurrently running tests.
     pub fn empty(name: &str) -> Self {
@@ -44,8 +64,7 @@ impl TempDataRoot {
     /// A root holding a copy of the shipped catalogs.
     pub fn copy_shipped(name: &str) -> Self {
         let root = Self::empty(name);
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
-        copy_tree(&source, &root.0);
+        copy_tree(&shipped_data_root(), &root.0);
         root
     }
 

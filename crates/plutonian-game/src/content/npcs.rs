@@ -795,8 +795,7 @@ impl Npcs {
 
 #[cfg(any(test, feature = "test-support"))]
 pub fn test_npcs() -> Npcs {
-    let npcs: Npcs = ron::from_str(include_str!("../../../../data/npcs/catalog.npc.ron"))
-        .expect("NPC catalog parses");
+    let npcs: Npcs = plutonian_content::test_support::read_shipped();
     npcs.validate(super::test_items())
         .expect("NPC loadouts validate");
     npcs

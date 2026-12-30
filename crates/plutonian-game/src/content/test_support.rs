@@ -23,7 +23,7 @@ pub(super) const RELAY_PIKE: &str = r#"
 
 pub fn variant_items() -> Items {
     let file = append_entry(
-        include_str!("../../../../data/items/catalog.item.ron"),
+        &plutonian_content::test_support::read_shipped_text::<Items>(),
         RELAY_PIKE,
     );
     let items: Items = ron::from_str(&file).expect("variant items parse");

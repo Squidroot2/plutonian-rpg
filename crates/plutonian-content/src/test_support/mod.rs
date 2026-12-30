@@ -5,7 +5,9 @@ mod data_root;
 mod skills;
 
 pub use catalogs::{test_powers, test_statuses};
-pub use data_root::{TempDataRoot, append_entry, copy_tree};
+pub use data_root::{
+    TempDataRoot, append_entry, copy_tree, read_shipped, read_shipped_text, shipped_data_root,
+};
 pub use skills::{
     SkillBuilder, SkillsBuilder, test_conditional_modifier, test_modifier, test_requirement,
     test_skill_mut, test_skills,

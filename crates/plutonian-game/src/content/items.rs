@@ -700,8 +700,7 @@ impl ItemDefinition {
 pub fn test_items() -> &'static Items {
     static ITEMS: std::sync::OnceLock<Items> = std::sync::OnceLock::new();
     ITEMS.get_or_init(|| {
-        let items: Items = ron::from_str(include_str!("../../../../data/items/catalog.item.ron"))
-            .expect("shipped item catalog must parse");
+        let items: Items = plutonian_content::test_support::read_shipped();
         items
             .validate()
             .expect("shipped item catalog must validate");
