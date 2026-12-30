@@ -212,7 +212,7 @@ fn run_reaction_case(case: ReactionCase) {
                 .checkpoint()
                 .expect("eligible bed save writes a checkpoint on the reaction frame");
             assert!(
-                checkpoint.journal.has_fact(crate::quest::TALKED_TO_NEMI),
+                checkpoint.journal().has_fact(crate::quest::TALKED_TO_NEMI),
                 "the saved journal must capture the React system's journal write, not stale state"
             );
         }
@@ -354,7 +354,7 @@ fn assert_bed_capture(
         .resource::<RunSave>()
         .checkpoint()
         .expect("bed request on the hit frame writes a checkpoint");
-    let saved_journal = restore_test_journal(&checkpoint.journal);
+    let saved_journal = restore_test_journal(checkpoint.journal());
     assert_eq!(
         saved_journal.status(FIND_YOUR_FOOTING),
         Some(QuestStatus::Failed),
@@ -376,7 +376,7 @@ fn assert_bed_capture(
             );
             assert!(
                 live_journal.has_occurred(QuestAction::AttackedNemi)
-                    && checkpoint.journal.has_occurred(QuestAction::AttackedNemi)
+                    && checkpoint.journal().has_occurred(QuestAction::AttackedNemi)
                     && saved_journal.has_occurred(QuestAction::AttackedNemi),
                 "AttackedNemi must be recorded in live and saved journals on the hit frame"
             );

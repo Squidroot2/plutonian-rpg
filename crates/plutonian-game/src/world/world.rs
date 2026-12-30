@@ -48,7 +48,7 @@ impl WorldLayout {
     /// Loading and spawning must agree on the destination. The arena has no beds.
     pub(crate) fn session_origin(self, run: &RunSave) -> CheckpointOrigin {
         match (self, run.checkpoint()) {
-            (Self::Campaign, Some(save)) => checkpoint_origin(save.checkpoint_bed)
+            (Self::Campaign, Some(save)) => checkpoint_origin(save.player.checkpoint_bed)
                 .expect("validated checkpoint bed resolves to an origin"),
             _ => CheckpointOrigin {
                 area: AreaId::default(),
@@ -223,7 +223,7 @@ fn spawn_world(
     };
     let checkpoint = run.checkpoint();
     let background = checkpoint
-        .and_then(|save| save.background)
+        .and_then(|save| save.player.background)
         .or(new_background.0);
     // A fresh outpost run with a chosen background spawns that background's
     // starting state; the arena keeps its fixed baseline either way.
@@ -243,7 +243,7 @@ fn spawn_world(
     });
     let progress = run.checkpoint().map_or_else(
         || fresh_start.as_ref().unwrap_or(&fresh),
-        |save| &save.progression,
+        |save| &save.player.progression,
     );
     let experience = run
         .checkpoint()
@@ -269,12 +269,12 @@ fn spawn_world(
     let discovered_locations = run
         .checkpoint()
         .map_or_else(crate::experience::DiscoveredLocations::default, |save| {
-            save.discovered_locations.clone()
+            save.player.discovered_locations.clone()
         });
     let mut visited_areas = run
         .checkpoint()
         .map_or_else(crate::experience::VisitedAreas::default, |save| {
-            save.visited_areas.clone()
+            save.player.visited_areas.clone()
         });
     let known_recipes = run.checkpoint().map_or_else(
         || {
@@ -284,7 +284,7 @@ fn spawn_world(
                     start.recipes.clone()
                 })
         },
-        |save| save.recipes.clone(),
+        |save| save.player.recipes.clone(),
     );
     let origin = layout.session_origin(&run);
     visited_areas.enter(origin.area);
@@ -296,13 +296,13 @@ fn spawn_world(
         origin.arrival,
         progress,
         &skills,
-        checkpoint.map(|save| save.meal).unwrap_or_default(),
+        checkpoint.map(|save| save.player.meal).unwrap_or_default(),
         experience,
         scrip,
-        crate::player::PlayerName(
-            run.checkpoint()
-                .map_or_else(|| new_name.0.clone(), |save| save.player_name.clone()),
-        ),
+        crate::player::PlayerName(run.checkpoint().map_or_else(
+            || new_name.0.clone(),
+            |save| save.player.player_name.clone(),
+        )),
         run.checkpoint()
             .map(|save| save.player_loadout())
             .unwrap_or_else(|| {
@@ -313,15 +313,20 @@ fn spawn_world(
         (
             known_powers,
             crate::inventory::EquippedConsumable::from_checkpoint(
-                checkpoint.and_then(|save| save.equipped_consumable),
+                checkpoint.and_then(|save| save.gear.equipped_consumable),
             ),
             known_recipes,
-            checkpoint.map(|save| save.lantern).unwrap_or_default(),
+            checkpoint.map(|save| save.gear.lantern).unwrap_or_default(),
         ),
         (discovered_locations, visited_areas),
         background,
-        checkpoint.map(|save| save.order_rank).unwrap_or_default(),
-        checkpoint.map_or_else(|| new_appearance.0.clone(), |save| save.appearance.clone()),
+        checkpoint
+            .map(|save| save.player.order_rank)
+            .unwrap_or_default(),
+        checkpoint.map_or_else(
+            || new_appearance.0.clone(),
+            |save| save.player.appearance.clone(),
+        ),
     );
     commands.queue(move |world: &mut World| super::build_startup_area(world, origin.area));
 }

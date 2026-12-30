@@ -238,7 +238,7 @@ fn committed_nights_clear_statuses_failed_nights_and_loads_start_clean() {
         .checkpoint()
         .expect("earlier checkpoint")
         .clone();
-    assert_eq!(earlier.meal, Meal::default());
+    assert_eq!(earlier.player.meal, Meal::default());
     let earlier_day = world.resource::<RespawnClock>().day;
 
     let seeded = seed_sleep_statuses(&mut world, player, nemi, guard);
@@ -293,10 +293,11 @@ fn committed_nights_clear_statuses_failed_nights_and_loads_start_clean() {
         .checkpoint()
         .expect("morning checkpoint")
         .clone();
-    assert_eq!(morning.meal, Meal::default());
+    assert_eq!(morning.player.meal, Meal::default());
     assert_eq!(
         read_save(&dir.path())
             .expect("disk morning checkpoint")
+            .player
             .meal,
         Meal::default()
     );

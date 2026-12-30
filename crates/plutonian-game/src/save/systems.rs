@@ -230,43 +230,19 @@ fn select_checkpoint_bed(
     })
 }
 
-/// Capture and validate morning progression for a bed snapshot.
-///
-/// Every checkpoint validates confirmed perk ranks against the skill
-/// catalog before touching disk or live state.
-fn capture_bed_progression(
-    confirmed_ranks: &AttributeRanks,
-    saved_progress: CharacterProgress,
-    confirmed_skills: &SkillRanks,
-    skills: &Skills,
-) -> Result<SavedProgress, String> {
-    let progression = SavedProgress::capture(confirmed_ranks, saved_progress, confirmed_skills);
-    progression.validate_skills(skills)?;
-    Ok(progression)
+fn save_failed() -> SaveNotice {
+    SaveNotice {
+        text: Some("Could not save."),
+        remaining: SAVE_NOTICE_DURATION_SECONDS,
+    }
 }
 
 fn assemble_bed_snapshot(
-    player_name: &crate::player::PlayerName,
-    checkpoint_bed: ContentId,
-    background: Option<&BackgroundId>,
-    appearance: &crate::player::PlayerAppearance,
-    order_rank: OrderRank,
+    player: PlayerCheckpoint,
+    gear: GearCheckpoint,
     projected: &ProjectedRest,
-    inventory: &Inventory,
-    equipment: &Equipment,
-    chests: &ChestStorage,
-    weapon_rack: &WeaponRackStorage,
     dungeon: &DungeonProgress,
     waystones: &WaystoneRepairs,
-    known_powers: &KnownPowers,
-    (equipped_consumable, lantern): (
-        &crate::inventory::EquippedConsumable,
-        &crate::lantern::LanternState,
-    ),
-    known_recipes: &crate::crafting::KnownRecipes,
-    (discovered_locations, visited_areas): (&DiscoveredLocations, &VisitedAreas),
-    progression: SavedProgress,
-    scrip: Scrip,
     (hostility, shop_unlocks, next_clock, due, due_pickups, collected, npcs, live): (
         &Hostility,
         &ShopUnlocks,
@@ -294,30 +270,12 @@ fn assemble_bed_snapshot(
     let merged_pickups = merge_loose_pickups(live, pickups);
     let merged_merchants = merged_merchants(live, merchants, next_clock.day);
     Snapshot {
-        player_name: player_name.0.clone(),
-        checkpoint_bed,
-        background: background.copied(),
-        appearance: appearance.clone(),
-        order_rank,
-        journal: projected.journal.snapshot(),
-        inventory: inventory.clone(),
-        equipment: equipment.clone(),
-        chests: chests.clone(),
-        weapon_rack: weapon_rack.clone(),
+        player,
+        gear,
         dungeons: BTreeMap::from([(OLD_RELAY, *dungeon)]),
         waystones: waystones.clone(),
-        powers: known_powers.clone(),
-        equipped_consumable: equipped_consumable.kind(),
-        lantern: *lantern,
-        recipes: known_recipes.clone(),
-        // Bed checkpoints describe the morning after sleep.
-        meal: Meal::default(),
-        discovered_locations: discovered_locations.clone(),
-        visited_areas: visited_areas.clone(),
         pickups: merged_pickups,
         actors,
-        progression,
-        scrip,
         world: SavedWorld {
             hostile_groups: {
                 let mut rested = hostility.clone();
@@ -468,26 +426,40 @@ pub(crate) fn save_at_bed(
     let Some(confirmed) = confirmed_outcome(&allocation, &ranks, &skill_ranks, &projected, &skills)
     else {
         warn!("Confirmed sleep allocation rejected at the bed save");
-        *notice = SaveNotice {
-            text: Some("Could not save."),
-            remaining: SAVE_NOTICE_DURATION_SECONDS,
-        };
+        *notice = save_failed();
         return;
     };
-    let saved_progress = confirmed.progress;
     let progression =
-        match capture_bed_progression(&confirmed.ranks, saved_progress, &confirmed.skills, &skills)
-        {
-            Ok(progression) => progression,
-            Err(error) => {
-                warn!("Could not save game: {error}");
-                *notice = SaveNotice {
-                    text: Some("Could not save."),
-                    remaining: SAVE_NOTICE_DURATION_SECONDS,
-                };
-                return;
-            }
-        };
+        SavedProgress::capture(&confirmed.ranks, confirmed.progress, &confirmed.skills);
+    let player_section = match PlayerCheckpoint::capture(
+        name,
+        checkpoint_bed,
+        background,
+        appearance,
+        order_rank,
+        projected.journal.snapshot(),
+        progression,
+        known_powers,
+        known_recipes,
+        exploration,
+        &skills,
+    ) {
+        Ok(section) => section,
+        Err(error) => {
+            warn!("Could not save game: {error}");
+            *notice = save_failed();
+            return;
+        }
+    };
+    let gear = GearCheckpoint::capture(
+        inventory,
+        equipment,
+        &chests,
+        &weapon_rack,
+        *scrip,
+        equipped_consumable,
+        *lantern,
+    );
     let (next_clock, due, due_pickups) = next_sleep_clock(&clock);
     // Nemi may be absent with her Area; her checkpoint state then comes
     // from the absent records inside `assemble_bed_snapshot` instead of a
@@ -495,24 +467,11 @@ pub(crate) fn save_at_bed(
     // rejects the save and the player gets the normal "Could not save."
     // notice below.
     let snapshot = assemble_bed_snapshot(
-        name,
-        checkpoint_bed,
-        background,
-        appearance,
-        order_rank,
+        player_section,
+        gear,
         &projected,
-        inventory,
-        equipment,
-        &chests,
-        &weapon_rack,
         &dungeon,
         &waystones,
-        known_powers,
-        (equipped_consumable, lantern),
-        known_recipes,
-        exploration,
-        progression,
-        *scrip,
         (
             &hostility,
             &shop_unlocks,
@@ -935,8 +894,8 @@ pub fn reset_session(world: &mut World) {
             collected.remove(id);
         }
         world.insert_resource(CollectedPickups(collected));
-        world.insert_resource(save.chests.clone());
-        world.insert_resource(save.weapon_rack.clone());
+        world.insert_resource(save.gear.chests.clone());
+        world.insert_resource(save.gear.weapon_rack.clone());
         world.insert_resource(save.waystones.clone());
         world.insert_resource(
             *save
@@ -956,7 +915,7 @@ pub fn reset_session(world: &mut World) {
         world.insert_resource(WaystoneRepairs::default());
     }
     let startup = checkpoint.as_deref().map_or_else(AreaId::default, |save| {
-        checkpoint_origin(save.checkpoint_bed)
+        checkpoint_origin(save.player.checkpoint_bed)
             .expect("validated checkpoint bed resolves to an origin")
             .area
     });

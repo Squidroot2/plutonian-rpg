@@ -131,11 +131,13 @@ fn checkpoint_preserves_the_keys_and_chambers_of_identical_muskets() {
     let expected_bag = bag.clone();
     let expected_lamp = lamp.clone();
     world.set_player_data((bag, equipment));
-    assert!(
-        world
-            .resource_mut::<WeaponRackStorage>()
-            .deposit(ItemKind::MethaneMusket, true)
-    );
+    for _ in 0..2 {
+        assert!(
+            world
+                .resource_mut::<WeaponRackStorage>()
+                .deposit(ItemKind::MethaneMusket, true)
+        );
+    }
     interact_with(&mut world, bed);
     let mut slot = SaveSlot::open(Some(dir.0.clone()));
     let mut run = RunSave::default();
@@ -154,24 +156,24 @@ fn checkpoint_preserves_the_keys_and_chambers_of_identical_muskets() {
         },
     ));
     let saved = run.checkpoint().expect("loaded checkpoint");
-    assert_eq!(saved.inventory, expected_bag);
-    assert!(saved.inventory.entry(loaded_key).is_none());
-    assert!(saved.inventory.entry(empty_key).is_none());
-    assert_eq!(saved.inventory.count(ItemKind::MethanePouch), 2);
+    assert_eq!(saved.gear.inventory, expected_bag);
+    assert!(saved.gear.inventory.entry(loaded_key).is_none());
+    assert!(saved.gear.inventory.entry(empty_key).is_none());
+    assert_eq!(saved.gear.inventory.count(ItemKind::MethanePouch), 2);
     assert_eq!(
-        saved.equipment.get(EquipmentSlot::MainHand),
+        saved.gear.equipment.get(EquipmentSlot::MainHand),
         Some(ItemKind::MethaneMusket)
     );
-    assert!(saved.equipment.is_loaded(EquipmentSlot::MainHand));
-    let lamp = saved.chests.get(ChestId::Lamp);
+    assert!(saved.gear.equipment.is_loaded(EquipmentSlot::MainHand));
+    let lamp = saved.gear.chests.get(ChestId::Lamp);
     assert_eq!(lamp, &expected_lamp);
     assert_eq!(lamp.count(item), 2);
     assert_eq!(lamp.loaded_count(ItemKind::MethaneMusket), 1);
     assert_eq!(
-        saved.weapon_rack.slots,
-        [Some(ItemKind::MethaneMusket), None]
+        saved.gear.weapon_rack.slots,
+        [Some(ItemKind::MethaneMusket); 2]
     );
-    assert_eq!(saved.weapon_rack.loaded, [true, false]);
+    assert_eq!(saved.gear.weapon_rack.loaded, [true, true]);
 }
 
 #[test]
@@ -192,8 +194,14 @@ fn loading_a_checkpoint_rejects_counted_weapons_and_loaded_armor() {
         ),
     ] {
         let mut invalid = saved.clone();
-        assert!(invalid.inventory.deposit(original_kind, 1, loaded, items));
+        assert!(
+            invalid
+                .gear
+                .inventory
+                .deposit(original_kind, 1, loaded, items)
+        );
         invalid
+            .gear
             .inventory
             .entries
             .last_mut()
@@ -267,7 +275,7 @@ fn checkpoint_round_trips_caravan_and_auditor_casualties_and_poses() {
         inspection["npcs"][NpcId::Isera.key()]["actor"]["dead"],
         false
     );
-    assert_eq!(checkpoint.player_name, "Test Player");
+    assert_eq!(checkpoint.player.player_name, "Test Player");
     let tovan = checkpoint
         .caravan_speaker(NpcId::Tovan)
         .expect("Tovan checkpoint");

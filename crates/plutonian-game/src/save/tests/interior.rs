@@ -32,7 +32,7 @@ fn interior_bed_save_captures_resident_and_absent_world_state() {
         .checkpoint()
         .expect("interior checkpoint")
         .clone();
-    assert_eq!(checkpoint.checkpoint_bed, TEST_WORM_NEST_BED);
+    assert_eq!(checkpoint.player.checkpoint_bed, TEST_WORM_NEST_BED);
     assert_eq!(checkpoint.world.day, RESTOCK_DAYS);
     assert!(
         checkpoint.world.hostile_groups.is_hostile(OUTPOST_GROUP),
@@ -44,11 +44,11 @@ fn interior_bed_save_captures_resident_and_absent_world_state() {
             .unlocked_shops
             .contains(&ShopId::new("tovan"))
     );
-    assert_eq!(checkpoint.scrip.0, 42);
-    assert!(checkpoint.inventory.count(ItemKind::Scrap) >= 2);
+    assert_eq!(checkpoint.gear.scrip.0, 42);
+    assert!(checkpoint.gear.inventory.count(ItemKind::Scrap) >= 2);
     assert_eq!(checkpoint.player_experience(), fixture.staging.experience);
-    assert_eq!(checkpoint.progression.level(), fixture.staging.level);
-    assert_eq!(checkpoint.meal, Meal::default());
+    assert_eq!(checkpoint.player.progression.level(), fixture.staging.level);
+    assert_eq!(checkpoint.player.meal, Meal::default());
     assert!(
         !checkpoint
             .collected_pickups
@@ -138,7 +138,7 @@ fn interior_bed_save_captures_resident_and_absent_world_state() {
     assert_eq!(merchant.purse, 77);
     assert_eq!(merchant.restock_started_day, None);
     let loaded = read_save(&dir.path()).expect("disk checkpoint reloads");
-    assert_eq!(loaded.checkpoint_bed, TEST_WORM_NEST_BED);
+    assert_eq!(loaded.player.checkpoint_bed, TEST_WORM_NEST_BED);
     assert_eq!(loaded.world.day, RESTOCK_DAYS);
     assert_eq!(loaded.actors.corpse_loot[&worm_id].scrip, 14);
     assert_eq!(loaded.actors.npcs[&NpcId::Innkeeper].corpse_loot.scrip, 18);

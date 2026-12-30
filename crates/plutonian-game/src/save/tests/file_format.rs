@@ -59,11 +59,11 @@ fn listing_previews_saves_of_any_size_without_judging_payloads() {
     // Four UTF-8 bytes per character fills the name field exactly.
     let name = "𝔸".repeat(crate::player::MAX_PLAYER_NAME_CHARS);
     let mut snapshot = read_save(&small).expect("valid checkpoint");
-    snapshot.player_name = name.clone();
+    snapshot.player.player_name = name.clone();
     let long_name = dir.0.join("long-name.save");
     write_save(&long_name, &snapshot).expect("write the longest name");
     assert_eq!(
-        read_save(&long_name).expect("reload").player_name,
+        read_save(&long_name).expect("reload").player.player_name,
         name,
         "the name is stored whole"
     );
@@ -169,7 +169,7 @@ fn inspect_and_create_preserve_a_bed_checkpoint_and_reject_unknown_content() {
     assert_eq!(document["collected_pickups"][0], pickup.as_str());
     assert!(document["npcs"]["nemi"].is_object());
     let loaded = read_save(&dir.path()).expect("reload bed save");
-    assert!(loaded.inventory.entries().any(InventoryEntry::loaded));
+    assert!(loaded.gear.inventory.entries().any(InventoryEntry::loaded));
     let input = dir.0.join("checkpoint.json");
     let output = dir.0.join("created.save");
     let create = |document: &serde_json::Value| {

@@ -1,36 +1,19 @@
-use super::*;
+use super::{
+    sections::{GearCheckpoint, PlayerCheckpoint},
+    *,
+};
 
 // The runtime snapshot is never encoded directly; `content_ids` converts
 // it to the string-ID wire format before bitcode encoding.
 #[derive(Clone)]
 pub struct Snapshot {
-    pub player_name: String,
-    /// Stable identity of the bed this checkpoint was saved at.
-    pub checkpoint_bed: ContentId,
-    /// The profession chosen at creation, if the run started through it.
-    pub(crate) background: Option<BackgroundId>,
-    pub(crate) appearance: crate::player::PlayerAppearance,
-    /// Confirmed standing in The Order of The Creator.
-    pub order_rank: crate::order::OrderRank,
-    pub journal: SavedJournal,
-    pub inventory: Inventory,
-    pub(super) equipment: Equipment,
-    pub(super) chests: ChestStorage,
-    pub(super) weapon_rack: WeaponRackStorage,
+    pub(crate) player: PlayerCheckpoint,
+    pub(crate) gear: GearCheckpoint,
     pub(super) dungeons: BTreeMap<ContentId, DungeonProgress>,
     pub(super) waystones: WaystoneRepairs,
     pub pickups: Vec<SavedPickup>,
     pub(super) actors: ActorCheckpoint,
-    pub progression: SavedProgress,
-    pub(super) scrip: Scrip,
     pub(super) world: SavedWorld,
-    pub(crate) powers: KnownPowers,
-    pub(crate) equipped_consumable: Option<ItemKind>,
-    pub lantern: crate::lantern::LanternState,
-    pub recipes: crate::crafting::KnownRecipes,
-    pub(crate) meal: Meal,
-    pub discovered_locations: DiscoveredLocations,
-    pub visited_areas: VisitedAreas,
     pub collected_pickups: BTreeSet<ContentId>,
     pub(super) merchants: BTreeMap<ShopId, SavedMerchant>,
 }
@@ -77,8 +60,36 @@ impl Snapshot {
         self.actors.dead_added_encounters()
     }
 
+    pub fn player_name(&self) -> &str {
+        &self.player.player_name
+    }
+
+    pub fn checkpoint_bed(&self) -> ContentId {
+        self.player.checkpoint_bed
+    }
+
+    pub fn journal(&self) -> &SavedJournal {
+        &self.player.journal
+    }
+
+    pub fn progression(&self) -> &SavedProgress {
+        &self.player.progression
+    }
+
+    pub fn recipes(&self) -> &crate::crafting::KnownRecipes {
+        &self.player.recipes
+    }
+
+    pub fn discovered_locations(&self) -> &DiscoveredLocations {
+        &self.player.discovered_locations
+    }
+
+    pub fn inventory(&self) -> &Inventory {
+        &self.gear.inventory
+    }
+
     pub fn player_loadout(&self) -> (Inventory, Equipment) {
-        (self.inventory.clone(), self.equipment.clone())
+        (self.gear.inventory.clone(), self.gear.equipment.clone())
     }
 
     pub fn player_experience(&self) -> Experience {
@@ -86,7 +97,7 @@ impl Snapshot {
     }
 
     pub fn player_scrip(&self) -> Scrip {
-        self.scrip
+        self.gear.scrip
     }
 
     pub(crate) fn merchant(&self, id: ShopId) -> Option<&SavedMerchant> {
@@ -94,15 +105,18 @@ impl Snapshot {
     }
 
     pub(crate) fn player_powers(&self) -> KnownPowers {
-        self.powers.clone()
+        self.player.powers.clone()
     }
 
     pub(super) fn is_valid(&self) -> bool {
-        checkpoint_origin(self.checkpoint_bed).is_some()
+        self.player.is_valid()
+            && self.gear.is_valid()
             && self.valid_state()
             && self.actors.is_valid(
-                self.progression.level(),
-                self.journal.has_occurred(QuestAction::CaravanArrived),
+                self.player.progression.level(),
+                self.player
+                    .journal
+                    .has_occurred(QuestAction::CaravanArrived),
             )
     }
 
@@ -124,7 +138,7 @@ impl Snapshot {
     /// state is replaced) and the bed-save write path, so a save
     /// that cannot load is refused at write time instead.
     pub(crate) fn validate_unique_custody(&self, items: &Items) -> Result<(), String> {
-        for key in &self.journal.issued_unique_items {
+        for key in &self.player.journal.issued_unique_items {
             let item = ItemKind::parse(key)
                 .map_err(|error| format!("Saved issued unique item {key:?}: {error}"))?;
             items.require(item)?;
@@ -142,9 +156,7 @@ impl Snapshot {
             let Some(holder) = items[item].initial_holder() else {
                 continue;
             };
-            let in_inventory = |inventory: &Inventory| inventory.count(item);
-            let carried = in_inventory(&self.inventory)
-                + self.chests.0.values().map(in_inventory).sum::<u32>();
+            let carried = self.gear.carried(item);
             let in_pickups = self
                 .pickups
                 .iter()
@@ -181,7 +193,7 @@ impl Snapshot {
                     "Inconsistent custody for {item}: carried {carried}, pickups {in_pickups}, encounter corpses {in_encounter_corpses}, holder corpse {on_holder_corpse}, other corpses {on_other_corpses}"
                 ));
             }
-            if self.journal.has_issued_unique_item(item) {
+            if self.player.journal.has_issued_unique_item(item) {
                 if carried != 1 || on_holder_corpse != 0 {
                     return Err(format!(
                         "Issued {item} must sit with the player, not on the holder's corpse"
@@ -212,8 +224,7 @@ impl Snapshot {
     }
 
     pub(super) fn valid_state(&self) -> bool {
-        crate::player::PlayerName::valid(&self.player_name)
-            && self.world.hostile_groups.is_valid()
+        self.world.hostile_groups.is_valid()
             && self
                 .world
                 .last_kill_days
@@ -228,23 +239,6 @@ impl Snapshot {
                 .world
                 .auditor_meeting_day
                 .is_none_or(|day| day <= self.world.day)
-            && self.inventory.valid_entries()
-            && self.lantern.is_valid()
-            // Owned once picked up, wherever the copy is carried:
-            // backpack or a chest (storage still counts as carrying).
-            && self.lantern.owned
-                == (self.inventory.count(ItemKind::IlosLantern)
-                    + self
-                        .chests
-                        .0
-                        .values()
-                        .map(|chest| chest.count(ItemKind::IlosLantern))
-                        .sum::<u32>()
-                    > 0)
-            && self.journal.tracked_is_valid()
-            && self.progression.is_valid()
-            && self.meal.is_valid()
-            && self.chests.valid_entries()
             && self.dungeons.contains_key(&OLD_RELAY)
             && self.dungeons.values().all(DungeonProgress::is_valid)
             && self.pickups.iter().all(|pickup| {
@@ -252,7 +246,6 @@ impl Snapshot {
                     && !pickup.stack.item.is_unique_quest_item()
                     && Vec3::from_array(pickup.position).is_finite()
             })
-            && self.powers.active.is_none_or(|id| self.powers.knows(id))
             && self
                 .merchants
                 .values()
@@ -280,9 +273,6 @@ impl Snapshot {
         for &area in self.world.last_kill_days.keys() {
             areas.require(area, "Saved world field last_kill_days")?;
         }
-        for &area in &self.visited_areas.0 {
-            areas.require(area, "Saved field visited_areas")?;
-        }
         if let Some(id) = self
             .world
             .unlocked_shops
@@ -293,30 +283,13 @@ impl Snapshot {
             return Err(format!("Save references unknown shop {id}"));
         }
         self.actors.validate_npcs(npcs)?;
-        self.progression.validate_skills(skills)?;
-        if !self.powers.is_valid(powers) {
-            return Err("Save references an unknown or unlearned power".into());
-        }
-        if let Some(item) = self.equipped_consumable {
-            crate::inventory::EquippedConsumable::validate_kind(items, item)?;
-        }
-        for &id in &self.recipes.0 {
-            if recipes.get(id).is_none() {
-                return Err(format!("Save references unknown recipe {id}"));
-            }
-        }
-        self.inventory.validate_catalog(items)?;
-        for chest in self.chests.0.values() {
-            chest.validate_catalog(items)?;
-        }
+        self.player.check_catalog(areas, skills, powers, recipes)?;
+        self.gear.check_catalog(items)?;
         let saved_items = self
-            .equipment
-            .slots
-            .values()
-            .copied()
-            .chain(self.pickups.iter().map(|pickup| pickup.stack.item))
+            .pickups
+            .iter()
+            .map(|pickup| pickup.stack.item)
             .chain(self.actors.loot_items())
-            .chain(self.weapon_rack.slots.iter().flatten().copied())
             .chain(
                 self.merchants
                     .values()
@@ -340,47 +313,8 @@ impl Snapshot {
                 }
             }
         }
-        if !self.weapon_rack.valid_weapons(items) {
-            return Err("The weapon rack holds a non-weapon item".into());
-        }
-        for &slot in EquipmentSlot::VARIANTS {
-            if self.equipment.is_loaded(slot)
-                && self
-                    .equipment
-                    .get(slot)
-                    .is_none_or(|item| items[item].ranged().is_none())
-            {
-                self.equipment.set_loaded(slot, false);
-            }
-        }
-        let unloaded_rack_slots: Vec<usize> = self
-            .weapon_rack
-            .slots
-            .iter()
-            .enumerate()
-            .filter(|(index, slot)| {
-                self.weapon_rack.loaded[*index]
-                    && slot.is_none_or(|item| items[item].ranged().is_none())
-            })
-            .map(|(index, _)| index)
-            .collect();
-        for index in unloaded_rack_slots {
-            self.weapon_rack.loaded[index] = false;
-        }
-        let strength = self.progression.ranks().rank(AttributeId::Strength);
-        let marksmanship = self.progression.ranks().rank(AttributeId::Marksmanship);
-        for &slot in EquipmentSlot::VARIANTS {
-            if let Some(item) = self.equipment.get(slot)
-                && (!items[item].fits_slot(slot)
-                    || !items[item].meets_requirements(strength, marksmanship)
-                    || slot == EquipmentSlot::OffHand && self.equipment.off_hand_reserved(items))
-            {
-                self.equipment
-                    .unequip(&mut self.inventory, slot, items)
-                    .map_err(|reason| format!("{reason} Could not return {item} to the bag."))?;
-            }
-        }
-        debug_assert!(self.equipment.valid_slots(items));
+        self.gear
+            .apply_item_rules(items, &self.player.progression.ranks())?;
         // Cooldowns for placements that no longer renew (or no longer
         // exist) cool down nothing: prune them like removed encounter
         // records instead of rejecting the whole checkpoint.

@@ -68,12 +68,15 @@ fn bed_is_the_only_save_target_and_the_latest_save_restores_world_progress() {
         },
     ));
     let save = restarted.checkpoint().expect("saved run");
-    assert_eq!(save.inventory.count(ItemKind::Scrap), 3);
+    assert_eq!(save.gear.inventory.count(ItemKind::Scrap), 3);
     assert_eq!(
-        save.equipment.get(EquipmentSlot::Body),
+        save.gear.equipment.get(EquipmentSlot::Body),
         Some(ItemKind::FieldArmor)
     );
-    assert_eq!(save.chests.get(ChestId::Lamp).count(ItemKind::Battery), 1);
+    assert_eq!(
+        save.gear.chests.get(ChestId::Lamp).count(ItemKind::Battery),
+        1
+    );
     assert_eq!(save.pickups[0].position, dropped_at.to_array());
     assert_eq!(save.pickups[0].area, AreaId::NivalisBasin);
     assert_eq!(save.pickups[0].stack.quantity, 1);
@@ -82,9 +85,12 @@ fn bed_is_the_only_save_target_and_the_latest_save_restores_world_progress() {
     )));
 
     let catalog = crate::content::composition::shipped::<crate::quest::QuestCatalog>();
-    let journal =
-        crate::quest::restore_test_journal_from(catalog, WorldLayout::Campaign, &save.journal)
-            .expect("saved quest progress");
+    let journal = crate::quest::restore_test_journal_from(
+        catalog,
+        WorldLayout::Campaign,
+        &save.player.journal,
+    )
+    .expect("saved quest progress");
     assert!(journal.beacon_powered());
     assert!(journal.has_occurred(QuestAction::RecoveredCore));
     world.insert_resource(journal);
@@ -166,7 +172,7 @@ fn failed_bed_save_leaves_state_and_files_unchanged() {
             .as_ref()
             .expect("retained checkpoint");
         assert!(Arc::ptr_eq(active, &previous_checkpoint));
-        assert_eq!(active.checkpoint_bed, STARTING_TENT_BED);
+        assert_eq!(active.player.checkpoint_bed, STARTING_TENT_BED);
         assert_eq!(world.resource::<RespawnClock>().day, previous_day);
         assert_eq!(fs::read(dir.path()).expect("previous save"), previous_file);
         assert_eq!(
@@ -205,7 +211,7 @@ fn death_takes_priority_over_a_bed_request() {
         .resource::<RunSave>()
         .checkpoint()
         .expect("retained checkpoint");
-    assert_eq!(save.inventory.count(ItemKind::Battery), 0);
+    assert_eq!(save.gear.inventory.count(ItemKind::Battery), 0);
 }
 
 #[test]
@@ -285,6 +291,7 @@ fn unknown_area_references_reject_checkpoint_resolution() {
     // So does a visited Area, which would otherwise chart a missing sheet.
     let mut retired_visit = snapshot;
     retired_visit
+        .player
         .visited_areas
         .enter(AreaId::new("retired_area"));
     let error = retired_visit

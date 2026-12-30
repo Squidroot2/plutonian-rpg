@@ -1041,7 +1041,7 @@ pub(super) fn assert_checkpoint_bed(run_save: &RunSave, bed: ContentId) {
         run_save
             .checkpoint()
             .expect("a bed save must record a checkpoint")
-            .checkpoint_bed,
+            .checkpoint_bed(),
         bed,
         "the rollback target must be the {bed} checkpoint"
     );
