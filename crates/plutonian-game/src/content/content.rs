@@ -1,7 +1,7 @@
 use super::{
-    appearance_swatches, backgrounds,
+    backgrounds,
     composition::{ModularCatalog, compose_from_root},
-    enemies, locations, npcs, placements, plutonian_appearance,
+    enemies, locations, npcs, placements,
     validation::{
         CatalogKey, CatalogSelection, StoryCatalogs, ValidationCatalogs, validate_catalogs,
         validate_selected, validate_story_catalogs,
@@ -17,7 +17,6 @@ use crate::{
     loading::LoadStatus,
     quest::{FactCatalog, QuestCatalog},
 };
-pub use appearance_swatches::{Height, PLAYER_HEIGHTS, Swatch};
 pub use backgrounds::{StartingState, build_starting_state};
 use bevy::{
     asset::{AssetLoader, LoadContext, LoadState, io::Reader},
@@ -29,9 +28,8 @@ pub use enemies::{ClanCasterConfig, ClanHunterConfig, Enemies, EnemyArchetype, E
 pub use locations::RegionCache;
 #[cfg(any(test, feature = "test-support"))]
 pub use locations::test_locations;
-#[cfg(any(test, feature = "test-support"))]
-pub use npcs::test_npcs;
-pub use npcs::{FlightProfile, NpcRole, Npcs};
+pub use npcs::npc_loadout;
+pub(crate) use npcs::{npc_hit_behaviors, npc_merchant};
 pub(crate) use placements::GuardPostPlacement;
 #[cfg(test)]
 pub(crate) use placements::PlacedEncounter;
@@ -40,32 +38,33 @@ pub use placements::{
     NpcRouteStopDefinition, PickupPlacement, PlacedPickup, Placements, SawjawChamber,
 };
 pub(crate) use placements::{clear_sleep_mask, renew_encounters};
-pub use plutonian_appearance::{
-    AppearanceChoices, AppearancePiece, BARE_MARKING_FIT, BodyBuild, GROWTH_FACET_MATERIAL,
-    GrowthStyle, MARKING_MATERIAL, MarkingStyle, PlutonianAppearance, ROBE_WEAVE_MATERIAL,
-    SurfaceRole, marking_fit,
-};
 pub(crate) use plutonian_content::catalog_id;
 pub use plutonian_content::{
-    ActorCapability, ActorKind, AreaBackdropDefinition, AreaDefinition, AreaId, AreaKind,
-    AreaPointLightDefinition, AreaScene, AreaTransition, Areas, BedDefinition, CROSSING_INN_BED,
-    Catalog, CatalogDiagnostic, ContentId, DiagnosticSeverity, Landmark, LandmarkKind,
-    LightingProfileId, LocationDefinition, LocationId, LocationKind, Locations, ModifierPolicy,
-    MouthGate, MouthGateKind, MouthObstruction, MouthVisual, PointLightProfileDefinition,
-    PowerDefinition, PowerTargeting, Powers, RELAY_ENTRANCE, REQUIRED_STORY_BINDINGS, RegionBounds,
-    RegionDefinition, RequiredStoryBinding, ResolvedBed, ResolvedTransition, RouteIdentity,
-    STARTING_TENT_BED, SheetBorder, SkillCondition, SkillDefinition, SkillEffect,
-    SkillModifierTarget, SkillRank, Skills, StatusAttackKind, StatusCombinationPolicy,
-    StatusDefinition, StatusDirection, StatusEventCondition, StatusGroupDefinition, StatusQuantity,
-    StatusReapplicationPolicy, StatusRecipient, StatusStrength, StatusTriggerEvent, StatusUnit,
-    Statuses, StoryEffect, TransitionEnd, TransitionMouth, catalog_relative_path, is_model_path,
-    positive, read_ron,
+    ActorCapability, ActorKind, ActorRanks, AreaBackdropDefinition, AreaDefinition, AreaId,
+    AreaKind, AreaPointLightDefinition, AreaScene, AreaTransition, Areas, BedDefinition,
+    CROSSING_INN_BED, Catalog, CatalogDiagnostic, ContentId, DiagnosticSeverity, Landmark,
+    LandmarkKind, LightingProfileId, LocationDefinition, LocationId, LocationKind, Locations,
+    ModifierPolicy, MouthGate, MouthGateKind, MouthObstruction, MouthVisual,
+    PointLightProfileDefinition, PowerDefinition, PowerTargeting, Powers, RELAY_ENTRANCE,
+    REQUIRED_STORY_BINDINGS, RegionBounds, RegionDefinition, RequiredStoryBinding, ResolvedBed,
+    ResolvedTransition, RouteIdentity, STARTING_TENT_BED, SheetBorder, SkillCondition,
+    SkillDefinition, SkillEffect, SkillModifierTarget, SkillRank, Skills, StatusAttackKind,
+    StatusCombinationPolicy, StatusDefinition, StatusDirection, StatusEventCondition,
+    StatusGroupDefinition, StatusQuantity, StatusReapplicationPolicy, StatusRecipient,
+    StatusStrength, StatusTriggerEvent, StatusUnit, Statuses, StoryEffect, TransitionEnd,
+    TransitionMouth, catalog_relative_path, is_model_path, positive, read_ron,
+};
+pub use plutonian_content::{
+    AppearanceChoices, AppearancePiece, BARE_MARKING_FIT, BodyBuild, GROWTH_FACET_MATERIAL,
+    GrowthStyle, Height, MARKING_MATERIAL, MarkingStyle, PLAYER_HEIGHTS, PlutonianAppearance,
+    ROBE_WEAVE_MATERIAL, SurfaceRole, Swatch, marking_fit,
 };
 pub use plutonian_content::{
     BackgroundId, Backgrounds, Recipe, RecipeStack, RecipeStation, Recipes, ShopDefinition, ShopId,
     Shops, StartingInputs, StartingRanks,
 };
 pub use plutonian_content::{ConsumableEffect, ItemKind, Items, NpcId};
+pub use plutonian_content::{FlightProfile, HitQuestAction, NpcRole, Npcs};
 pub use plutonian_content::{
     GearEntry, LoadoutPlan, LoadoutRanks, StackPolicy, plan_loadout, plan_stock_stacks,
 };
@@ -577,8 +576,8 @@ pub use placements::{test_consequential_placements, test_placements, test_reloca
 #[cfg(any(test, feature = "test-support"))]
 pub use plutonian_content::test_support::{
     SkillBuilder, SkillsBuilder, test_backgrounds, test_conditional_modifier, test_items,
-    test_modifier, test_powers, test_recipes, test_requirement, test_shops, test_skill_mut,
-    test_skills, test_statuses,
+    test_modifier, test_npcs, test_powers, test_recipes, test_requirement, test_shops,
+    test_skill_mut, test_skills, test_statuses,
 };
 /// The shipped quest catalog, composed once for read-only lookups.
 #[cfg(any(test, feature = "test-support"))]

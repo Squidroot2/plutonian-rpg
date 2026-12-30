@@ -710,7 +710,7 @@ fn restore_npc_entity(
         mode,
     );
     apply_actor_restore(world, entity, restore);
-    let mut behaviors = world.resource::<Npcs>().hit_behaviors(id);
+    let mut behaviors = crate::content::npc_hit_behaviors(world.resource::<Npcs>(), id);
     // An actor kept at its fresh pose also keeps its fresh, calm flight state.
     if restore.pose.is_some() {
         if let Some(mut flee) = world.get_mut::<FleeState>(entity) {

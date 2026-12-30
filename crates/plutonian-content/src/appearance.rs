@@ -2,7 +2,7 @@
 //!
 //! Styles are named by stable semantic keys. The asset paths, material names
 //! and morph targets behind them stay private to these registries.
-use bevy::prelude::*;
+
 use serde::Deserialize;
 use std::{collections::BTreeMap, ops::RangeInclusive};
 use strum::VariantArray;
@@ -46,7 +46,7 @@ impl GrowthStyle {
         }
     }
 
-    pub(crate) fn from_key(key: &str) -> Option<Self> {
+    pub fn from_key(key: &str) -> Option<Self> {
         Self::ALL.iter().copied().find(|style| style.key() == key)
     }
 
@@ -114,7 +114,7 @@ impl MarkingStyle {
         }
     }
 
-    pub(crate) fn from_key(key: &str) -> Option<Self> {
+    pub fn from_key(key: &str) -> Option<Self> {
         Self::ALL.iter().copied().find(|style| style.key() == key)
     }
 
@@ -146,7 +146,7 @@ pub enum AppearancePiece {
 }
 
 impl AppearancePiece {
-    pub(crate) fn all() -> impl Iterator<Item = Self> {
+    pub fn all() -> impl Iterator<Item = Self> {
         GrowthStyle::ALL
             .iter()
             .copied()
@@ -161,7 +161,7 @@ impl AppearancePiece {
         }
     }
 
-    pub(crate) const fn model_path(self) -> &'static str {
+    pub const fn model_path(self) -> &'static str {
         match self {
             Self::Growth(style) => style.model_path(),
             Self::Marking(style) => style.model_path(),
@@ -195,7 +195,7 @@ impl BodyBuild {
         }
     }
 
-    pub(crate) fn from_key(key: &str) -> Option<Self> {
+    pub fn from_key(key: &str) -> Option<Self> {
         Self::ALL.iter().copied().find(|build| build.key() == key)
     }
 
@@ -218,7 +218,7 @@ impl BodyBuild {
     }
 
     /// This build's weight for one exported target; unlisted targets rest.
-    pub(crate) fn morph_weight(self, target: &str) -> f32 {
+    pub fn morph_weight(self, target: &str) -> f32 {
         self.morph_recipe()
             .iter()
             .find(|(name, _)| *name == target)
@@ -268,7 +268,7 @@ impl SurfaceRole {
         }
     }
 
-    pub(crate) fn from_key(key: &str) -> Option<Self> {
+    pub fn from_key(key: &str) -> Option<Self> {
         Self::ALL.iter().copied().find(|role| role.key() == key)
     }
 
@@ -293,7 +293,7 @@ impl SurfaceRole {
         }
     }
 
-    pub(crate) fn from_material_name(name: &str) -> Option<Self> {
+    pub fn from_material_name(name: &str) -> Option<Self> {
         if name == ROBE_WEAVE_MATERIAL {
             return Some(Self::Cloak);
         }
@@ -332,15 +332,13 @@ impl Default for AppearanceChoices {
 /// The validated presentation bound to one actor's visual child. The shared
 /// appearance binder applies it when the scene becomes ready, and again
 /// whenever it changes. Actors also spawn that child at the profile's scale.
-#[derive(Component, Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "bevy", derive(bevy_ecs::component::Component))]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct PlutonianAppearance(AppearanceChoices);
 
 impl PlutonianAppearance {
     /// Validate `choices`, holding the scale to the range its author allows.
-    pub(crate) fn new(
-        choices: AppearanceChoices,
-        scales: RangeInclusive<f32>,
-    ) -> Result<Self, String> {
+    pub fn new(choices: AppearanceChoices, scales: RangeInclusive<f32>) -> Result<Self, String> {
         // A range never contains NaN, so this also rejects non-finite values.
         if !scales.contains(&choices.scale) {
             return Err(format!(
@@ -380,13 +378,16 @@ impl PlutonianAppearance {
         self.0.tints.insert(role, color);
     }
 
-    pub(crate) fn build(&self) -> BodyBuild {
+    pub fn build(&self) -> BodyBuild {
         self.0.build
     }
 
-    #[cfg(test)]
-    pub(crate) fn with_build(build: BodyBuild) -> Self {
-        Self(AppearanceChoices { build, ..default() })
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_build(build: BodyBuild) -> Self {
+        Self(AppearanceChoices {
+            build,
+            ..AppearanceChoices::default()
+        })
     }
 
     pub fn tint(&self, role: SurfaceRole) -> Option<[f32; 3]> {

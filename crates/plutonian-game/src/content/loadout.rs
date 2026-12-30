@@ -2,16 +2,25 @@
 
 use crate::{
     attributes::{AttributeId, AttributeRanks},
-    content::{Items, LoadoutPlan, LoadoutRanks},
+    content::{ActorRanks, Items, LoadoutPlan},
     equipment::Equipment,
     inventory::Inventory,
 };
 
-pub(crate) fn loadout_ranks(ranks: &AttributeRanks) -> LoadoutRanks {
-    LoadoutRanks {
-        strength: ranks.rank(AttributeId::Strength),
-        marksmanship: ranks.rank(AttributeId::Marksmanship),
-    }
+pub(crate) fn attribute_ranks(ranks: &ActorRanks) -> Result<AttributeRanks, String> {
+    ranks.validate()?;
+    Ok([
+        AttributeId::Vitality,
+        AttributeId::Endurance,
+        AttributeId::Agility,
+        AttributeId::Strength,
+        AttributeId::Marksmanship,
+        AttributeId::Focus,
+    ]
+    .into_iter()
+    .fold(AttributeRanks::default(), |acc, id| {
+        acc.with_rank(id, ranks.rank(id))
+    }))
 }
 
 /// Consume a validated [`LoadoutPlan`] through the live `Inventory` and
@@ -357,7 +366,7 @@ mod tests {
 
         let npcs = test_npcs();
         for id in npcs.ids() {
-            let (_, bag, equipment) = npcs.loadout(id, items);
+            let (_, bag, equipment) = crate::content::npc_loadout(&npcs, id, items);
             assert_materialized_matches_authored(
                 id.key(),
                 npcs.authored_gear(id),

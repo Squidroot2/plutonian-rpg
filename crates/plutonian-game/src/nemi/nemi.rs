@@ -268,8 +268,7 @@ mod tests {
             Transform::from_translation(initial_home),
             Collider::sphere(0.4),
         ));
-        crate::content::test_npcs()
-            .hit_behaviors(NpcId::Nemi)
+        crate::content::npc_hit_behaviors(&crate::content::test_npcs(), NpcId::Nemi)
             .insert_into_world(&mut keeper_entity);
         let keeper = keeper_entity.id();
         start_conversation(&mut app, keeper);
@@ -531,8 +530,7 @@ mod tests {
             RigidBody::Kinematic,
             CustomPositionIntegration,
         ));
-        crate::content::test_npcs()
-            .hit_behaviors(NpcId::Nemi)
+        crate::content::npc_hit_behaviors(&crate::content::test_npcs(), NpcId::Nemi)
             .insert_into_world(&mut keeper);
         keeper.insert((
             NpcGait::default(),

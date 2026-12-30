@@ -221,7 +221,8 @@ fn consequential_ally_death_persists_through_checkpoint_reload() {
     let spawn_test_allies = |world: &mut World| {
         let items = crate::content::test_items().clone();
         let npcs = crate::content::test_npcs();
-        let (ranks, bag, equipment) = npcs.loadout(crate::content::NpcId::Sella, &items);
+        let (ranks, bag, equipment) =
+            crate::content::npc_loadout(&npcs, crate::content::NpcId::Sella, &items);
         let dead_id = ContentId::new("test_checkpoint_dead_ally");
         let living_id = ContentId::new("test_checkpoint_living_ally");
         let dead_entity = spawn_allied_fighter(
