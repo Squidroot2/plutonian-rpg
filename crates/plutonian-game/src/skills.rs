@@ -12,6 +12,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use bevy::prelude::*;
+pub use plutonian_content::HasSkill;
 
 use crate::{
     GameState,
@@ -38,6 +39,11 @@ impl SkillRanks {
     /// The confirmed rank of one skill, or zero when it was never learned.
     pub fn rank(&self, skill: ContentId) -> u8 {
         self.0.get(&skill).copied().unwrap_or(0)
+    }
+
+    /// Whether these confirmed ranks meet an authored requirement.
+    pub(crate) fn satisfies(&self, requirement: HasSkill) -> bool {
+        requirement.met_by(self.rank(requirement.id))
     }
 
     /// Set one skill's rank. Zero clears the entry, matching "absent is
@@ -80,42 +86,6 @@ impl SkillRanks {
 pub fn earned_skill_points(level: Level) -> u32 {
     // MAX_LEVEL caps a corrupt level at the level-cap budget.
     level.get().min(MAX_LEVEL) / 2
-}
-
-/// A requirement for a confirmed rank, as authored by content consumers
-/// such as dialogue topics (#793), recipes (#794) and world interactions (#795).
-/// The check reads confirmed ranks only — never a draft proposal — and an
-/// absent skill counts as rank zero, so it satisfies no positive minimum.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct HasSkill {
-    pub id: ContentId,
-    pub minimum_rank: u8,
-}
-
-impl HasSkill {
-    /// Whether `ranks` hold at least [`Self::minimum_rank`] of [`Self::id`].
-    pub(crate) fn matches(self, ranks: &SkillRanks) -> bool {
-        ranks.rank(self.id) >= self.minimum_rank
-    }
-
-    /// Check this requirement against a catalog, so a consumer can reject
-    /// an authored reference to a missing skill or an impossible rank
-    /// before it ever gates content.
-    pub(crate) fn validate(self, catalog: &Skills) -> Result<(), String> {
-        let skill = catalog
-            .get(self.id)
-            .ok_or_else(|| format!("unknown skill {}", self.id))?;
-        if self.minimum_rank == 0 || usize::from(self.minimum_rank) > skill.max_rank() {
-            return Err(format!(
-                "skill {} minimum_rank {} is outside 1..={}",
-                self.id,
-                self.minimum_rank,
-                skill.max_rank()
-            ));
-        }
-        Ok(())
-    }
 }
 
 /// One reason a build — or the next rank of one perk — is not legal.
@@ -1236,24 +1206,22 @@ mod tests {
     }
 
     #[test]
-    fn has_skill_reads_confirmed_ranks_and_validates_against_the_catalog() {
+    fn has_skill_requirements_read_confirmed_ranks() {
         let catalog = test_skills();
         let definition = catalog.ids().next().expect("catalog is not empty");
-        let missing = ContentId::new("missing_perk");
         let empty = SkillRanks::default();
         let first = HasSkill {
             id: definition,
             minimum_rank: 1,
         };
-        assert!(!first.matches(&empty), "absent counts as rank zero");
+        assert!(!empty.satisfies(first), "absent counts as rank zero");
         let learned = empty.with_rank(definition, 1);
-        assert!(first.matches(&learned));
+        assert!(learned.satisfies(first));
         assert!(
-            !HasSkill {
+            !learned.satisfies(HasSkill {
                 id: definition,
                 minimum_rank: 2,
-            }
-            .matches(&learned),
+            }),
             "a lower rank never satisfies a higher minimum"
         );
         let max_rank = u8::try_from(
@@ -1264,54 +1232,12 @@ mod tests {
         )
         .expect("shipped rank counts fit in u8");
         let learned = learned.with_rank(definition, max_rank);
-        assert!(
-            HasSkill {
-                id: definition,
-                minimum_rank: max_rank,
-            }
-            .matches(&learned)
-        );
+        assert!(learned.satisfies(HasSkill {
+            id: definition,
+            minimum_rank: max_rank,
+        }));
         // Clearing a rank returns the skill to absent.
-        assert!(!first.matches(&learned.with_rank(definition, 0)));
-
-        for (case, requirement) in [
-            ("the first rank", first),
-            (
-                "the cap rank",
-                HasSkill {
-                    id: definition,
-                    minimum_rank: max_rank,
-                },
-            ),
-        ] {
-            assert_eq!(requirement.validate(catalog), Ok(()), "{case} validates");
-        }
-        for (case, requirement) in [
-            (
-                "an unknown skill",
-                HasSkill {
-                    id: missing,
-                    minimum_rank: 1,
-                },
-            ),
-            (
-                "a zero minimum",
-                HasSkill {
-                    id: definition,
-                    minimum_rank: 0,
-                },
-            ),
-            (
-                "a minimum above the cap",
-                HasSkill {
-                    id: definition,
-                    minimum_rank: max_rank.saturating_add(1),
-                },
-            ),
-        ] {
-            let error = requirement.validate(catalog).expect_err(case);
-            assert!(!error.is_empty(), "{case} explains itself");
-        }
+        assert!(!learned.with_rank(definition, 0).satisfies(first));
     }
 
     fn assert_factor(actual: f64, expected: f64, label: &str) {

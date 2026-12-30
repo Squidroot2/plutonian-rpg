@@ -22,7 +22,7 @@ use plutonian_game::runtime::{
         ACTOR_DEATH_CLIP, CLIPS, PROFILE_CLIPS, SWORD_SLASH_CLIPS, WEAPON_ARM_BONES,
         directional_walk_clips,
     },
-    weapon::ATTACK_CLIP_FPS,
+    weapon::{ATTACK_CLIP_FPS, weapon_timing},
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -64,7 +64,7 @@ pub(crate) fn check_character(
                 CHARACTER_MODEL,
                 model,
                 CLIPS[clip],
-                profile.profile.timing().1,
+                weapon_timing(profile.profile).1,
                 failures,
             );
         }
@@ -634,7 +634,7 @@ pub(super) fn socket(
 }
 
 pub(super) fn attack_frames(kind: WeaponKind) -> (u32, u32) {
-    let (impact, recovery) = kind.timing();
+    let (impact, recovery) = weapon_timing(kind);
     (sample_frame(impact), sample_frame(recovery))
 }
 

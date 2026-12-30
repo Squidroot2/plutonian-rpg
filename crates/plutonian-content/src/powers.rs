@@ -1,10 +1,17 @@
-use super::{Catalog, ContentId, StatusEventCondition, StatusTriggerEvent, Statuses, positive};
-use bevy::prelude::*;
+use crate::{Catalog, ContentId, StatusEventCondition, StatusTriggerEvent, Statuses, positive};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
 /// Authored Power definitions loaded from `data://powers/catalog.power.ron`.
-#[derive(Asset, TypePath, Resource, Clone)]
+#[cfg_attr(
+    feature = "bevy",
+    derive(
+        bevy_asset::Asset,
+        bevy_reflect::TypePath,
+        bevy_ecs::resource::Resource
+    )
+)]
+#[derive(Clone)]
 pub struct Powers(BTreeMap<ContentId, PowerDefinition>);
 
 impl<'de> Deserialize<'de> for Powers {
@@ -34,12 +41,11 @@ impl Powers {
             .ok_or_else(|| format!("Missing power definition {id}"))
     }
 
-    #[cfg(any(test, feature = "test-support"))]
     pub fn ids(&self) -> impl Iterator<Item = ContentId> + '_ {
         self.0.keys().copied()
     }
 
-    pub(crate) fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), String> {
         for (&id, entry) in &self.0 {
             entry
                 .validate()
@@ -50,7 +56,7 @@ impl Powers {
 
     /// Every status a Power grants must exist and be granted by that Power's cast or hits,
     /// and every status those events grant must belong to a Power, or nothing would ever grant it.
-    pub(crate) fn validate_statuses(&self, statuses: &Statuses) -> Result<(), String> {
+    pub fn validate_statuses(&self, statuses: &Statuses) -> Result<(), String> {
         for (&id, entry) in &self.0 {
             let Some((status, trigger)) = entry.targeting.granted_status() else {
                 continue;
@@ -107,7 +113,7 @@ pub struct PowerDefinition {
     pub name: String,
     pub targeting: PowerTargeting,
     pub cost: u16,
-    pub(crate) cast_s: f32,
+    pub cast_s: f32,
     pub min_focus: u8,
 }
 
@@ -144,7 +150,7 @@ pub enum PowerTargeting {
 
 impl PowerTargeting {
     /// The status this Power grants to whoever it hits, if any.
-    pub(crate) fn on_hit_status(self) -> Option<ContentId> {
+    pub fn on_hit_status(self) -> Option<ContentId> {
         match self {
             Self::SelfHeal { .. } | Self::SelfStamina { .. } | Self::SelfStatus { .. } => None,
             Self::Projectile { on_hit_status, .. } | Self::OutwardPulse { on_hit_status, .. } => {
@@ -224,20 +230,10 @@ impl PowerDefinition {
     }
 }
 
-#[cfg(any(test, feature = "test-support"))]
-pub fn test_powers() -> &'static Powers {
-    static POWERS: std::sync::OnceLock<Powers> = std::sync::OnceLock::new();
-    POWERS.get_or_init(|| {
-        let powers: Powers = plutonian_content::test_support::read_shipped();
-        powers.validate().expect("bundled power catalog is valid");
-        powers
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::content::test_statuses;
+    use crate::test_support::test_statuses;
 
     fn catalog(targeting: &str) -> Powers {
         ron::from_str(&format!(
@@ -270,6 +266,20 @@ mod tests {
                 "{status}"
             );
         }
+    }
+
+    #[test]
+    fn names_the_power_field_that_grants_an_unknown_status() {
+        let error = catalog("SelfStatus(status: \"missing_status\")")
+            .validate_statuses(&only_status("timed_movement_slow"))
+            .expect_err("the granted status is not authored");
+        assert_eq!(
+            error,
+            format!(
+                "{} entry test field targeting: references unknown status missing_status",
+                Powers::PATH
+            )
+        );
     }
 
     #[test]

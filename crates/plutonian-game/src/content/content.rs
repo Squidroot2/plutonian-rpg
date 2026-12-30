@@ -1,16 +1,26 @@
 use super::{
     appearance_swatches, backgrounds,
     composition::{ModularCatalog, compose_from_root},
-    enemies, items, locations, npcs, placements, plutonian_appearance, powers, recipes, shops,
-    skills, statuses,
+    enemies, items, locations, npcs, placements, plutonian_appearance, recipes, shops,
     validation::{
         CatalogKey, CatalogSelection, ValidationCatalogs, validate_catalogs, validate_selected,
     },
 };
 
 pub use crate::world_rules::{WorldBehavior, WorldRuleId, WorldRules};
+use crate::{
+    GameState,
+    dialogue::DialogueCatalog,
+    loading::LoadStatus,
+    quest::{FactCatalog, QuestCatalog},
+};
 pub use appearance_swatches::{Height, PLAYER_HEIGHTS, Swatch};
 pub use backgrounds::{BackgroundId, Backgrounds};
+use bevy::{
+    asset::{AssetLoader, LoadContext, LoadState, io::Reader},
+    ecs::system::SystemParam,
+    prelude::*,
+};
 pub(crate) use enemies::CLAN_CASTER_POWERS;
 pub use enemies::{ClanCasterConfig, ClanHunterConfig, Enemies, EnemyArchetype, EnemyDefinition};
 pub use items::ConsumableEffect;
@@ -37,45 +47,24 @@ pub use plutonian_appearance::{
 };
 pub(crate) use plutonian_content::catalog_id;
 pub use plutonian_content::{
-    AreaDefinition, AreaId, AreaKind, AreaScene, AreaTransition, Areas, Catalog, CatalogDiagnostic,
-    ContentId, DiagnosticSeverity, Landmark, LandmarkKind, LightingProfileId, LocationDefinition,
-    LocationId, LocationKind, Locations, RegionBounds, RegionDefinition, ResolvedTransition,
-    SheetBorder, ShippedMouth, TransitionEnd, catalog_relative_path, is_model_path, positive,
-    read_ron, validate_transition_portals,
+    ActorCapability, ActorKind, AreaDefinition, AreaId, AreaKind, AreaScene, AreaTransition, Areas,
+    Catalog, CatalogDiagnostic, ContentId, DiagnosticSeverity, Landmark, LandmarkKind,
+    LightingProfileId, LocationDefinition, LocationId, LocationKind, Locations, ModifierPolicy,
+    PowerDefinition, PowerTargeting, Powers, RegionBounds, RegionDefinition, ResolvedTransition,
+    SheetBorder, ShippedMouth, SkillCondition, SkillDefinition, SkillEffect, SkillModifierTarget,
+    SkillRank, Skills, StatusAttackKind, StatusCombinationPolicy, StatusDefinition,
+    StatusDirection, StatusEventCondition, StatusGroupDefinition, StatusQuantity,
+    StatusReapplicationPolicy, StatusRecipient, StatusStrength, StatusTriggerEvent, StatusUnit,
+    Statuses, TransitionEnd, catalog_relative_path, is_model_path, positive, read_ron,
+    validate_transition_portals,
 };
-pub use powers::{PowerDefinition, PowerTargeting, Powers};
+pub(crate) use plutonian_content::{
+    MIN_MODIFIER_PERCENT, ModifierGroupDefinition, weapon_attack_kind,
+};
+use plutonian_content::{parse_ron, read_catalog};
 pub use recipes::RecipeStack;
 pub use recipes::{Recipe, RecipeStation, Recipes};
 pub use shops::{ShopDefinition, ShopId, Shops};
-pub(crate) use skills::{MIN_MODIFIER_PERCENT, ModifierGroupDefinition};
-pub use skills::{
-    ModifierPolicy, SkillCondition, SkillDefinition, SkillEffect, SkillModifierTarget, SkillRank,
-    Skills,
-};
-pub(crate) use statuses::weapon_attack_kind;
-#[allow(
-    unused_imports,
-    reason = "status catalog types are consumed by runtime status application in #900"
-)]
-pub use statuses::{
-    ActorCapability, ActorKind, StatusAttackKind, StatusCombinationPolicy, StatusDefinition,
-    StatusDirection, StatusEventCondition, StatusGroupDefinition, StatusQuantity,
-    StatusReapplicationPolicy, StatusRecipient, StatusStrength, StatusTriggerEvent, StatusUnit,
-    Statuses,
-};
-
-use crate::{
-    GameState,
-    dialogue::DialogueCatalog,
-    loading::LoadStatus,
-    quest::{FactCatalog, QuestCatalog},
-};
-use bevy::{
-    asset::{AssetLoader, LoadContext, LoadState, io::Reader},
-    ecs::system::SystemParam,
-    prelude::*,
-};
-use plutonian_content::{parse_ron, read_catalog};
 use std::{io, marker::PhantomData, time::Instant};
 
 /// Maximum time allowed for the gameplay catalogs to finish loading during boot.
@@ -495,15 +484,11 @@ pub use items::test_items;
 #[cfg(any(test, feature = "test-support"))]
 pub use placements::{test_consequential_placements, test_placements, test_relocated_guard_post};
 #[cfg(any(test, feature = "test-support"))]
-pub use powers::test_powers;
+pub use plutonian_content::test_support::{
+    SkillBuilder, SkillsBuilder, test_conditional_modifier, test_modifier, test_powers,
+    test_requirement, test_skill_mut, test_skills, test_statuses,
+};
 #[cfg(any(test, feature = "test-support"))]
 pub use recipes::test_recipes;
 #[cfg(any(test, feature = "test-support"))]
 pub use shops::test_shops;
-#[cfg(any(test, feature = "test-support"))]
-pub use skills::{
-    SkillBuilder, SkillsBuilder, test_conditional_modifier, test_modifier, test_requirement,
-    test_skill_mut, test_skills,
-};
-#[cfg(any(test, feature = "test-support"))]
-pub use statuses::test_statuses;
