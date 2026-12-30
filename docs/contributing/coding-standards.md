@@ -97,6 +97,11 @@ layout pixels, colors, prose sentences, animation clip names, frame numbers, ent
 - Bad: "Item requires strength 5" / `node.bottom == px(10)` / full dialogue sentence / "health is `58.0` at rank 50".
 - Good: "Background has enough strength to equip starting weapon" / stamina bar shows while spending and hides when full / reply or topic ID matches / damage scales by the catalog-defined amount.
 
+When refactoring, it may be helpful to write tests for exact values. 
+Use this only as a temporary check to know that a specific change did not change functionality. 
+Do not commit these temporary tests. 
+Remove or rework them before committing. 
+
 ## Prefer headless over smoke tests
 
 Choose the cheapest layer that can observe the invariant:
