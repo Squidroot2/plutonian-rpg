@@ -1,6 +1,7 @@
 use crate::{
     Catalog, ContentId,
     catalog::{is_finite_array, is_model_path},
+    recipes::RecipeStation,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -178,6 +179,16 @@ pub struct AreaPointLightDefinition {
     pub name: Option<String>,
 }
 
+/// One crafting station or cooking pot placed in an Area's local coordinates.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct AreaStationDefinition {
+    /// Station kind offered at this site.
+    pub kind: RecipeStation,
+    /// Ground center in metres relative to the owning Area's origin.
+    pub ground_local: [f32; 3],
+}
+
 /// A checkpoint bed with its owning Area and world-space points.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ResolvedBed<'a> {
@@ -227,6 +238,9 @@ pub struct AreaDefinition {
     /// Static point lights owned by this Area instance.
     #[serde(default)]
     pub point_lights: Vec<AreaPointLightDefinition>,
+    /// Static crafting stations and cooking pots owned by this Area instance.
+    #[serde(default)]
+    pub stations: Vec<AreaStationDefinition>,
 }
 
 /// One end of a border or doorway: using `portal`'s mouth while in `area`
@@ -616,6 +630,7 @@ impl Areas {
         let ids = self.validate_definitions()?;
         self.validate_point_light_profiles()?;
         self.validate_point_lights()?;
+        self.validate_stations()?;
         self.validate_entrance_chains()?;
         self.validate_beds()?;
         self.validate_transitions(&ids)?;
@@ -688,6 +703,28 @@ impl Areas {
                     return Err(format!(
                         "{context}.position_local: world position overflowed"
                     ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_stations(&self) -> Result<(), String> {
+        for definition in &self.areas {
+            let area = definition.id;
+            for (index, station) in definition.stations.iter().enumerate() {
+                let context = format!("Area {area}: stations[{index}]");
+                if !is_finite_array(station.ground_local) {
+                    return Err(format!("{context}.ground_local: must be finite"));
+                }
+                if definition.local_to_world(station.ground_local).is_none() {
+                    return Err(format!("{context}.ground_local: world position overflowed"));
+                }
+                if definition.stations[..index]
+                    .iter()
+                    .any(|earlier| earlier.ground_local == station.ground_local)
+                {
+                    return Err(format!("{context}.ground_local: duplicate site"));
                 }
             }
         }

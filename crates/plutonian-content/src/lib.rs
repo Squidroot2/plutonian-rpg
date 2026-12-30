@@ -33,10 +33,10 @@ mod statuses;
 pub mod test_support;
 
 pub use areas::{
-    AreaDefinition, AreaId, AreaKind, AreaPointLightDefinition, AreaScene, AreaTransition, Areas,
-    BedDefinition, CROSSING_INN_BED, LightingProfileId, PointLightProfileDefinition,
-    REQUIRED_STORY_BINDINGS, RequiredStoryBinding, ResolvedBed, ResolvedTransition,
-    STARTING_TENT_BED, SheetBorder, ShippedMouth, StoryEffect, TransitionEnd,
+    AreaDefinition, AreaId, AreaKind, AreaPointLightDefinition, AreaScene, AreaStationDefinition,
+    AreaTransition, Areas, BedDefinition, CROSSING_INN_BED, LightingProfileId,
+    PointLightProfileDefinition, REQUIRED_STORY_BINDINGS, RequiredStoryBinding, ResolvedBed,
+    ResolvedTransition, STARTING_TENT_BED, SheetBorder, ShippedMouth, StoryEffect, TransitionEnd,
     validate_transition_portals,
 };
 pub use backgrounds::{BackgroundId, Backgrounds, StartingInputs, StartingRanks};

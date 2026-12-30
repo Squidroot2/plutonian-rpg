@@ -179,6 +179,7 @@ impl Plugin for WorldPlugin {
             .add_observer(spawn_world)
             .add_observer(spawn_surface)
             .add_observer(super::area_point_lights::spawn_area_point_lights)
+            .add_observer(crate::crafting::stations::spawn_area_stations)
             .add_plugins((
                 super::AreaInstancesPlugin,
                 super::transfer::TransferPlugin,
@@ -352,7 +353,6 @@ fn spawn_surface(
     }
     if assets.area_scenes(AreaId::NivalisBasin).is_some() {
         spawn_outpost(&mut commands, &areas);
-        crate::crafting::stations::spawn(&mut commands, &mut meshes, &mut materials);
         crate::worm_nest::spawn_surface_entrance(&mut commands);
     } else {
         spawn_arena(&mut commands, &mut meshes, &mut materials);
