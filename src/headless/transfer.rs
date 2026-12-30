@@ -1,5 +1,8 @@
 use super::*;
-use crate::world::{AreaInstance, AreaMember, SessionEntity};
+use crate::{
+    interaction::Nearby,
+    world::{AreaInstance, AreaMember, SessionEntity},
+};
 
 pub(super) fn dungeon_entity(world: &mut World, expected: DungeonTarget) -> Entity {
     world
@@ -15,18 +18,56 @@ pub(super) fn use_dungeon(app: &mut App, target: DungeonTarget) {
     world.trigger(UseDungeonTarget(entity));
 }
 
-pub(super) fn portal_entity(world: &mut World, expected: &str) -> Entity {
-    world
-        .query::<(Entity, &PortalMouth)>()
+/// The mouth `portal` owned by `area`: portal keys are only unique within
+/// their source Area.
+pub(super) fn portal_entity(world: &mut World, area: AreaId, portal: &str) -> Entity {
+    let mut mouths = world.query::<(Entity, &PortalMouth, &AreaMember)>();
+    mouths
         .iter(world)
-        .find_map(|(entity, mouth)| (mouth.key.as_str() == expected).then_some(entity))
-        .unwrap_or_else(|| panic!("portal mouth {expected:?} must exist in the resident Area"))
+        .find_map(|(entity, mouth, owner)| {
+            (mouth.key.as_str() == portal
+                && world
+                    .get::<AreaInstance>(owner.0)
+                    .is_some_and(|instance| instance.area == area))
+            .then_some(entity)
+        })
+        .unwrap_or_else(|| panic!("portal mouth {portal:?} must exist in the resident {area}"))
 }
 
-pub(super) fn use_portal(app: &mut App, portal: &str) {
+pub(super) fn use_portal(app: &mut App, area: AreaId, portal: &str) {
     let world = app.world_mut();
-    let entity = portal_entity(world, portal);
+    let entity = portal_entity(world, area, portal);
     world.trigger(UseDungeonTarget(entity));
+}
+
+/// The prompt shows the mouth's authored normal or blocked label.
+pub(super) fn assert_portal_prompt(app: &mut App, area: AreaId, portal: &str, blocked: bool) {
+    let world = app.world_mut();
+    let entity = portal_entity(world, area, portal);
+    assert_eq!(
+        world.resource::<Nearby>().0.map(|(target, _)| target),
+        Some(entity),
+        "the player must stand at the {portal:?} mouth"
+    );
+    let mouth = world
+        .get::<PortalMouth>(entity)
+        .expect("portal mouth component");
+    let expected = if blocked {
+        let gate = mouth.gate.as_ref().expect("gated mouth");
+        gate.blocked_label.clone()
+    } else {
+        mouth.label.clone()
+    };
+    let prompt = world
+        .query_filtered::<&Text, With<crate::ui::StatusText>>()
+        .single(world)
+        .expect("HUD prompt")
+        .0
+        .clone();
+    assert!(
+        prompt.ends_with(&expected),
+        "prompt {prompt:?} must offer {expected:?}"
+    );
 }
 
 pub(super) fn power_relay(world: &mut World) {

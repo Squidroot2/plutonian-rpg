@@ -203,7 +203,10 @@
                     mouth: (
                         anchor_local: (-3.0, 0.0, 1.0),
                         name: "Old Relay hatch",
-                        interaction: Hook(RelayHatch),
+                        label: "Enter the Old Relay",
+                        obstruction: OldRelayHatch,
+                        visual: Hatch,
+                        gate: Some((kind: BeaconPowered, blocked_label: "Inspect the sealed hatch")),
                     ),
                 ),
                 (
@@ -214,11 +217,9 @@
                     mouth: (
                         anchor_local: (-1.25, 0.0, -1.15),
                         name: "Nivalis return hatch",
-                        interaction: Ordinary(
-                            label: "Return to Nivalis",
-                            obstruction: OldRelayHatch,
-                            visual: RelayHatch,
-                        ),
+                        label: "Return to Nivalis",
+                        obstruction: OldRelayHatch,
+                        visual: Hatch,
                     ),
                 ),
             ],
@@ -234,11 +235,9 @@
                     mouth: (
                         anchor_local: (-125.5, 0.0, -81.5),
                         name: "Worm Nest entrance",
-                        interaction: Ordinary(
-                            label: "Descend into the Worm Nest",
-                            obstruction: WormNestBurrow,
-                            visual: Scene,
-                        ),
+                        label: "Descend into the Worm Nest",
+                        obstruction: WormNestBurrow,
+                        visual: Scene,
                     ),
                 ),
                 (
@@ -249,11 +248,9 @@
                     mouth: (
                         anchor_local: (0.0, 0.0, 1.0),
                         name: "Worm Nest return shaft",
-                        interaction: Ordinary(
-                            label: "Climb to the surface",
-                            obstruction: WormNestBurrow,
-                            visual: Scene,
-                        ),
+                        label: "Climb to the surface",
+                        obstruction: WormNestBurrow,
+                        visual: Scene,
                     ),
                 ),
             ],
@@ -269,7 +266,10 @@
                     mouth: (
                         anchor_local: (-92.5, -1.46, 512.2),
                         name: "Inn cellar hatch",
-                        interaction: Hook(InnCellarEntrance),
+                        label: "Open the cellar hatch",
+                        obstruction: InnCellarHatch,
+                        visual: Scene,
+                        gate: Some((kind: CellarKeyHeld, blocked_label: "Try the locked cellar hatch")),
                     ),
                 ),
                 (
@@ -280,11 +280,9 @@
                     mouth: (
                         anchor_local: (0.0, 0.0, 2.2),
                         name: "Inn cellar return hatch",
-                        interaction: Ordinary(
-                            label: "Climb to the storeroom",
-                            obstruction: InnCellarHatch,
-                            visual: Scene,
-                        ),
+                        label: "Climb to the storeroom",
+                        obstruction: InnCellarHatch,
+                        visual: Scene,
                     ),
                 ),
             ],
@@ -300,11 +298,9 @@
                     mouth: (
                         anchor_local: (-110.0, -1.46, 529.2),
                         name: "Clara pass",
-                        interaction: Ordinary(
-                            label: "Take the high pass",
-                            obstruction: ClaraPass,
-                            visual: Scene,
-                        ),
+                        label: "Take the high pass",
+                        obstruction: ClaraPass,
+                        visual: Scene,
                     ),
                 ),
                 (
@@ -315,11 +311,9 @@
                     mouth: (
                         anchor_local: (0.0, 0.0, -5.4),
                         name: "Clara pass return",
-                        interaction: Ordinary(
-                            label: "Return to the Flats",
-                            obstruction: ClaraPass,
-                            visual: Scene,
-                        ),
+                        label: "Return to the Flats",
+                        obstruction: ClaraPass,
+                        visual: Scene,
                     ),
                 ),
             ],
@@ -335,11 +329,9 @@
                     mouth: (
                         anchor_local: (-64.4, -1.46, 481.0),
                         name: "Trapper pass",
-                        interaction: Ordinary(
-                            label: "Take the sled cutting",
-                            obstruction: TrapperPass,
-                            visual: Scene,
-                        ),
+                        label: "Take the sled cutting",
+                        obstruction: TrapperPass,
+                        visual: Scene,
                     ),
                 ),
                 (
@@ -350,11 +342,9 @@
                     mouth: (
                         anchor_local: (-5.4, 0.0, 0.0),
                         name: "Trapper pass return",
-                        interaction: Ordinary(
-                            label: "Return to the Flats",
-                            obstruction: TrapperPass,
-                            visual: Scene,
-                        ),
+                        label: "Return to the Flats",
+                        obstruction: TrapperPass,
+                        visual: Scene,
                     ),
                 ),
             ],

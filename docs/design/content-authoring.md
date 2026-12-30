@@ -137,8 +137,9 @@ A definition holds:
 A transition is one record in the same catalog that names both of its ends.
 Each end gives the Area the player stands in, the mouth there,
 and the landing probe and arrival heading in the other end's Area.
-An ordinary mouth is a catalog key carried by a `PortalMouth` fixture;
-only mouths with unique behavior join the Rust portal hooks.
+Every mouth is a `PortalMouth` fixture described by its record;
+appearance is independent of permission,
+and what a gate requires is decided in Rust.
 Writing both ends together means a border cannot lead out without leading back.
 
 Other catalogs keep their own content and refer to an Area by key:

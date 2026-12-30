@@ -2,11 +2,12 @@ use crate::{
     GameState,
     combat::Dead,
     content::{
-        Areas, ContentId, MouthHook, MouthInteraction, MouthObstruction, MouthVisual,
-        ResolvedTransition,
+        Areas, ContentId, ItemKind, MouthGate, MouthGateKind, MouthObstruction, MouthVisual,
+        RELAY_ENTRANCE, ResolvedTransition,
     },
     dialogue::{Dialogue, DialogueCatalog, NoticeId},
     interaction::{HATCH_INTERACTION_OFFSET, SkillInspect},
+    inventory::Inventory,
     loading::GameAssets,
     player::Player,
     quest::{QuestAction, QuestJournal},
@@ -54,33 +55,43 @@ pub const fn obstruction_notice(obstruction: MouthObstruction) -> NoticeId {
     }
 }
 
-/// Portal fixtures with unique Rust behavior. Ordinary mouths use
-/// [`PortalMouth`] spawned from the Area catalog's transition ends.
+/// Interior fixtures of the Old Relay. Ways between Areas are
+/// [`PortalMouth`]s instead.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DungeonTarget {
-    Hatch,
-    InnCellarEntrance,
     Switch,
     SurveyLog,
 }
-impl DungeonTarget {
-    pub(crate) fn area(self) -> AreaId {
-        match self {
-            Self::Hatch => MouthHook::RelayHatch.required_binding().source_area,
-            Self::InnCellarEntrance => MouthHook::InnCellarEntrance.required_binding().source_area,
-            Self::Switch | Self::SurveyLog => AreaId::OldRelay,
-        }
-    }
-}
 
-/// An ordinary transition mouth with no unique Rust behavior: the
-/// catalog key names its transition end, `notice` is shown when the
-/// landing is obstructed, and `label` is the prompt the player reads.
+/// A transition mouth spawned from the Area catalog: `key` names its
+/// transition end within the owning Area, `notice` is shown when the
+/// landing is obstructed, `label` is the prompt the player reads, and
+/// `gate` restricts who may pass.
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct PortalMouth {
     pub key: ContentId,
     pub notice: NoticeId,
     pub label: String,
+    pub gate: Option<MouthGate>,
+}
+
+impl PortalMouth {
+    /// The gate currently refusing passage, if any. The prompt and the use
+    /// both ask afresh, so neither acts on a stale answer.
+    pub fn blocking_gate(
+        &self,
+        journal: &QuestJournal,
+        backpack: &Inventory,
+    ) -> Option<&MouthGate> {
+        self.gate.as_ref().filter(|gate| {
+            !match gate.kind {
+                MouthGateKind::BeaconPowered => journal.beacon_powered(),
+                // Possession alone, however the key was issued: no quest
+                // state is consulted.
+                MouthGateKind::CellarKeyHeld => backpack.count(ItemKind::CellarKey) > 0,
+            }
+        })
+    }
 }
 
 #[derive(Event)]
@@ -264,33 +275,20 @@ fn spawn_transition_mouths(
             Name::new(end.mouth.name.clone()),
             Transform::from_translation(Vec3::from_array(anchor)),
         ));
-        match &end.mouth.interaction {
-            MouthInteraction::Ordinary {
-                label,
-                obstruction,
-                visual,
-            } => {
-                root.insert(PortalMouth {
-                    key: end.portal,
-                    notice: obstruction_notice(*obstruction),
-                    label: label.clone(),
-                });
-                if *visual == MouthVisual::RelayHatch {
-                    let (alloy, cyan) = hatch_materials
-                        .get_or_insert_with(|| relay_hatch_materials(&mut materials));
-                    root.insert(Visibility::default());
-                    spawn_relay_hatch_children(&mut root, &mut meshes, alloy, cyan);
-                }
-            }
-            MouthInteraction::Hook(MouthHook::RelayHatch) => {
-                let (alloy, cyan) =
-                    hatch_materials.get_or_insert_with(|| relay_hatch_materials(&mut materials));
-                root.insert((DungeonTarget::Hatch, HATCH_INSPECT, Visibility::default()));
-                spawn_relay_hatch_children(&mut root, &mut meshes, alloy, cyan);
-            }
-            MouthInteraction::Hook(MouthHook::InnCellarEntrance) => {
-                root.insert(DungeonTarget::InnCellarEntrance);
-            }
+        root.insert(PortalMouth {
+            key: end.portal,
+            notice: obstruction_notice(end.mouth.obstruction),
+            label: end.mouth.label.clone(),
+            gate: end.mouth.gate.clone(),
+        });
+        if end.area == RELAY_ENTRANCE.source_area && end.portal == RELAY_ENTRANCE.source_portal {
+            root.insert(HATCH_INSPECT);
+        }
+        if end.mouth.visual == MouthVisual::Hatch {
+            let (alloy, cyan) =
+                hatch_materials.get_or_insert_with(|| relay_hatch_materials(&mut materials));
+            root.insert(Visibility::default());
+            spawn_relay_hatch_children(&mut root, &mut meshes, alloy, cyan);
         }
     }
 }
@@ -387,27 +385,14 @@ fn ground_surface_targets(
     scope: Res<crate::world::GroundingArea>,
     colliders: Query<(Entity, Option<&crate::world::AreaMember>), With<Collider>>,
     spatial: SpatialQuery,
-    mut targets: Query<(
-        &crate::world::AreaMember,
-        Option<&DungeonTarget>,
-        Option<&PortalMouth>,
-        &mut Transform,
-    )>,
+    // Surface mouths ground to the terrain under them; interior fixtures
+    // (`DungeonTarget`) keep their authored heights.
+    mut mouths: Query<(&crate::world::AreaMember, &mut Transform), With<PortalMouth>>,
 ) {
     let filter =
         SpatialQueryFilter::from_excluded_entities(scope.exclude_other_colliders(colliders.iter()));
-    for (owner, target, mouth, mut transform) in &mut targets {
+    for (owner, mut transform) in &mut mouths {
         if !scope.owns(owner) {
-            continue;
-        }
-        // Surface mouths ground to the terrain under them; interior
-        // fixtures (`Switch`, `SurveyLog`) keep their authored heights.
-        let grounded_mouth = mouth.is_some()
-            || matches!(
-                target,
-                Some(DungeonTarget::Hatch | DungeonTarget::InnCellarEntrance)
-            );
-        if !grounded_mouth {
             continue;
         }
         let origin = transform.translation + Vec3::Y * HATCH_GROUND_PROBE_HEIGHT;
@@ -426,7 +411,7 @@ fn use_target(
     mut progress: ResMut<DungeonProgress>,
     mut dialogue: ResMut<Dialogue>,
     catalog: Res<DialogueCatalog>,
-    player: Query<(&Player, &crate::inventory::Inventory), Without<Dead>>,
+    player: Query<(&Player, &Inventory), Without<Dead>>,
     targets: Query<(Option<&DungeonTarget>, Option<&PortalMouth>, &AreaMember)>,
     instances: Query<&AreaInstance>,
     area_catalog: Res<Areas>,
@@ -440,74 +425,45 @@ fn use_target(
     else {
         return;
     };
-    // Hook fixtures (`DungeonTarget`) stand in a fixed Area; ordinary
-    // mouths (`PortalMouth`) belong to the Area instance that owns them.
-    if target.is_some_and(|target| player.area != target.area())
-        || !instances
-            .get(owner.0)
-            .is_ok_and(|area| area.area == player.area && area.ready())
+    if !instances
+        .get(owner.0)
+        .is_ok_and(|area| area.area == player.area && area.ready())
     {
         return;
     }
-    // Prerequisites and obstructed-landing notices are unique behavior
-    // and stay in Rust; the destination, landing probe and arrival
-    // heading come from the Area catalog's transition record.
+    if let Some(mouth) = mouth {
+        if let Some(gate) = mouth.blocking_gate(&quest, inventory) {
+            let notice = match gate.kind {
+                MouthGateKind::BeaconPowered => {
+                    quest.record(QuestAction::InspectedSealedHatch);
+                    NoticeId::OldRelaySealedHatch
+                }
+                MouthGateKind::CellarKeyHeld => NoticeId::InnCellarLockedHatch,
+            };
+            dialogue.show_notice(&catalog, notice);
+        } else if let Some(route) = area_catalog.transition_from(player.area, mouth.key.as_str()) {
+            request_route(&mut transfer, &area_catalog, route, mouth.notice);
+        }
+        return;
+    }
     let Some(target) = target else {
-        let Some(mouth) = mouth else {
-            return;
-        };
-        let Some(route) = area_catalog.transition_from(player.area, mouth.key.as_str()) else {
-            return;
-        };
-        request_route(&mut transfer, &area_catalog, route, mouth.notice);
         return;
     };
-    let (portal, notice) = match *target {
-        DungeonTarget::Hatch if !quest.beacon_powered() => {
-            quest.record(QuestAction::InspectedSealedHatch);
-            dialogue.show_notice(&catalog, NoticeId::OldRelaySealedHatch);
-            return;
-        }
-        DungeonTarget::Hatch => (
-            MouthHook::RelayHatch.required_binding().source_portal,
-            NoticeId::OldRelayHatchObstructed,
-        ),
-        // The hatch gate is key possession alone: either issuance path
-        // (keeper handover or corpse loot) leaves the single key in the
-        // bag, and no quest state is consulted, so the hatch opens even
-        // when the cellar job was never accepted or has failed.
-        DungeonTarget::InnCellarEntrance
-            if inventory.count(crate::content::ItemKind::CellarKey) == 0 =>
-        {
-            dialogue.show_notice(&catalog, crate::dialogue::NoticeId::InnCellarLockedHatch);
-            return;
-        }
-        DungeonTarget::InnCellarEntrance => (
-            MouthHook::InnCellarEntrance
-                .required_binding()
-                .source_portal,
-            crate::dialogue::NoticeId::InnCellarHatchObstructed,
-        ),
+    match *target {
         DungeonTarget::Switch => {
             if progress.gate_open() {
                 dialogue.show_notice(&catalog, NoticeId::OldRelayArchiveGateOpen);
             } else {
                 progress.activate_switch();
             }
-            return;
         }
         DungeonTarget::SurveyLog => {
             if let Some(notice) = progress.read_log() {
                 dialogue.show_notice(&catalog, notice);
                 quest.record(QuestAction::ReadSurveyLog);
             }
-            return;
         }
-    };
-    let Some(route) = area_catalog.transition_from(player.area, portal.as_str()) else {
-        return;
-    };
-    request_route(&mut transfer, &area_catalog, route, notice);
+    }
 }
 
 fn raise_gate(
@@ -635,35 +591,21 @@ mod tests {
             .into_iter()
             .map(|area| areas.transition_ends_in(area).count())
             .sum();
-        let roots: Vec<Entity> = world
-            .query_filtered::<Entity, (
-                With<SessionEntity>,
-                Or<(With<PortalMouth>, With<DungeonTarget>)>,
-            )>()
+        let roots = world
+            .query_filtered::<(), (With<SessionEntity>, With<PortalMouth>)>()
             .iter(world)
-            .collect();
-        assert_eq!(roots.len(), expected_total);
-        // Both Relay hatches (surface hook + interior ordinary) have lid, ring, and handle.
-        let surface_hatch = world
-            .query::<(Entity, &DungeonTarget)>()
-            .iter(world)
-            .find_map(|(e, t)| (*t == DungeonTarget::Hatch).then_some(e))
-            .expect("surface hatch spawns");
-        let return_hatch = world
-            .query::<(Entity, &PortalMouth)>()
-            .iter(world)
-            .find_map(|(e, m)| (m.key.as_str() == "exit").then_some(e))
-            .expect("return hatch spawns");
-        assert_eq!(
-            world
-                .get::<Children>(surface_hatch)
-                .map_or(0, Children::len),
-            3
-        );
-        assert_eq!(
-            world.get::<Children>(return_hatch).map_or(0, Children::len),
-            3
-        );
+            .count();
+        assert_eq!(roots, expected_total);
+        // Both Relay hatches have lid, ring, and handle.
+        for (area, key) in [(AreaId::NivalisBasin, "hatch"), (AreaId::OldRelay, "exit")] {
+            let end = areas
+                .transition_ends_in(area)
+                .find(|(end, _)| end.portal.as_str() == key)
+                .expect("shipped Relay end")
+                .0;
+            let hatch = mouth_root(world, &end.mouth.name);
+            assert_eq!(world.get::<Children>(hatch).map_or(0, Children::len), 3);
+        }
 
         // SmokeArena never spawns campaign transition mouths.
         let mut smoke = App::new();
@@ -689,6 +631,70 @@ mod tests {
                 .iter(smoke.world())
                 .count(),
             0
+        );
+    }
+
+    fn mouth_root(world: &mut World, name: &str) -> Entity {
+        world
+            .query_filtered::<(Entity, &Name), With<PortalMouth>>()
+            .iter(world)
+            .find_map(|(entity, root)| (root.as_str() == name).then_some(entity))
+            .unwrap_or_else(|| panic!("mouth {name:?} spawns"))
+    }
+
+    #[test]
+    fn appearance_grants_neither_permission_nor_inspection() {
+        let mut areas = crate::content::test_areas();
+        let mut names = Vec::new();
+        for (key, visual) in [
+            ("hatch", MouthVisual::Scene),
+            ("worm_nest_entrance", MouthVisual::Hatch),
+        ] {
+            let end = areas
+                .transitions
+                .iter_mut()
+                .flat_map(|transition| &mut transition.ends)
+                .find(|end| end.area == AreaId::NivalisBasin && end.portal.as_str() == key)
+                .expect("shipped surface end");
+            end.mouth.visual = visual;
+            names.push(end.mouth.name.clone());
+        }
+        areas.validate().expect("either visual is legal");
+
+        let mut assets = GameAssets::test_stub(crate::content::test_items(), Handle::default());
+        assets.set_test_scenes(AreaId::NivalisBasin, vec![]);
+        let mut app = App::new();
+        app.insert_resource(areas)
+            .insert_resource(assets)
+            .insert_resource(WorldLayout::Campaign)
+            .init_resource::<Assets<Mesh>>()
+            .init_resource::<Assets<StandardMaterial>>()
+            .add_observer(spawn_transition_mouths);
+        app.world_mut().trigger(SpawnAreaContent {
+            area: AreaId::NivalisBasin,
+            seed_pickups: false,
+        });
+        app.world_mut().flush();
+        let world = app.world_mut();
+
+        let relay = mouth_root(world, &names[0]);
+        assert!(world.get::<Children>(relay).is_none());
+        assert!(world.get::<SkillInspect>(relay).is_some());
+        assert_eq!(
+            world
+                .get::<PortalMouth>(relay)
+                .and_then(|mouth| mouth.gate.as_ref())
+                .map(|gate| gate.kind),
+            Some(MouthGateKind::BeaconPowered)
+        );
+
+        let unrelated = mouth_root(world, &names[1]);
+        assert!(world.get::<Children>(unrelated).is_some());
+        assert!(world.get::<SkillInspect>(unrelated).is_none());
+        assert!(
+            world
+                .get::<PortalMouth>(unrelated)
+                .is_some_and(|mouth| mouth.gate.is_none())
         );
     }
 }

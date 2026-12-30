@@ -37,10 +37,7 @@ pub(super) fn old_relay_hatch_gate_and_log_follow_quest_progression() {
     let mut app = playing_game();
     assert_surface_relay_hatch(&mut app);
     place_player(&mut app, HATCH + Vec3::new(0.0, 0.1, 1.35));
-    assert!(matches!(
-        app.world().resource::<Nearby>().0,
-        Some((_, InteractionTarget::Dungeon(DungeonTarget::Hatch)))
-    ));
+    super::assert_portal_prompt(&mut app, AreaId::NivalisBasin, "hatch", true);
     tap_key(&mut app, KeyCode::KeyE, "e");
     assert_eq!(
         app.world().actor_data::<Player>().area,
@@ -71,7 +68,10 @@ pub(super) fn old_relay_hatch_gate_and_log_follow_quest_progression() {
             crate::quest::FactId::new("returned_beacon_core"),
         )
         .expect("shipped fact");
-    super::use_dungeon(&mut app, DungeonTarget::Hatch);
+    // Powering the beacon rewords the prompt without the player moving.
+    app.update();
+    super::assert_portal_prompt(&mut app, AreaId::NivalisBasin, "hatch", false);
+    super::use_portal(&mut app, AreaId::NivalisBasin, "hatch");
     super::wait_for_transfer(&mut app, AreaId::OldRelay);
     let relay_landing = app.world().actor_data::<Transform>().translation;
     assert_eq!(app.world().actor_data::<Player>().area, AreaId::OldRelay);
@@ -179,7 +179,7 @@ fn relay_entry_effect_waits_for_a_clear_landing_and_survives_retry() {
         "the powered hatch requests a real transfer"
     );
     // Requests made while this transfer is busy cannot replace its effect.
-    super::use_dungeon(&mut app, DungeonTarget::Hatch);
+    super::use_portal(&mut app, AreaId::NivalisBasin, "hatch");
     let blocked_landing =
         super::area_origin(app.world(), AreaId::OldRelay) + Vec3::new(0.0, 0.9, -2.65);
     let blocker =
@@ -213,20 +213,13 @@ fn relay_entry_effect_waits_for_a_clear_landing_and_survives_retry() {
 fn qualified_player_can_inspect_the_shipped_hatch_markings_before_the_sealed_route() {
     let mut app = playing_game();
     place_player(&mut app, HATCH + Vec3::new(0.0, 0.1, 1.35));
-    let (hatch, site) = {
-        let world = app.world_mut();
-        world
-            .query::<(Entity, &DungeonTarget, &SkillInspect)>()
-            .iter(world)
-            .find_map(|(entity, target, site)| {
-                (*target == DungeonTarget::Hatch).then_some((entity, *site))
-            })
-            .expect("the shipped hatch carries its skill inspection")
-    };
-    assert!(matches!(
-        app.world().resource::<Nearby>().0,
-        Some((_, InteractionTarget::Dungeon(DungeonTarget::Hatch)))
-    ));
+    let hatch = super::portal_entity(app.world_mut(), AreaId::NivalisBasin, "hatch");
+    let site = *app
+        .world()
+        .get::<SkillInspect>(hatch)
+        .expect("the shipped hatch carries its skill inspection");
+    let entrance = InteractionTarget::Portal(crate::content::ContentId::new("hatch"));
+    assert_eq!(app.world().resource::<Nearby>().0, Some((hatch, entrance)));
     app.world_mut()
         .actor_data_mut::<SkillRanks>()
         .set_rank(site.requires.id, site.requires.minimum_rank);
@@ -243,8 +236,7 @@ fn qualified_player_can_inspect_the_shipped_hatch_markings_before_the_sealed_rou
     );
     tap_key(&mut app, KeyCode::KeyE, "e");
     step_until(&mut app, 60, |world| {
-        world.resource::<Nearby>().0
-            == Some((hatch, InteractionTarget::Dungeon(DungeonTarget::Hatch)))
+        world.resource::<Nearby>().0 == Some((hatch, entrance))
             && world.get::<SkillInspect>(hatch).is_none()
     });
 }
@@ -359,18 +351,11 @@ const TENT_BED_APPROACH: Vec3 = Vec3::new(9.45, 0.08, -3.55);
 
 fn assert_surface_relay_hatch(app: &mut App) {
     let world = app.world_mut();
-    let (surface_hatch, children) = world
-        .query::<(Entity, &DungeonTarget, &Children)>()
-        .iter(world)
-        .find_map(|(entity, target, children)| {
-            (*target == DungeonTarget::Hatch).then_some((entity, children.len()))
-        })
-        .expect("surface Relay hatch spawns with lid, ring, and handle children");
-    assert_eq!(children, 3);
-    assert!(
-        world
-            .get::<crate::world::AreaMember>(surface_hatch)
-            .is_some()
+    let surface_hatch = super::portal_entity(world, AreaId::NivalisBasin, "hatch");
+    assert_eq!(
+        world.get::<Children>(surface_hatch).map(|c| c.len()),
+        Some(3),
+        "surface Relay hatch spawns with lid, ring, and handle children"
     );
 }
 
@@ -383,12 +368,9 @@ fn assert_interior_relay_hatch(app: &mut App, relay_origin: Vec3) {
             if end.portal.as_str() != "exit" {
                 return None;
             }
-            match &end.mouth.interaction {
-                crate::content::MouthInteraction::Ordinary { label, .. } => Some(label.clone()),
-                crate::content::MouthInteraction::Hook(_) => None,
-            }
+            Some(end.mouth.label.clone())
         })
-        .expect("Old Relay exit mouth has an authored ordinary label");
+        .expect("Old Relay exit mouth has an authored label");
     let (return_hatch, children, label, transform) = world
         .query::<(Entity, &crate::dungeon::PortalMouth, &Children, &Transform)>()
         .iter(world)
@@ -557,7 +539,7 @@ fn loot(app: &mut App, entity: Entity, offset: Vec3, item: ItemKind) {
 }
 
 fn leave_and_revisit_relay(app: &mut App) {
-    super::use_portal(app, "exit");
+    super::use_portal(app, AreaId::OldRelay, "exit");
     super::wait_for_transfer(app, AreaId::NivalisBasin);
     assert_eq!(
         app.world().actor_data::<Player>().area,
@@ -573,6 +555,7 @@ fn leave_and_revisit_relay(app: &mut App) {
             .abs()
             < 0.1
     );
+    assert_surface_relay_hatch(app);
     assert!(
         app.world()
             .resource::<QuestJournal>()
@@ -602,9 +585,11 @@ fn leave_and_revisit_relay(app: &mut App) {
     );
     tap_key(app, KeyCode::Escape, "");
 
-    super::use_dungeon(app, DungeonTarget::Hatch);
+    super::use_portal(app, AreaId::NivalisBasin, "hatch");
     super::wait_for_transfer(app, AreaId::OldRelay);
     assert_eq!(app.world().actor_data::<Player>().area, AreaId::OldRelay);
+    let relay_origin = super::area_origin(app.world(), AreaId::OldRelay);
+    assert_interior_relay_hatch(app, relay_origin);
     assert_eq!(gate_passage(app), None);
     for (id, item) in [(ROACH, ItemKind::RoachMeat), (HUSHCAP, ItemKind::Mycelium)] {
         let entity = encounter(app.world_mut(), id);
@@ -1333,7 +1318,7 @@ fn shifted_relay_gate_restores_mid_animation_without_accumulating_lift() {
         });
     }
     super::power_relay(app.world_mut());
-    super::use_dungeon(&mut app, DungeonTarget::Hatch);
+    super::use_portal(&mut app, AreaId::NivalisBasin, "hatch");
     super::wait_for_transfer(&mut app, AreaId::OldRelay);
     assert_eq!(app.world().actor_data::<Player>().area, AreaId::OldRelay);
 

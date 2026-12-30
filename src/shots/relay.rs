@@ -2,7 +2,7 @@ use super::{OutputDir, SETTLE_FRAMES, ShotStep, capture_to, place_player};
 use crate::{
     camera::Orbit,
     content::Areas,
-    dungeon::{DungeonTarget, UseDungeonTarget},
+    dungeon::{PortalMouth, UseDungeonTarget},
     player::{Dodge, Player},
     quest::{FactCatalog, FactId, QuestAction, QuestJournal},
     world::AreaId,
@@ -53,7 +53,7 @@ pub(super) struct RelayShotDrive<'w, 's> {
     journal: ResMut<'w, QuestJournal>,
     facts: Res<'w, FactCatalog>,
     captures: Query<'w, 's, (), With<Screenshot>>,
-    targets: Query<'w, 's, (Entity, &'static DungeonTarget)>,
+    targets: Query<'w, 's, (Entity, &'static PortalMouth)>,
     out_dir: Res<'w, OutputDir>,
     player: Single<
         'w,
@@ -86,7 +86,7 @@ pub(super) fn drive(mut drive: RelayShotDrive) {
             let hatch = drive
                 .targets
                 .iter()
-                .find_map(|(entity, target)| (*target == DungeonTarget::Hatch).then_some(entity))
+                .find_map(|(entity, mouth)| (mouth.key.as_str() == "hatch").then_some(entity))
                 .expect("the Nivalis Basin outpost has its Relay hatch");
             drive.commands.trigger(UseDungeonTarget(hatch));
             *drive.step = ShotStep::Relay(Step::WaitDescend);

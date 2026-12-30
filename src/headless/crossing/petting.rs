@@ -1,11 +1,8 @@
 //! Headless verification of petting both parked caravan Velliks along the shipped crossing flow.
 
-use super::super::{
-    assert_resident, outpost::place_player, use_dungeon, use_portal, wait_for_transfer,
-};
+use super::super::{assert_resident, outpost::place_player, use_portal, wait_for_transfer};
 use crate::{
     crossing::{PET_CROWN_LEAN_RAD, TameVellik, VELLIK_LEGS, WAGON_WHEEL_PREFIX, WagonUnit},
-    dungeon::DungeonTarget,
     equipment::{Equipment, EquipmentSlot},
     headless_harness::{queue_key, step_until},
     interaction::{InteractionTarget, Nearby},
@@ -374,9 +371,9 @@ pub(super) fn exercise_parked_velliks(app: &mut App) {
     pet_once_and_verify_sequence(app, right, left, PET_VELLIK.stance_offset_m, false);
 
     // Leaving and returning to Nivalis Basin restores a usable idle pair.
-    use_dungeon(app, DungeonTarget::Hatch);
+    use_portal(app, AreaId::NivalisBasin, "hatch");
     wait_for_transfer(app, AreaId::OldRelay);
-    use_portal(app, "exit");
+    use_portal(app, AreaId::OldRelay, "exit");
     wait_for_transfer(app, AreaId::NivalisBasin);
     assert_resident(app.world_mut(), AreaId::NivalisBasin);
     let [left, right] = tame_velliks(app.world_mut());
