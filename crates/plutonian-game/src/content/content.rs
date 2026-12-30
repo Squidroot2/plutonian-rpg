@@ -47,13 +47,14 @@ pub use plutonian_content::{
     ActorCapability, ActorKind, AreaDefinition, AreaId, AreaKind, AreaScene, AreaTransition, Areas,
     BedDefinition, CROSSING_INN_BED, Catalog, CatalogDiagnostic, ContentId, DiagnosticSeverity,
     Landmark, LandmarkKind, LightingProfileId, LocationDefinition, LocationId, LocationKind,
-    Locations, ModifierPolicy, PowerDefinition, PowerTargeting, Powers, RegionBounds,
-    RegionDefinition, ResolvedBed, ResolvedTransition, STARTING_TENT_BED, SheetBorder,
-    ShippedMouth, SkillCondition, SkillDefinition, SkillEffect, SkillModifierTarget, SkillRank,
-    Skills, StatusAttackKind, StatusCombinationPolicy, StatusDefinition, StatusDirection,
-    StatusEventCondition, StatusGroupDefinition, StatusQuantity, StatusReapplicationPolicy,
-    StatusRecipient, StatusStrength, StatusTriggerEvent, StatusUnit, Statuses, TransitionEnd,
-    catalog_relative_path, is_model_path, positive, read_ron, validate_transition_portals,
+    Locations, ModifierPolicy, PowerDefinition, PowerTargeting, Powers, REQUIRED_STORY_BINDINGS,
+    RegionBounds, RegionDefinition, RequiredStoryBinding, ResolvedBed, ResolvedTransition,
+    STARTING_TENT_BED, SheetBorder, ShippedMouth, SkillCondition, SkillDefinition, SkillEffect,
+    SkillModifierTarget, SkillRank, Skills, StatusAttackKind, StatusCombinationPolicy,
+    StatusDefinition, StatusDirection, StatusEventCondition, StatusGroupDefinition, StatusQuantity,
+    StatusReapplicationPolicy, StatusRecipient, StatusStrength, StatusTriggerEvent, StatusUnit,
+    Statuses, StoryEffect, TransitionEnd, catalog_relative_path, is_model_path, positive, read_ron,
+    validate_transition_portals,
 };
 pub use plutonian_content::{ConsumableEffect, ItemKind, Items, NpcId};
 pub use plutonian_content::{

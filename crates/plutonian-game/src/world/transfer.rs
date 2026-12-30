@@ -6,7 +6,7 @@ use crate::{
     appearance::AppearanceModels,
     camera::Orbit,
     combat::{ActorDefeated, ConfirmedHit, ConsumableHit, Dead, Hit, PowerHit},
-    content::{ContentId, NpcId},
+    content::{NpcId, StoryEffect},
     controls::{Control, Keybinds},
     dialogue::{Dialogue, DialogueCatalog, DialogueClick, NoticeId},
     dungeon::LANDING_CAMERA_PITCH,
@@ -72,8 +72,8 @@ pub struct Arrival {
     pub probe: Vec3,
     pub yaw: Option<f32>,
     pub notice: NoticeId,
-    /// Catalog portal key of the mouth used, for entry hooks.
-    pub portal: ContentId,
+    /// Gameplay response selected from the resolved directed route.
+    pub effect: Option<StoryEffect>,
 }
 
 #[derive(Clone, Copy)]
@@ -476,11 +476,13 @@ impl Transaction {
         if recovery {
             self.phase = Phase::Failed;
         } else {
+            self.arrival.effect = None;
             self.build(world, self.departure.area, true);
         }
     }
 
     fn report_failure(&mut self, world: &mut World) {
+        self.arrival.effect = None;
         world
             .resource_mut::<GameAssets>()
             .retain_areas(&[self.departure.area]);
@@ -505,6 +507,7 @@ impl Transaction {
         let keys = world.resource::<ButtonInput<KeyCode>>();
         let bindings = world.resource::<Keybinds>();
         if keys.just_pressed(KeyCode::Escape) {
+            self.arrival.effect = None;
             world
                 .resource_mut::<NextState<GameState>>()
                 .set(GameState::Loading);
@@ -583,15 +586,13 @@ fn commit(world: &mut World, arrival: Arrival, position: Vec3) {
         orbit.pitch = LANDING_CAMERA_PITCH;
     }
     crate::camera::reset_temporal_history_in_world(world);
-    let mut journal = world.resource_mut::<QuestJournal>();
-    // Entry hooks keyed by catalog portal key. The inn cellar records
-    // no entry action and discovers nothing: the crossing inn remains
-    // the single Nivalis Basin discovery.
-    match arrival.portal.as_str() {
-        "hatch" => journal.record(QuestAction::EnteredRelay),
-        "exit" => journal.offer_cavern_report(),
-        "worm_nest_entrance" => journal.record(QuestAction::EnteredWormNest),
-        _ => {}
+    if let Some(effect) = arrival.effect {
+        let mut journal = world.resource_mut::<QuestJournal>();
+        match effect {
+            StoryEffect::EnteredRelay => journal.record(QuestAction::EnteredRelay),
+            StoryEffect::OfferCavernReport => journal.offer_cavern_report(),
+            StoryEffect::EnteredWormNest => journal.record(QuestAction::EnteredWormNest),
+        }
     }
 }
 

@@ -811,7 +811,7 @@ fn checkpoint_at_an_interior_bed_loads_and_recovers_in_its_area() {
             probe: crate::worm_nest::surface_return_probe(),
             yaw: None,
             notice: crate::dialogue::NoticeId::AreaFallRecoveryUnavailable,
-            portal: crate::content::ContentId::new("test_transfer"),
+            effect: None,
         });
     step_until(&mut app, 2000, |world| {
         world.actor_data::<Player>().area == AreaId::NivalisBasin
@@ -1036,7 +1036,7 @@ fn transfer_to_area(app: &mut App, area: AreaId, probe: Vec3) {
             probe,
             yaw: None,
             notice: crate::dialogue::NoticeId::AreaFallRecoveryUnavailable,
-            portal: crate::content::ContentId::new("test_transfer"),
+            effect: None,
         });
     wait_for_playable_area(app, area);
 }

@@ -805,7 +805,7 @@ fn auditor_resumes_walking_to_nivalis_after_an_area_round_trip() {
             probe: crate::worm_nest::interior_landing_probe(),
             yaw: None,
             notice: crate::dialogue::NoticeId::WormNestBurrowObstructed,
-            portal: crate::content::ContentId::new("worm_nest_entrance"),
+            effect: None,
         });
     crate::headless_harness::wait_for_playable_area(&mut app, AreaId::WormNest);
     app.world_mut()
@@ -815,7 +815,7 @@ fn auditor_resumes_walking_to_nivalis_after_an_area_round_trip() {
             probe: crate::world::WorldLayout::Campaign.initial_spawn(&crate::content::test_areas()),
             yaw: None,
             notice: crate::dialogue::NoticeId::WormNestBurrowObstructed,
-            portal: crate::content::ContentId::new("worm_nest_exit"),
+            effect: None,
         });
     crate::headless_harness::wait_for_playable_area(&mut app, AreaId::NivalisBasin);
 
