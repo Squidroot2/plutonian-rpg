@@ -1,17 +1,20 @@
-use super::{clock, plugin, save_io, slot, snapshot, systems, types};
+use super::{clock, plugin, rest, save_io, slot, snapshot, systems, types};
 
 #[cfg(any(test, feature = "test-support"))]
 pub use crate::content::TEST_WORM_NEST_BED;
 pub use clock::{PlutonianDate, RenewArea, RenewPickup, RespawnClock, Weekday};
 pub(crate) use plugin::SAVE_NOTICE_DURATION_SECONDS;
 pub use plugin::{SaveNotice, SavePlugin};
+pub(crate) use rest::coordinate_rest;
+pub use rest::{
+    EligibleBed, PreparedNight, RestMode, RestRequest, check_bed_eligibility, preview_rest,
+};
 #[cfg(any(test, feature = "test-support"))]
 pub use save_io::create_from_json_with_areas;
 pub use save_io::{InspectorDocument, create_from_json, data_path, read_document};
 pub use slot::SaveEntry;
 pub use slot::{RunSave, SaveSlot};
 pub use snapshot::Snapshot;
-pub(crate) use systems::save_at_bed;
 pub use systems::{
     SessionReset, SleepCommitted, bed_area, inn_bed_refuses_sleep, project_rest, reset_session,
 };

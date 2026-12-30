@@ -50,7 +50,7 @@ impl WorldCheckpoint {
     /// Project the morning world state from live resources, absent Area
     /// records, resident pickup and merchant queries, and the shared
     /// [`Turnover`] decision.
-    pub(in crate::save) fn capture(
+    pub(in crate::save) fn capture<'a>(
         dungeon: &DungeonProgress,
         waystones: &WaystoneRepairs,
         shop_unlocks: &ShopUnlocks,
@@ -58,7 +58,7 @@ impl WorldCheckpoint {
         turnover: &Turnover,
         live: &LiveAreaRecords,
         pickups: &Query<(&Pickup, &Transform, &PickupArea), Without<PlacedPickup>>,
-        merchants: &Query<&mut Merchant>,
+        merchants: impl IntoIterator<Item = &'a Merchant>,
     ) -> Self {
         let next_day = turnover.next_day();
         Self {
@@ -315,15 +315,15 @@ fn merge_loose_pickups(
 /// Absent Areas contribute their saved merchant state from the live
 /// records; resident merchants save their post-sleep state on top,
 /// winning by shop ID.
-fn merge_merchants(
+fn merge_merchants<'a>(
     live: &LiveAreaRecords,
-    merchants: &Query<&mut Merchant>,
+    merchants: impl IntoIterator<Item = &'a Merchant>,
     next_day: u32,
 ) -> BTreeMap<ShopId, SavedMerchant> {
     let mut merged = live.absent_merchants(next_day);
     merged.extend(
         merchants
-            .iter()
+            .into_iter()
             .map(|merchant| (merchant.id(), merchant.saved_after_sleep(next_day))),
     );
     merged
@@ -546,11 +546,9 @@ mod tests {
         });
         world.spawn(resident_tovan);
         let merged = world
-            .run_system_once(
-                |live: Res<LiveAreaRecords>, merchants: Query<&mut Merchant>| {
-                    merge_merchants(&live, &merchants, RESTOCK_DAYS)
-                },
-            )
+            .run_system_once(|live: Res<LiveAreaRecords>, merchants: Query<&Merchant>| {
+                merge_merchants(&live, merchants.iter(), RESTOCK_DAYS)
+            })
             .expect("merge merchants");
         // Resident tovan wins and is NOT yet due on RESTOCK_DAYS.
         assert_eq!(

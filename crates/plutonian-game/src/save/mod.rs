@@ -3,6 +3,7 @@ mod clock;
 mod header;
 mod live;
 mod plugin;
+mod rest;
 mod save;
 #[path = "io.rs"]
 mod save_io;
@@ -29,7 +30,7 @@ use sections::{
     ActorCheckpoint, ActorCheckpointBuilder, Checkpoint, EncounterInput, GearCheckpoint, LootRef,
     NpcInput, PlayerCheckpoint, WorldCheckpoint,
 };
-use systems::{record_disposable_deaths, restore_actors, sleep_without_saving};
+use systems::{record_disposable_deaths, restore_actors};
 use types::{SavedActor, SavedEncounter, SavedWorld};
 
 #[cfg(test)]
@@ -48,7 +49,7 @@ use crate::{
     },
     content::{
         BackgroundId, CollectedPickups, ContentId, Items, NpcId, Npcs, PlacedPickup, Placements,
-        SaveCatalogResources, SaveCatalogs, ShopId, Skills,
+        SaveCatalogs, ShopId, Skills,
     },
     crossing::WaystoneRepairs,
     dialogue::{Dialogue, DialogueClick},

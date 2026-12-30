@@ -185,7 +185,7 @@ fn a_meal_benefits_both_pools_survives_loading_and_ends_on_sleep() {
     world.entity_mut(player).insert(meal);
     world.write_message(SleepWithoutSaving::new(bed));
     world
-        .run_system_once(sleep_without_saving)
+        .run_system_once(coordinate_rest)
         .expect("sleep without saving clears meal");
     assert_eq!(*world.actor_data::<Meal>(), Meal::default());
 }

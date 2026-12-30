@@ -96,7 +96,7 @@ fn worm_nest_renewal_threshold_for_sleep_save_title_load_and_death_rollback() {
     let mut renewals = world.resource::<Messages<RenewArea>>().get_cursor_current();
     world.write_message(SleepWithoutSaving::new(bed));
     world
-        .run_system_once(sleep_without_saving)
+        .run_system_once(coordinate_rest)
         .expect("sleep without saving reaches threshold");
     let emitted: Vec<_> = renewals
         .read(world.resource::<Messages<RenewArea>>())
