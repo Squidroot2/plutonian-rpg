@@ -1595,12 +1595,12 @@ fn inn_cellar_key_corpse_loot_survives_partial_travel_sleep_and_checkpoint() {
     );
     tap_key(&mut app, KeyCode::KeyE, "e");
     wait_for_playable_area(&mut app, AreaId::WormNest);
-    place_player(
-        &mut app,
-        crate::worm_nest::ORIGIN
-            + crate::worm_nest::INTERIOR_EXIT_LOCAL
-            + Vec3::new(0.0, PLAYER_GROUND_OFFSET, -1.8),
+    let worm_nest_exit = super::super::area_point(
+        app.world(),
+        AreaId::WormNest,
+        crate::worm_nest::INTERIOR_EXIT_LOCAL + Vec3::new(0.0, PLAYER_GROUND_OFFSET, -1.8),
     );
+    place_player(&mut app, worm_nest_exit);
     tap_key(&mut app, KeyCode::KeyE, "e");
     wait_for_playable_area(&mut app, AreaId::NivalisBasin);
     let keeper = innkeeper(app.world_mut());
@@ -1796,12 +1796,12 @@ fn clear_inn_cellar_roaches(app: &mut App) {
             crate::quest::INN_INFESTATION_CELLAR_OBJECTIVE,
         )
     });
-    place_player(
-        app,
-        crate::inn_cellar::ORIGIN
-            + crate::inn_cellar::HATCH_EXIT_LOCAL
-            + Vec3::Y * PLAYER_GROUND_OFFSET,
+    let cellar_exit = super::super::area_point(
+        app.world(),
+        AreaId::InnCellar,
+        crate::inn_cellar::HATCH_EXIT_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
     );
+    place_player(app, cellar_exit);
     tap_key(app, KeyCode::KeyE, "e");
     wait_for_playable_area(app, AreaId::NivalisBasin);
 }

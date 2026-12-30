@@ -7,7 +7,7 @@ use super::{
     workload::Scenario,
 };
 use crate::{
-    content::{ContentId, Enemies, EnemyArchetype, Items, NpcId, Npcs, Shops},
+    content::{Areas, ContentId, Enemies, EnemyArchetype, Items, NpcId, Npcs, Shops},
     crossing::spawn_stationed_speaker,
     enemy::{EncounterClass, spawn_variant},
     loading::{EnemyVisuals, GameAssets},
@@ -98,6 +98,7 @@ pub(super) fn spawn_field(
 
 #[derive(SystemParam)]
 pub(super) struct Catalogs<'w> {
+    areas: Res<'w, Areas>,
     enemies: Res<'w, Enemies>,
     npcs: Res<'w, Npcs>,
     items: Res<'w, Items>,
@@ -150,6 +151,7 @@ pub(super) fn spawn_actors(placements: &[Placement], catalogs: &Catalogs, comman
                 EncounterId::Added(ContentId::new("population")),
                 EncounterClass::Disposable,
                 None,
+                &catalogs.areas,
             ),
         };
         commands.entity(entity).insert(PopulationActor {

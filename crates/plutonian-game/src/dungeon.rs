@@ -17,7 +17,6 @@ use bevy::prelude::*;
 use plutonian_content::HATCH_INSPECT_REQUIREMENT;
 
 pub const HATCH: Vec3 = Vec3::new(-3.0, 0.0, 1.0);
-pub const ORIGIN: Vec3 = Vec3::new(0.0, -10.0, -8.0);
 pub(crate) const GATE_LOCAL: Vec3 = Vec3::new(0.0, 1.85, -17.4);
 pub(crate) const SWITCH_LOCAL: Vec3 = Vec3::new(9.9, 0.0, -10.75);
 pub(crate) const LOG_LOCAL: Vec3 = Vec3::new(0.0, 0.0, -27.3);
@@ -140,13 +139,13 @@ enum GateState {
 }
 
 impl GateState {
-    fn height(self) -> f32 {
+    fn lift(self) -> f32 {
         let t = match self {
             Self::Closed => 0.0,
             Self::Opening(elapsed) => elapsed / GATE_OPEN_SECONDS,
             Self::Open => 1.0,
         };
-        ORIGIN.y + GATE_LOCAL.y + GATE_LIFT * t * t * (3.0 - 2.0 * t)
+        GATE_LIFT * t * t * (3.0 - 2.0 * t)
     }
 }
 
@@ -190,7 +189,19 @@ impl DungeonProgress {
 }
 
 #[derive(Component)]
-pub struct ArchiveGate;
+pub struct ArchiveGate {
+    closed: Vec3,
+}
+
+impl ArchiveGate {
+    fn new(closed: Vec3) -> Self {
+        Self { closed }
+    }
+
+    fn height(&self, gate: GateState) -> f32 {
+        self.closed.y + gate.lift()
+    }
+}
 
 pub struct DungeonPlugin;
 impl Plugin for DungeonPlugin {
@@ -212,6 +223,7 @@ fn spawn_relay(
     event: On<SpawnAreaContent>,
     progress: Res<DungeonProgress>,
     assets: Res<GameAssets>,
+    areas: Res<Areas>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut commands: Commands,
@@ -221,6 +233,7 @@ fn spawn_relay(
             &mut commands,
             &mut meshes,
             &mut materials,
+            &areas,
             progress.gate,
             event.area,
         );
@@ -235,16 +248,18 @@ fn spawn_relay(
         &mut commands,
         &mut meshes,
         &mut materials,
+        &areas,
         progress.gate,
         event.area,
     );
-    spawn_relay_lights(&mut commands);
+    spawn_relay_lights(&mut commands, &areas);
 }
 
 fn spawn_relay_fixtures(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
+    areas: &Areas,
     gate: GateState,
     requested: AreaId,
 ) {
@@ -284,7 +299,7 @@ fn spawn_relay_fixtures(
                 "Return to Nivalis",
             ),
             "Nivalis return hatch",
-            ORIGIN + EXIT_LOCAL,
+            crate::content::world_point(areas, AreaId::OldRelay, EXIT_LOCAL),
         ),
     ] {
         let area = if hook {
@@ -331,17 +346,19 @@ fn spawn_relay_fixtures(
         return;
     }
     let gate_size = Vec3::new(3.77, 3.7, 0.33);
+    let closed = crate::content::world_point(areas, AreaId::OldRelay, GATE_LOCAL);
+    let archive_gate = ArchiveGate::new(closed);
     commands
         .spawn((
             SessionEntity,
-            ArchiveGate,
             Name::new("Archive gate"),
             RigidBody::Kinematic,
             CustomPositionIntegration,
             Collider::cuboid(gate_size.x, gate_size.y, gate_size.z),
             Mesh3d(meshes.add(Cuboid::from_size(gate_size))),
             MeshMaterial3d(alloy.clone()),
-            Transform::from_translation((ORIGIN + GATE_LOCAL).with_y(gate.height())),
+            Transform::from_translation(Vec3::new(closed.x, archive_gate.height(gate), closed.z)),
+            archive_gate,
         ))
         .with_children(|gate| {
             let inset = meshes.add(Cuboid::new(0.10, 2.75, 0.06));
@@ -360,7 +377,11 @@ fn spawn_relay_fixtures(
         Name::new("Maintenance switch"),
         Mesh3d(meshes.add(Cuboid::new(0.29, 0.23, 0.28))),
         MeshMaterial3d(amber),
-        Transform::from_translation(ORIGIN + SWITCH_LOCAL + Vec3::Y * 0.98),
+        Transform::from_translation(crate::content::world_point(
+            areas,
+            AreaId::OldRelay,
+            SWITCH_LOCAL + Vec3::Y * 0.98,
+        )),
     ));
     commands.spawn((
         SessionEntity,
@@ -368,12 +389,16 @@ fn spawn_relay_fixtures(
         Name::new("Survey log"),
         Mesh3d(meshes.add(Cuboid::new(0.74, 0.10, 0.46))),
         MeshMaterial3d(cyan),
-        Transform::from_translation(ORIGIN + LOG_LOCAL + Vec3::Y * 1.14)
-            .with_rotation(Quat::from_rotation_x(0.16)),
+        Transform::from_translation(crate::content::world_point(
+            areas,
+            AreaId::OldRelay,
+            LOG_LOCAL + Vec3::Y * 1.14,
+        ))
+        .with_rotation(Quat::from_rotation_x(0.16)),
     ));
 }
 
-fn spawn_relay_lights(commands: &mut Commands) {
+fn spawn_relay_lights(commands: &mut Commands, areas: &Areas) {
     let cyan = Color::srgb(0.24, 0.88, 1.0);
     let warm = Color::srgb(1.0, 0.56, 0.24);
     for (offset, tint, intensity, range) in [
@@ -394,7 +419,11 @@ fn spawn_relay_lights(commands: &mut Commands) {
                 radius: 0.45,
                 ..default()
             },
-            Transform::from_translation(ORIGIN + offset),
+            Transform::from_translation(crate::content::world_point(
+                areas,
+                AreaId::OldRelay,
+                offset,
+            )),
         ));
     }
 }
@@ -522,13 +551,13 @@ fn use_target(
 fn raise_gate(
     time: Res<Time<Fixed>>,
     mut progress: ResMut<DungeonProgress>,
-    mut gate: Query<&mut Transform, With<ArchiveGate>>,
+    mut gate: Query<(&ArchiveGate, &mut Transform)>,
     mut quest: ResMut<QuestJournal>,
 ) {
     let GateState::Opening(elapsed) = progress.gate else {
         return;
     };
-    let Ok(mut transform) = gate.single_mut() else {
+    let Ok((anchor, mut transform)) = gate.single_mut() else {
         return;
     };
     let elapsed = (elapsed + time.delta_secs()).min(GATE_OPEN_SECONDS);
@@ -538,7 +567,7 @@ fn raise_gate(
     } else {
         GateState::Opening(elapsed)
     };
-    transform.translation.y = progress.gate.height();
+    transform.translation.y = anchor.height(progress.gate);
 }
 
 #[cfg(test)]
@@ -553,9 +582,16 @@ mod tests {
         world.init_resource::<Time<Fixed>>();
         world.init_resource::<DungeonProgress>();
         world.insert_resource(crate::quest::test_journal());
-        let closed = ORIGIN + GATE_LOCAL;
+        let closed = crate::content::world_point(
+            &crate::content::test_areas(),
+            AreaId::OldRelay,
+            GATE_LOCAL,
+        );
         let gate = world
-            .spawn((ArchiveGate, Transform::from_translation(closed)))
+            .spawn((
+                ArchiveGate::new(closed),
+                Transform::from_translation(closed),
+            ))
             .id();
         let mut progress = world.resource_mut::<DungeonProgress>();
         assert!(progress.read_log().is_none());

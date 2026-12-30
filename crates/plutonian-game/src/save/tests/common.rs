@@ -1438,6 +1438,7 @@ pub(crate) fn contributed_reward(amount: u16) -> ExperienceReward {
 }
 
 pub(crate) fn moth_flight(home: Transform) -> crate::gullet_moth::BoundedFlight {
+    let areas = crate::content::test_areas();
     crate::gullet_moth::BoundedFlight::new(
         home,
         crate::enemy::Bite {
@@ -1447,6 +1448,7 @@ pub(crate) fn moth_flight(home: Transform) -> crate::gullet_moth::BoundedFlight 
             damage: 5,
         },
         3.0,
+        &areas,
     )
 }
 

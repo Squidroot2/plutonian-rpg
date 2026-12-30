@@ -3,12 +3,12 @@ use crate::{
     camera::Orbit,
     charger_roach::{ChargerPhase, ChargerPursuit},
     combat::{Health, Hit},
-    content::{ContentId, ItemKind, Items},
+    content::{Areas, ContentId, ItemKind, Items},
     crossing::INN_CELLAR_HATCH_RETURN,
     dungeon::{DungeonTarget, UseDungeonTarget},
     enemy::Enemy,
     experience::ExperienceNotice,
-    inn_cellar::{CHARGER_ANCHOR_LOCAL, MIXED_FIGHT_CENTER_LOCAL, ORIGIN},
+    inn_cellar::{CHARGER_ANCHOR_LOCAL, MIXED_FIGHT_CENTER_LOCAL},
     inventory::Inventory,
     player::{Dodge, Player},
     save::EncounterId,
@@ -58,6 +58,7 @@ pub(super) struct InnCellarShotDrive<'w, 's> {
     keys: ResMut<'w, ButtonInput<KeyCode>>,
     orbit: ResMut<'w, Orbit>,
     spatial: SpatialQuery<'w, 's>,
+    areas: Res<'w, Areas>,
     items: Res<'w, Items>,
     notice: Res<'w, ExperienceNotice>,
     banners: Query<'w, 's, (), With<LevelBanner>>,
@@ -125,8 +126,8 @@ pub(super) fn drive(mut drive: InnCellarShotDrive) {
                 &mut drive,
                 &filter,
                 AreaId::InnCellar,
-                ORIGIN + Vec3::new(-1.3, 2.4, -1.5),
-                ORIGIN + Vec3::new(0.2, -0.8, -7.8),
+                Vec3::new(-1.3, 2.4, -1.5),
+                Vec3::new(0.2, -0.8, -7.8),
                 0.30,
                 3.8,
                 0.32,
@@ -327,8 +328,8 @@ fn start_charger_stage(drive: &mut InnCellarShotDrive, filter: &SpatialQueryFilt
         drive,
         filter,
         AreaId::InnCellar,
-        ORIGIN + Vec3::new(-1.2, 1.4, -10.5),
-        ORIGIN + CHARGER_ANCHOR_LOCAL + Vec3::Y * 0.4,
+        Vec3::new(-1.2, 1.4, -10.5),
+        CHARGER_ANCHOR_LOCAL + Vec3::Y * 0.4,
         0.28,
         4.0,
         0.38,
@@ -341,8 +342,8 @@ fn start_spitter_stage(drive: &mut InnCellarShotDrive, filter: &SpatialQueryFilt
         drive,
         filter,
         AreaId::InnCellar,
-        ORIGIN + Vec3::new(-1.6, 1.4, -23.0),
-        ORIGIN + Vec3::new(2.4, -0.5, -24.4),
+        Vec3::new(-1.6, 1.4, -23.0),
+        Vec3::new(2.4, -0.5, -24.4),
         0.26,
         3.8,
         0.24,
@@ -355,8 +356,8 @@ fn start_vault_stage(drive: &mut InnCellarShotDrive, filter: &SpatialQueryFilter
         drive,
         filter,
         AreaId::InnCellar,
-        ORIGIN + Vec3::new(-2.1, 1.4, -29.6),
-        ORIGIN + MIXED_FIGHT_CENTER_LOCAL + Vec3::new(-0.5, 0.7, -2.9),
+        Vec3::new(-2.1, 1.4, -29.6),
+        MIXED_FIGHT_CENTER_LOCAL + Vec3::new(-0.5, 0.7, -2.9),
         0.28,
         4.1,
         0.11,
@@ -394,6 +395,16 @@ fn place_shot(
     distance: f32,
     yaw_offset: f32,
 ) {
+    // Surface shots arrive in world coordinates; cellar shots are authored in
+    // Inn Cellar local metres and resolve through the Area catalog.
+    let (probe, look_target) = if area == AreaId::NivalisBasin {
+        (probe, look_target)
+    } else {
+        (
+            crate::content::world_point(&drive.areas, area, probe),
+            crate::content::world_point(&drive.areas, area, look_target),
+        )
+    };
     let (_, player, dodge, transform, _, _) = &mut *drive.player;
     place_player(
         &drive.spatial,

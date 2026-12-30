@@ -1,9 +1,8 @@
 use crate::{
-    content::{ContentId, EnemyDefinition},
+    content::{Areas, ContentId, EnemyDefinition},
     enemy::{self, ChamberBounds, EnemyClip, EnemyModel, MeleeProfile},
     loading::EnemyVisuals,
     world::AreaId,
-    worm_nest::ORIGIN,
 };
 use avian3d::prelude::Collider;
 use bevy::prelude::*;
@@ -41,17 +40,13 @@ pub fn sight_target(transform: &Transform) -> Vec3 {
     transform.translation + SIGHT_TARGET_OFFSET
 }
 
-pub(crate) const fn chamber_bounds() -> ChamberBounds {
-    ChamberBounds {
-        min_xz: Vec2::new(
-            ORIGIN.x + CHAMBER_MIN_LOCAL_XZ.x,
-            ORIGIN.z + CHAMBER_MIN_LOCAL_XZ.y,
-        ),
-        max_xz: Vec2::new(
-            ORIGIN.x + CHAMBER_MAX_LOCAL_XZ.x,
-            ORIGIN.z + CHAMBER_MAX_LOCAL_XZ.y,
-        ),
-    }
+pub(crate) fn chamber_bounds(areas: &Areas) -> ChamberBounds {
+    ChamberBounds::from_local(
+        areas,
+        AreaId::WormNest,
+        CHAMBER_MIN_LOCAL_XZ,
+        CHAMBER_MAX_LOCAL_XZ,
+    )
 }
 
 pub(crate) fn spawn(
@@ -61,6 +56,7 @@ pub(crate) fn spawn(
     home: Transform,
     area: AreaId,
     class: enemy::EncounterClass,
+    areas: &Areas,
 ) -> Entity {
     let entity = enemy::spawn_ground_melee_with_profile(
         commands,
@@ -75,7 +71,7 @@ pub(crate) fn spawn(
             sight_range: CHAMBER_SIGHT_RANGE_M,
             leash_radius: CHAMBER_POST_RADIUS_M,
             attack_origin: ATTACK_ORIGIN,
-            chamber: Some(chamber_bounds()),
+            chamber: Some(chamber_bounds(areas)),
             turn_speed: CHAMBER_TURN_SPEED,
         },
     );
@@ -185,6 +181,7 @@ mod tests {
                 Transform::default(),
                 AreaId::WormNest,
                 enemy::EncounterClass::Consequential,
+                &crate::content::test_areas(),
             );
             world.flush();
             queen
@@ -278,6 +275,62 @@ mod tests {
                 .count(),
             0,
             "recovery must not defeat (or revive) the broodmother twice"
+        );
+    }
+
+    #[test]
+    fn broodmother_chamber_resolves_through_shifted_worm_nest_origin() {
+        let delta = Vec3::new(120.0, 35.0, -75.0);
+        let mut shifted = crate::content::test_areas();
+        crate::content::shift_area_origin(&mut shifted, AreaId::WormNest, delta);
+        let translated_anchor = crate::content::world_point(
+            &shifted,
+            AreaId::WormNest,
+            crate::worm_nest::BROODMOTHER_ANCHOR_LOCAL,
+        );
+        let authored_anchor = translated_anchor - delta;
+
+        let bounds = chamber_bounds(&shifted);
+        assert!(
+            bounds.contains(translated_anchor.xz()),
+            "shifted chamber must contain the translated anchor {translated_anchor}"
+        );
+        assert!(
+            !bounds.contains(authored_anchor.xz()),
+            "shifted chamber must reject the authored anchor {authored_anchor}"
+        );
+
+        let mut app = recovery_test_app();
+        let definition = test_enemies()
+            .get(EnemyArchetype::Broodmother.id())
+            .expect("shipped broodmother definition");
+        let visuals = EnemyVisuals::test_stub(&MODEL);
+        let queen = {
+            let world = app.world_mut();
+            let mut commands = world.commands();
+            let queen = spawn(
+                &mut commands,
+                &visuals,
+                definition,
+                Transform::from_translation(translated_anchor),
+                AreaId::WormNest,
+                enemy::EncounterClass::Consequential,
+                &shifted,
+            );
+            world.flush();
+            queen
+        };
+        let pursuit = app
+            .world()
+            .get::<crate::enemy::MeleePursuit>(queen)
+            .expect("spawned broodmother carries melee pursuit");
+        assert!(
+            pursuit.in_chamber(translated_anchor.xz()),
+            "restored broodmother must accept the translated chamber"
+        );
+        assert!(
+            !pursuit.in_chamber(authored_anchor.xz()),
+            "restored broodmother must reject the authored chamber"
         );
     }
 }

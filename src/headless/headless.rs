@@ -43,6 +43,17 @@ pub(crate) fn playing_game() -> App {
     app
 }
 
+/// Resolves a point written in `area`'s local metres against the running
+/// world's Area catalog.
+pub(crate) fn area_point(world: &World, area: AreaId, local: Vec3) -> Vec3 {
+    crate::content::world_point(world.resource::<crate::content::Areas>(), area, local)
+}
+
+/// Resolves `area`'s world-space origin from the running world's catalog.
+pub(crate) fn area_origin(world: &World, area: AreaId) -> Vec3 {
+    area_point(world, area, Vec3::ZERO)
+}
+
 fn fresh_background_app(background: BackgroundId) -> App {
     let mut app = game();
     step_until(&mut app, 10_000, |world| {
@@ -1285,28 +1296,24 @@ fn assert_pickup_on_area_ground(
     const FLOOR_TOLERANCE_M: f32 = 1.0;
 
     if area == AreaId::OldRelay {
+        let floor = crate::content::world_point(areas, AreaId::OldRelay, Vec3::ZERO).y;
         assert!(
-            (crate::dungeon::ORIGIN.y - FLOOR_TOLERANCE_M
-                ..=crate::dungeon::ORIGIN.y + FLOOR_TOLERANCE_M)
-                .contains(&position.y),
+            (floor - FLOOR_TOLERANCE_M..=floor + FLOOR_TOLERANCE_M).contains(&position.y),
             "{id} must rest on the Old Relay floor: grounded height {}",
             position.y
         );
     } else if area == AreaId::WormNest {
+        let floor = crate::content::world_point(areas, AreaId::WormNest, Vec3::ZERO).y;
         assert!(
-            (crate::worm_nest::ORIGIN.y - FLOOR_TOLERANCE_M
-                ..=crate::worm_nest::ORIGIN.y + FLOOR_TOLERANCE_M)
-                .contains(&position.y),
+            (floor - FLOOR_TOLERANCE_M..=floor + FLOOR_TOLERANCE_M).contains(&position.y),
             "{id} must rest on the Worm Nest floor: grounded height {}",
             position.y
         );
     } else if area == AreaId::InnCellar {
+        let origin = crate::content::world_point(areas, AreaId::InnCellar, Vec3::ZERO);
         assert!(
-            (crate::inn_cellar::ORIGIN.y + crate::inn_cellar::LOWER_FLOOR_Y_LOCAL
-                - FLOOR_TOLERANCE_M
-                ..=crate::inn_cellar::ORIGIN.y
-                    + crate::inn_cellar::UPPER_FLOOR_Y_LOCAL
-                    + FLOOR_TOLERANCE_M)
+            (origin.y + crate::inn_cellar::LOWER_FLOOR_Y_LOCAL - FLOOR_TOLERANCE_M
+                ..=origin.y + crate::inn_cellar::UPPER_FLOOR_Y_LOCAL + FLOOR_TOLERANCE_M)
                 .contains(&position.y),
             "{id} must rest on an Inn Cellar floor: grounded height {}",
             position.y

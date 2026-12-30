@@ -2,7 +2,7 @@ use crate::{
     GameState,
     broodmother::{self, Broodmother},
     combat::{ActorDefeated, CombatSystems, Dead},
-    content::LocationId,
+    content::{AreaId, Areas, LocationId, world_point},
     interaction::unobstructed,
     loading::GameAssets,
     player::{PLAYER_GROUND_OFFSET, Player},
@@ -13,10 +13,6 @@ use crate::{
 use avian3d::prelude::SpatialQuery;
 use bevy::prelude::*;
 
-/// World-space origin of the underground Worm Nest interior (`Area::WormNest`).
-/// Separated horizontally and vertically from the surface shelf, Old Relay, Listening Flats,
-/// and South Basin while remaining comfortably inside `Outpost` recovery bounds.
-pub const ORIGIN: Vec3 = Vec3::new(-98.0, -12.0, -68.0);
 pub const LOCATION_ID: LocationId = LocationId::new("worm_nest");
 pub const PLAYER_EYE_HEIGHT_M: f32 = 1.55;
 
@@ -33,41 +29,45 @@ pub const SURFACE_ENTRANCE: Vec3 = Vec3::new(-125.5, 0.0, -81.5);
 /// Stable surface approach and return-ledge position directly east of the descent burrow.
 pub const SURFACE_RETURN_LEDGE: Vec3 = Vec3::new(-123.2, 0.0, -81.5);
 
-/// Interior player landing position in the entry vestibule (local to `ORIGIN`).
+/// Interior player landing position in the entry vestibule (Area-local metres).
 pub const INTERIOR_LANDING_LOCAL: Vec3 = Vec3::new(0.0, 0.0, -3.5);
-/// Interior return-prompt anchor beside the vestibule ice chimney (local to `ORIGIN`).
+/// Interior return-prompt anchor beside the vestibule ice chimney (Area-local metres).
 pub const INTERIOR_EXIT_LOCAL: Vec3 = Vec3::new(0.0, 0.0, 1.0);
-/// Midpoint of the narrow burrow gallery (local to `ORIGIN`).
+/// Midpoint of the narrow burrow gallery (Area-local metres).
 pub const GALLERY_CENTER_LOCAL: Vec3 = Vec3::new(0.0, 0.0, -18.0);
-/// Dark west ambush alcove off the burrow gallery for Centiworms (local to `ORIGIN`).
+/// Dark west ambush alcove off the burrow gallery for Centiworms (Area-local metres).
 #[cfg(any(test, feature = "test-support"))]
 pub const WEST_ALCOVE_LOCAL: Vec3 = Vec3::new(-4.5, 0.0, -16.0);
-/// East side pocket off the burrow gallery (local to `ORIGIN`).
+/// East side pocket off the burrow gallery (Area-local metres).
 #[cfg(any(test, feature = "test-support"))]
 pub const EAST_SIDE_POCKET_LOCAL: Vec3 = Vec3::new(6.0, 0.0, -20.0);
-/// Center of the vaulted cavern for Gullet Moths (local to `ORIGIN`).
+/// Center of the vaulted cavern for Gullet Moths (Area-local metres).
 pub const VAULTED_CAVERN_CENTER_LOCAL: Vec3 = Vec3::new(0.0, 0.0, -34.0);
-/// Minimum corner of the obstacle-free Gullet Moth flight envelope (local to `ORIGIN`).
+/// Minimum corner of the obstacle-free Gullet Moth flight envelope (Area-local metres).
 pub const VAULTED_CAVERN_CLEAR_MIN_LOCAL: Vec3 = Vec3::new(-6.5, 0.0, -40.5);
-/// Maximum corner of the obstacle-free Gullet Moth flight envelope (local to `ORIGIN`).
+/// Maximum corner of the obstacle-free Gullet Moth flight envelope (Area-local metres).
 pub const VAULTED_CAVERN_CLEAR_MAX_LOCAL: Vec3 = Vec3::new(6.5, 7.2, -27.5);
-/// Midpoint of the occluded approach bend's west leg (local to `ORIGIN`).
+/// Midpoint of the occluded approach bend's west leg (Area-local metres).
 #[cfg(any(test, feature = "test-support"))]
 pub const APPROACH_BEND_MID_LOCAL: Vec3 = Vec3::new(-11.5, 0.0, -34.0);
-/// Corner of the occluded approach bend turning north toward the reveal (local to `ORIGIN`).
+/// Corner of the occluded approach bend turning north toward the reveal (Area-local metres).
 #[cfg(any(test, feature = "test-support"))]
 pub const APPROACH_CORNER_LOCAL: Vec3 = Vec3::new(-16.0, 0.0, -34.0);
-/// Point inside the reveal throat where the Broodmother first becomes unobstructed (local to `ORIGIN`).
+/// Point inside the reveal throat where the Broodmother first becomes unobstructed (Area-local metres).
 pub const REVEAL_POINT_LOCAL: Vec3 = Vec3::new(-16.0, 0.0, -39.0);
-/// Authored Broodmother chamber anchor (local to `ORIGIN`).
+/// Authored Broodmother chamber anchor (Area-local metres).
 pub const BROODMOTHER_ANCHOR_LOCAL: Vec3 = Vec3::new(-16.0, 0.0, -58.5);
-/// Elevated target point on the Broodmother for quest sightline checks (local to `ORIGIN`).
+/// Elevated target point on the Broodmother for quest sightline checks (Area-local metres).
 #[cfg(any(test, feature = "test-support"))]
 pub const BROODMOTHER_SIGHT_TARGET_LOCAL: Vec3 = Vec3::new(-16.0, 2.6, -58.5);
 
 /// Probe origin above the Worm Nest vestibule landing floor.
-pub fn interior_landing_probe() -> Vec3 {
-    ORIGIN + INTERIOR_LANDING_LOCAL + Vec3::Y * INTERIOR_LANDING_PROBE_HEIGHT
+pub fn interior_landing_probe(areas: &Areas) -> Vec3 {
+    world_point(
+        areas,
+        AreaId::WormNest,
+        INTERIOR_LANDING_LOCAL + Vec3::Y * INTERIOR_LANDING_PROBE_HEIGHT,
+    )
 }
 
 /// Probe origin above the stable surface return ledge east of the descent burrow.
@@ -157,7 +157,12 @@ fn record_broodmother_defeat(
     }
 }
 
-fn spawn_interior(event: On<SpawnAreaContent>, assets: Res<GameAssets>, mut commands: Commands) {
+fn spawn_interior(
+    event: On<SpawnAreaContent>,
+    assets: Res<GameAssets>,
+    areas: Res<Areas>,
+    mut commands: Commands,
+) {
     if event.area != crate::world::AreaId::WormNest {
         return;
     }
@@ -172,12 +177,12 @@ fn spawn_interior(event: On<SpawnAreaContent>, assets: Res<GameAssets>, mut comm
             "Climb to the surface",
         ),
         Name::new("Worm Nest return shaft"),
-        Transform::from_translation(ORIGIN + INTERIOR_EXIT_LOCAL),
+        Transform::from_translation(world_point(&areas, AreaId::WormNest, INTERIOR_EXIT_LOCAL)),
     ));
-    spawn_interior_lights(&mut commands);
+    spawn_interior_lights(&mut commands, &areas);
 }
 
-fn spawn_interior_lights(commands: &mut Commands) {
+fn spawn_interior_lights(commands: &mut Commands, areas: &Areas) {
     let shaft = Color::srgb(0.24, 0.56, 0.92);
     let cold_ice = Color::srgb(0.20, 0.44, 0.78);
     let deep_blue = Color::srgb(0.16, 0.36, 0.68);
@@ -207,7 +212,7 @@ fn spawn_interior_lights(commands: &mut Commands) {
                 radius: 0.45,
                 ..default()
             },
-            Transform::from_translation(ORIGIN + offset),
+            Transform::from_translation(world_point(areas, AreaId::WormNest, offset)),
         ));
     }
 }
