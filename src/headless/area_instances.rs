@@ -777,7 +777,7 @@ fn assert_meal_pools_checkpoint(world: &World, player: Entity, seeded: &SeededTr
 #[test]
 fn fall_outside_map_on_a_new_run_returns_to_the_start() {
     let mut app = playing_campaign();
-    let start = crate::world::WorldLayout::Campaign.initial_spawn();
+    let start = crate::world::WorldLayout::Campaign.initial_spawn(&crate::content::test_areas());
     app.world_mut().actor_data_mut::<Transform>().translation.y = -60.0;
     step_until(&mut app, 200, |world| {
         world.actor_data::<Player>().area == AreaId::NivalisBasin

@@ -1362,9 +1362,10 @@ pub(super) fn placed_count(app: &mut App, id: crate::content::ContentId) -> usiz
 fn sleep_away_in_clara_abbey(app: &mut App, deadline: u32) {
     super::use_portal(app, ShippedMouth::CLARA_PASS_ENTRANCE);
     super::wait_for_transfer(app, AreaId::ClaraAbbey);
-    let arrival = crate::save::checkpoint_origin(crate::save::CLARA_ABBEY_BED)
-        .expect("the guest bed is a checkpoint")
-        .arrival;
+    let arrival =
+        crate::save::checkpoint_origin(&crate::content::test_areas(), crate::save::CLARA_ABBEY_BED)
+            .expect("the guest bed is a checkpoint")
+            .arrival;
     while app.world().resource::<crate::save::RespawnClock>().day() < deadline {
         sleep_through_menu(
             app,
@@ -1636,7 +1637,7 @@ fn assert_restored_state(world: &mut World, old_player: Entity) {
         world
             .actor_data::<Position>()
             .0
-            .distance(WorldLayout::Campaign.initial_spawn())
+            .distance(WorldLayout::Campaign.initial_spawn(&crate::content::test_areas()))
             < 0.04
     );
     assert_eq!(

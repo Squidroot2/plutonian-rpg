@@ -724,7 +724,9 @@ mod tests {
             .world_mut()
             .spawn((
                 Player::default(),
-                Transform::from_translation(WorldLayout::Campaign.initial_spawn()),
+                Transform::from_translation(
+                    WorldLayout::Campaign.initial_spawn(&crate::content::test_areas()),
+                ),
             ))
             .id();
         app.update();

@@ -12,7 +12,7 @@ use crate::{
     player::{PlayerAppearance, PlayerName, SavedProgress},
     powers::KnownPowers,
     quest::SavedJournal,
-    save::{checkpoint_origin, save_io::invalid_save},
+    save::save_io::invalid_save,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -156,7 +156,7 @@ impl PlayerCheckpoint {
         } = stored;
         Ok(Self {
             player_name,
-            checkpoint_bed: parse_checkpoint_bed(&checkpoint_bed)?,
+            checkpoint_bed: ContentId::parse(&checkpoint_bed).map_err(invalid_save)?,
             background,
             appearance: parse_appearance(&appearance)?,
             order_rank,
@@ -172,15 +172,14 @@ impl PlayerCheckpoint {
 
     /// Structural checks that need no catalog.
     pub(in crate::save) fn is_valid(&self) -> bool {
-        checkpoint_origin(self.checkpoint_bed).is_some()
-            && PlayerName::valid(&self.player_name)
+        PlayerName::valid(&self.player_name)
             && self.journal.tracked_is_valid()
             && self.progression.is_valid()
             && self.meal.is_valid()
             && self.powers.active.is_none_or(|id| self.powers.knows(id))
     }
 
-    /// Reject Areas, perks, powers, and recipes the catalogs do not know.
+    /// Reject beds, Areas, perks, powers, and recipes the catalogs do not know.
     pub(in crate::save) fn check_catalog(
         &self,
         areas: &Areas,
@@ -188,6 +187,12 @@ impl PlayerCheckpoint {
         powers: &Powers,
         recipes: &Recipes,
     ) -> Result<(), String> {
+        if areas.bed(self.checkpoint_bed).is_none() {
+            return Err(format!(
+                "Save references unknown checkpoint bed {}",
+                self.checkpoint_bed
+            ));
+        }
         for &area in &self.visited_areas.0 {
             areas.require(area, "Saved field visited_areas")?;
         }
@@ -268,10 +273,4 @@ fn parse_powers(powers: KnownPowers<String>) -> io::Result<KnownPowers> {
             .transpose()
             .map_err(invalid_save)?,
     })
-}
-
-fn parse_checkpoint_bed(id: &str) -> io::Result<ContentId> {
-    let bed = ContentId::parse(id).map_err(invalid_save)?;
-    checkpoint_origin(bed).ok_or_else(|| invalid_save(format!("Unknown checkpoint bed {bed}")))?;
-    Ok(bed)
 }

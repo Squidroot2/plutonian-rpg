@@ -48,15 +48,15 @@ pub use plutonian_appearance::{
 pub(crate) use plutonian_content::catalog_id;
 pub use plutonian_content::{
     ActorCapability, ActorKind, AreaDefinition, AreaId, AreaKind, AreaScene, AreaTransition, Areas,
-    Catalog, CatalogDiagnostic, ContentId, DiagnosticSeverity, Landmark, LandmarkKind,
-    LightingProfileId, LocationDefinition, LocationId, LocationKind, Locations, ModifierPolicy,
-    PowerDefinition, PowerTargeting, Powers, RegionBounds, RegionDefinition, ResolvedTransition,
-    SheetBorder, ShippedMouth, SkillCondition, SkillDefinition, SkillEffect, SkillModifierTarget,
-    SkillRank, Skills, StatusAttackKind, StatusCombinationPolicy, StatusDefinition,
-    StatusDirection, StatusEventCondition, StatusGroupDefinition, StatusQuantity,
-    StatusReapplicationPolicy, StatusRecipient, StatusStrength, StatusTriggerEvent, StatusUnit,
-    Statuses, TransitionEnd, catalog_relative_path, is_model_path, positive, read_ron,
-    validate_transition_portals,
+    BedDefinition, CROSSING_INN_BED, Catalog, CatalogDiagnostic, ContentId, DiagnosticSeverity,
+    Landmark, LandmarkKind, LightingProfileId, LocationDefinition, LocationId, LocationKind,
+    Locations, ModifierPolicy, PowerDefinition, PowerTargeting, Powers, RegionBounds,
+    RegionDefinition, ResolvedBed, ResolvedTransition, STARTING_TENT_BED, SheetBorder,
+    ShippedMouth, SkillCondition, SkillDefinition, SkillEffect, SkillModifierTarget, SkillRank,
+    Skills, StatusAttackKind, StatusCombinationPolicy, StatusDefinition, StatusDirection,
+    StatusEventCondition, StatusGroupDefinition, StatusQuantity, StatusReapplicationPolicy,
+    StatusRecipient, StatusStrength, StatusTriggerEvent, StatusUnit, Statuses, TransitionEnd,
+    catalog_relative_path, is_model_path, positive, read_ron, validate_transition_portals,
 };
 pub(crate) use plutonian_content::{
     MIN_MODIFIER_PERCENT, ModifierGroupDefinition, weapon_attack_kind,
@@ -470,9 +470,38 @@ fn prepare_catalogs(
 
 #[cfg(any(test, feature = "test-support"))]
 pub fn test_areas() -> Areas {
-    let areas: Areas = plutonian_content::test_support::read_shipped();
+    let mut areas: Areas = plutonian_content::test_support::read_shipped();
+    add_test_worm_nest_bed(&mut areas);
     areas.validate().expect("Area catalog validates");
     areas
+}
+
+/// Test-only bed inside the Worm Nest, for checkpoint loading coverage
+/// without exposing a new save point in the shipped world.
+#[cfg(any(test, feature = "test-support"))]
+pub const TEST_WORM_NEST_BED: ContentId = ContentId::new("test_worm_nest_bed");
+
+/// Add [`TEST_WORM_NEST_BED`] to `areas`, waking the player on the Worm
+/// Nest interior landing.
+#[cfg(any(test, feature = "test-support"))]
+pub fn add_test_worm_nest_bed(areas: &mut Areas) {
+    if areas.bed(TEST_WORM_NEST_BED).is_some() {
+        return;
+    }
+    let anchor = crate::worm_nest::INTERIOR_LANDING_LOCAL + bevy::math::Vec3::Y * 0.45;
+    let arrival = crate::worm_nest::interior_landing_probe() - crate::worm_nest::ORIGIN - anchor;
+    areas
+        .areas
+        .iter_mut()
+        .find(|definition| definition.id == AreaId::WormNest)
+        .expect("the Worm Nest is a required Area")
+        .beds
+        .push(BedDefinition {
+            id: TEST_WORM_NEST_BED,
+            name: "Interior test bed".into(),
+            anchor_local: anchor.to_array(),
+            arrival_offset: arrival.to_array(),
+        });
 }
 #[cfg(any(test, feature = "test-support"))]
 pub use backgrounds::test_backgrounds;

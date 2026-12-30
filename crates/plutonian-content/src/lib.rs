@@ -24,8 +24,9 @@ mod statuses;
 pub mod test_support;
 
 pub use areas::{
-    AreaDefinition, AreaId, AreaKind, AreaScene, AreaTransition, Areas, LightingProfileId,
-    ResolvedTransition, SheetBorder, ShippedMouth, TransitionEnd, validate_transition_portals,
+    AreaDefinition, AreaId, AreaKind, AreaScene, AreaTransition, Areas, BedDefinition,
+    CROSSING_INN_BED, LightingProfileId, ResolvedBed, ResolvedTransition, STARTING_TENT_BED,
+    SheetBorder, ShippedMouth, TransitionEnd, validate_transition_portals,
 };
 pub use catalog::{
     Catalog, catalog_relative_path, is_model_path, parse_ron, positive, read_catalog, read_ron,

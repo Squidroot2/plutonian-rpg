@@ -17,6 +17,7 @@ use std::time::Duration;
 pub fn interaction_app_with(configure: impl FnOnce(&mut App)) -> App {
     let mut app = App::new();
     app.insert_resource(crate::content::test_items().clone());
+    app.insert_resource(crate::content::test_areas());
     app.insert_resource(
         crate::content::test_placements()
             .stock(crate::content::test_items())

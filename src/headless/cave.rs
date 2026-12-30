@@ -160,7 +160,9 @@ fn player_reaches_the_first_chamber_draws_entrance_hushcap_fire_and_climbs_out()
     let mut app = playing_game();
     step_until(&mut app, 100, |world| world.actor_data::<Player>().grounded);
     let start = app.world().actor_data::<Transform>().translation;
-    assert!(start.distance(WorldLayout::Campaign.initial_spawn()) < 0.2);
+    assert!(
+        start.distance(WorldLayout::Campaign.initial_spawn(&crate::content::test_areas())) < 0.2
+    );
 
     set_sprint_input(&mut app, ButtonState::Pressed);
     follow_route(&mut app, BASIN_APPROACH);

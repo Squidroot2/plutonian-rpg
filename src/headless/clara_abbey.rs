@@ -13,8 +13,8 @@ use crate::{
     camera::Orbit,
     clan::HUNTING_CAMP_GROUP,
     clara_abbey::{
-        CAMP_LOCAL, CAMP_NOTE_LOCAL, GUEST_BED_LOCAL, HALL_LOCAL, ORIGIN, PASS_EXIT_LOCAL,
-        PASS_LANDING_LOCAL, PASS_MOUTH, PASS_RETURN,
+        CAMP_LOCAL, CAMP_NOTE_LOCAL, HALL_LOCAL, ORIGIN, PASS_EXIT_LOCAL, PASS_LANDING_LOCAL,
+        PASS_MOUTH, PASS_RETURN,
     },
     combat::Uumma,
     content::{BackgroundId, ContentId, ItemKind, NpcId, Powers, ROBE_WEAVE_MATERIAL},
@@ -127,7 +127,12 @@ fn the_ridge_abbey_and_camp_are_one_walk_that_discovers_each_place_once() {
     );
     sprint_route(
         &mut app,
-        ORIGIN + GUEST_BED_LOCAL + Vec3::new(-2.4, 1.4, -4.0),
+        Vec3::from_array(
+            crate::content::test_areas()
+                .bed(CLARA_ABBEY_BED)
+                .expect("the guest bed is authored")
+                .anchor,
+        ) + Vec3::new(-2.4, 1.4, -4.0),
     );
     sprint_route(&mut app, ORIGIN + CAMP_LOCAL + Vec3::new(0.0, 2.0, -8.0));
     assert!(discovered(app.world(), camp.id));
@@ -610,7 +615,8 @@ fn read_item_manual(app: &mut App, manual: ItemKind) {
 }
 
 fn save_at_guest_bed(app: &mut App) {
-    let origin = checkpoint_origin(CLARA_ABBEY_BED).expect("the guest bed is a checkpoint");
+    let origin = checkpoint_origin(&crate::content::test_areas(), CLARA_ABBEY_BED)
+        .expect("the guest bed is a checkpoint");
     sleep_through_menu(
         app,
         origin.arrival,
@@ -623,7 +629,8 @@ fn confirm_focus_at_guest_bed(app: &mut App, points: u32) {
     let mut progress = *app.world().actor_data::<CharacterProgress>();
     progress.unspent = progress.unspent.saturating_add(points);
     *app.world_mut().actor_data_mut::<CharacterProgress>() = progress;
-    let origin = checkpoint_origin(CLARA_ABBEY_BED).expect("the guest bed is a checkpoint");
+    let origin = checkpoint_origin(&crate::content::test_areas(), CLARA_ABBEY_BED)
+        .expect("the guest bed is a checkpoint");
     open_allocation_at_bed(
         app,
         origin.arrival,
@@ -844,7 +851,8 @@ fn killing_inward_elder_fails_active_lessons_without_breaking_the_thread_and_lea
     assert_eq!(app.world().actor_data::<Inventory>().count(manual), 0);
 }
 fn save_and_reload_at_abbey(app: &mut App) {
-    let origin = checkpoint_origin(CLARA_ABBEY_BED).expect("the guest bed is a checkpoint");
+    let origin = checkpoint_origin(&crate::content::test_areas(), CLARA_ABBEY_BED)
+        .expect("the guest bed is a checkpoint");
     sleep_through_menu(
         app,
         origin.arrival,
@@ -868,7 +876,8 @@ fn raise_focus_at_abbey_bed(app: &mut App, target_focus: u8) {
     progress.unspent = progress.unspent.saturating_add(delta);
     *app.world_mut().actor_data_mut::<CharacterProgress>() = progress;
 
-    let origin = checkpoint_origin(CLARA_ABBEY_BED).expect("the guest bed is a checkpoint");
+    let origin = checkpoint_origin(&crate::content::test_areas(), CLARA_ABBEY_BED)
+        .expect("the guest bed is a checkpoint");
     open_allocation_at_bed(
         app,
         origin.arrival,

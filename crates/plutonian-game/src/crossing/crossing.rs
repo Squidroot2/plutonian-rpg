@@ -24,7 +24,7 @@ use crate::{
     interaction::ReadableNotice,
     loading::{GameAssets, PendingScene, scene_ready, spawn_static_scenes},
     quest::QuestJournal,
-    save::{CROSSING_INN_BED, CheckpointBed, ILO_CAMP_BED},
+    save::{CROSSING_INN_BED, ILO_CAMP_BED, spawn_checkpoint_bed},
     world::{AreaId, SessionEntity, SpawnAreaContent},
     world_rules::WorldRules,
 };
@@ -40,10 +40,7 @@ pub const VELLIK_MODEL: &str = "models/vellik.glb";
 pub const WAGON_MODEL: &str = "models/crossing_wagon.glb";
 pub const GATE_ENTITY_NAME: &str = "Perimeter solid Gate leaf";
 
-pub(crate) const INN_BED: Vec3 = Vec3::new(-117.5, -0.87, 514.0);
 pub const INN_AUDITOR_POST: Vec3 = Vec3::new(-109.0, -1.46, 514.0);
-/// Interaction anchor on the aisle edge of the travelers' cot inside Ilo's tent.
-pub(crate) const ILO_CAMP_BED_POS: Vec3 = Vec3::new(-112.45, -0.82, 165.4);
 /// Interaction anchor for Ilo's count book on the stand inside his tent.
 pub const ILO_COUNT_BOOK_POS: Vec3 = Vec3::new(-109.85, -0.62, 165.4);
 /// Sealed cellar hatch floor center and interaction anchor inside the east storeroom.
@@ -193,7 +190,7 @@ fn spawn_crossing(
     event: On<SpawnAreaContent>,
     assets: Res<GameAssets>,
     models: Res<Assets<Gltf>>,
-    journal: Res<QuestJournal>,
+    (journal, areas): (Res<QuestJournal>, Res<crate::content::Areas>),
     live: Res<crate::save::LiveAreaRecords>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -213,8 +210,8 @@ fn spawn_crossing(
         Vec3::ZERO,
     );
 
-    spawn_inn_fixtures(&mut commands, &mut meshes, &mut materials);
-    spawn_ilo_camp_fixtures(&mut commands);
+    spawn_inn_fixtures(&mut commands, &areas, &mut meshes, &mut materials);
+    spawn_ilo_camp_fixtures(&mut commands, &areas);
 
     let model = models
         .get(&crossing.gate)
@@ -307,6 +304,7 @@ pub(crate) fn sync_auditor_door(
 
 fn spawn_inn_fixtures(
     commands: &mut Commands,
+    areas: &crate::content::Areas,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
 ) {
@@ -334,12 +332,7 @@ fn spawn_inn_fixtures(
                 ));
             }
         });
-    commands.spawn((
-        SessionEntity,
-        CheckpointBed(CROSSING_INN_BED),
-        Name::new("Inn bed"),
-        Transform::from_translation(INN_BED),
-    ));
+    spawn_checkpoint_bed(commands, areas, CROSSING_INN_BED);
     crate::inn_cellar::spawn_surface_entrance(commands);
     commands.spawn((
         SessionEntity,
@@ -361,13 +354,8 @@ fn spawn_inn_fixtures(
     ));
 }
 
-fn spawn_ilo_camp_fixtures(commands: &mut Commands) {
-    commands.spawn((
-        SessionEntity,
-        CheckpointBed(ILO_CAMP_BED),
-        Name::new("Travelers' cot"),
-        Transform::from_translation(ILO_CAMP_BED_POS),
-    ));
+fn spawn_ilo_camp_fixtures(commands: &mut Commands, areas: &crate::content::Areas) {
+    spawn_checkpoint_bed(commands, areas, ILO_CAMP_BED);
     commands.spawn((
         SessionEntity,
         Name::new("Ilo's count book"),
