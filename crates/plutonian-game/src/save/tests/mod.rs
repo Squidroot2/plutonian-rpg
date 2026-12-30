@@ -12,6 +12,7 @@ mod player_checkpoint;
 mod quests_and_session;
 mod renewal_placements;
 mod resolution;
+mod rest_preview;
 mod session_reset;
 mod skills;
 mod sleep_and_clock;
