@@ -7,6 +7,7 @@ use super::{
 };
 use crate::{
     camera::Orbit,
+    content::Areas,
     dungeon::{PortalMouth, ShippedMouth, UseDungeonTarget},
     experience::ExperienceNotice,
     player::{Dodge, Player},
@@ -20,7 +21,7 @@ use bevy::{
     app::AppExit, ecs::system::SystemParam, prelude::*, render::view::screenshot::Screenshot,
 };
 
-/// One staged view: probe and look target are local to the Area's origin.
+/// One staged view: probe and look target are local to the Area catalog.
 pub(super) struct Shot {
     pub(super) file: &'static str,
     pub(super) probe: Vec3,
@@ -48,9 +49,8 @@ impl Shot {
 /// Everything that differs between one outdoor Area's captures and another's.
 pub(super) struct Tour {
     pub(super) area: AreaId,
-    pub(super) origin: Vec3,
     pub(super) entrance: ShippedMouth,
-    /// Views in Nivalis Basin before crossing, in world coordinates.
+    /// Views in Nivalis Basin before crossing, in that Area's local coordinates.
     pub(super) surface: &'static [Shot],
     pub(super) shots: &'static [Shot],
     pub(super) map_file: &'static str,
@@ -80,6 +80,7 @@ pub(super) enum Step {
 pub(super) struct OutdoorAreaDrive<'w, 's> {
     step: ResMut<'w, ShotStep>,
     suite: Res<'w, ShotSuite>,
+    areas: Res<'w, Areas>,
     keys: ResMut<'w, ButtonInput<KeyCode>>,
     orbit: ResMut<'w, Orbit>,
     spatial: SpatialQuery<'w, 's>,
@@ -175,12 +176,7 @@ fn shoot(drive: &mut OutdoorAreaDrive, file: &str) -> Entity {
 }
 
 fn stage_surface(drive: &mut OutdoorAreaDrive, tour: &Tour, index: usize) -> Step {
-    place(
-        drive,
-        AreaId::NivalisBasin,
-        Vec3::ZERO,
-        &tour.surface[index],
-    );
+    place(drive, AreaId::NivalisBasin, &tour.surface[index]);
     Step::SettleSurface {
         index,
         remaining: SETTLE_FRAMES,
@@ -188,17 +184,19 @@ fn stage_surface(drive: &mut OutdoorAreaDrive, tour: &Tour, index: usize) -> Ste
 }
 
 fn stage(drive: &mut OutdoorAreaDrive, tour: &Tour, index: usize) -> Step {
-    place(drive, tour.area, tour.origin, &tour.shots[index]);
+    place(drive, tour.area, &tour.shots[index]);
     Step::Settle {
         index,
         remaining: SETTLE_FRAMES,
     }
 }
 
-fn place(drive: &mut OutdoorAreaDrive, area: AreaId, origin: Vec3, shot: &Shot) {
+fn place(drive: &mut OutdoorAreaDrive, area: AreaId, shot: &Shot) {
     for mut rig in &mut drive.rigs {
         rig.set_if_neq(shot.rig);
     }
+    let probe = crate::content::world_point(&drive.areas, area, shot.probe);
+    let look_at = crate::content::world_point(&drive.areas, area, shot.look_at);
     let filter = SpatialQueryFilter::from_excluded_entities([drive.player.0]);
     let (_, player, dodge, transform, visibility) = &mut *drive.player;
     visibility.set_if_neq(if shot.player_hidden {
@@ -214,8 +212,8 @@ fn place(drive: &mut OutdoorAreaDrive, area: AreaId, origin: Vec3, shot: &Shot) 
         transform,
         &mut drive.orbit,
         area,
-        origin + shot.probe,
-        origin + shot.look_at,
+        probe,
+        look_at,
         shot.pitch,
         shot.distance,
     );

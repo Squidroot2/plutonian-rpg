@@ -3,7 +3,12 @@ use super::systems::{
     ProjectedRest, assemble_bed_snapshot, commit_sleep_effects, confirmed_outcome, save_failed,
 };
 use super::*;
-use crate::{content::Areas, dialogue::DialogueCatalog, player::PlayerName};
+use crate::{
+    attributes::{AllocationError, AttributeAllocationDraft},
+    content::Areas,
+    dialogue::DialogueCatalog,
+    player::PlayerName,
+};
 use bevy::ecs::system::SystemParam;
 
 /// Which bed action a player requested.
@@ -138,6 +143,119 @@ pub fn preview_rest(
         dialogue,
     )?;
     Some(project_rest(journal, experience, progress))
+}
+
+/// Everything a joint allocation draft needs for one previewed night.
+///
+/// The ranks and skills are the player's live confirmed build; the progress
+/// is the projected morning, including a level the rest itself earns.
+#[derive(Clone, Debug)]
+pub struct RestAllocationInputs {
+    pub ranks: AttributeRanks,
+    pub skills: SkillRanks,
+    pub progress: CharacterProgress,
+}
+
+impl RestAllocationInputs {
+    /// The editable draft over the projected balances.
+    pub fn draft(&self, catalog: &Skills) -> Result<AttributeAllocationDraft, AllocationError> {
+        AttributeAllocationDraft::new_with_skills(
+            self.ranks.clone(),
+            self.progress.unspent,
+            self.skills.clone(),
+            self.progress.level,
+            self.progress.skill_unspent,
+            self.progress.granted_skill_points,
+            catalog,
+        )
+    }
+}
+
+/// What one bed action would do tonight, decided without changing anything.
+///
+/// A preview never authorizes a later commit: execution revalidates the bed
+/// and any confirmed allocation against live state.
+#[derive(Clone, Debug)]
+pub enum RestPreview {
+    /// The night cannot happen: combat, an ineligible bed, or no living
+    /// player. Send no request.
+    Refused,
+    /// The night is eligible and both projected point pools are empty.
+    NoSpendablePoints,
+    /// The night is eligible and at least one projected pool can be spent.
+    Allocation(RestAllocationInputs),
+}
+
+impl RestPreview {
+    pub fn is_refused(&self) -> bool {
+        matches!(self, Self::Refused)
+    }
+}
+
+/// Read-only gameplay entry point for previewing a night at a bed.
+///
+/// Applies the same combat, bed, and inn rules as the rest coordinator and
+/// projects the morning from the live journal and progression.
+#[derive(SystemParam)]
+pub struct RestPreviews<'w, 's> {
+    beds: Query<'w, 's, (Option<&'static CheckpointBed>, Option<&'static AreaMember>), With<Bed>>,
+    instances: Query<'w, 's, &'static AreaInstance>,
+    player: Query<
+        'w,
+        's,
+        (
+            &'static Player,
+            &'static AttributeRanks,
+            &'static CharacterProgress,
+            &'static Experience,
+            &'static SkillRanks,
+        ),
+        (Without<Dead>, Without<Nemi>, Without<EncounterId>),
+    >,
+    areas: Res<'w, Areas>,
+    journal: Res<'w, QuestJournal>,
+    dialogue: Option<Res<'w, DialogueCatalog>>,
+    combat: Option<Res<'w, crate::combat::CombatState>>,
+}
+
+impl RestPreviews<'_, '_> {
+    /// Preview `mode` at `bed` for the living player.
+    pub fn preview(&self, bed: Entity, mode: RestMode) -> RestPreview {
+        if combat_blocks_rest(self.combat.as_deref()) {
+            return RestPreview::Refused;
+        }
+        let Ok((player, ranks, progress, experience, skills)) = self.player.single() else {
+            return RestPreview::Refused;
+        };
+        let Some(projected) = preview_rest(
+            bed,
+            mode,
+            player.area,
+            &self.journal,
+            experience,
+            progress,
+            &self.areas,
+            &self.beds,
+            &self.instances,
+            self.dialogue.as_deref(),
+        ) else {
+            return RestPreview::Refused;
+        };
+        // The projected pools already include points this rest earns.
+        if projected.progress.unspent == 0 && projected.progress.skill_unspent == 0 {
+            return RestPreview::NoSpendablePoints;
+        }
+        RestPreview::Allocation(RestAllocationInputs {
+            ranks: ranks.clone(),
+            skills: skills.clone(),
+            progress: projected.progress,
+        })
+    }
+}
+
+/// Whether an engaged fight forbids resting, for preview and execution alike.
+fn combat_blocks_rest(combat: Option<&crate::combat::CombatState>) -> bool {
+    combat == Some(&crate::combat::CombatState::Engaged)
 }
 
 /// Owned, non-`Clone` morning outcome prepared for a single bed action.
@@ -630,7 +748,7 @@ pub(crate) fn coordinate_rest(
         Some(_) => return,
         None => true,
     };
-    if combat.as_deref() == Some(&crate::combat::CombatState::Engaged) {
+    if combat_blocks_rest(combat.as_deref()) {
         return;
     }
     if !matches!(*next, NextState::Unchanged) {

@@ -1,97 +1,14 @@
-use super::{
-    Catalog, ContentId, GearEntry, Items, LoadoutPlan, Powers, Recipes, StackPolicy,
-    loadout::{loadout_ranks, materialize_loadout},
-    plan_loadout,
-};
+use super::{BackgroundId, Backgrounds, Items, Powers, Recipes, StartingInputs};
 use crate::{
-    attributes::{AttributeId, AttributeRanks, MAX_RANK},
+    attributes::{AttributeId, AttributeRanks},
     crafting::KnownRecipes,
-    equipment::{Equipment, EquipmentSlot},
-    inventory::{Inventory, ItemKind, Pickup},
+    equipment::Equipment,
+    inventory::Inventory,
     powers::KnownPowers,
     trading::Scrip,
 };
-use bevy::prelude::*;
-use serde::Deserialize;
-use std::collections::BTreeSet;
-use strum::VariantArray;
 
-/// The eight starting professions a new character picks from after name entry.
-/// A background only decides starting state; it has no ongoing effects.
-#[derive(
-    Component,
-    Clone,
-    Copy,
-    Debug,
-    PartialEq,
-    Eq,
-    PartialOrd,
-    Ord,
-    VariantArray,
-    bitcode::Encode,
-    bitcode::Decode,
-    serde::Serialize,
-    serde::Deserialize,
-    schemars::JsonSchema,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum BackgroundId {
-    Soldier,
-    Rogue,
-    Explorer,
-    Trapper,
-    Mystic,
-    Miner,
-    Trader,
-    Guard,
-}
-
-impl BackgroundId {
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::Soldier => "soldier",
-            Self::Rogue => "rogue",
-            Self::Explorer => "explorer",
-            Self::Trapper => "trapper",
-            Self::Mystic => "mystic",
-            Self::Miner => "miner",
-            Self::Trader => "trader",
-            Self::Guard => "guard",
-        }
-    }
-}
-
-/// Starting scrip tier named by a background; the amounts live in the catalog as tuning.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
-pub(crate) enum ScripTier {
-    None,
-    Low,
-    Medium,
-    High,
-}
-
-/// Authored scrip grant per tier, shared by every background that names the tier.
-#[derive(Clone, Copy, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ScripAmounts {
-    none: u64,
-    low: u64,
-    medium: u64,
-    high: u64,
-}
-
-impl ScripAmounts {
-    fn grant(self, tier: ScripTier) -> Scrip {
-        Scrip(match tier {
-            ScripTier::None => self.none,
-            ScripTier::Low => self.low,
-            ScripTier::Medium => self.medium,
-            ScripTier::High => self.high,
-        })
-    }
-}
-
-/// Everything one background grants a new character at spawn.
+/// Runtime state materialized from validated authored starting inputs.
 pub struct StartingState {
     pub ranks: AttributeRanks,
     pub inventory: Inventory,
@@ -101,433 +18,86 @@ pub struct StartingState {
     pub scrip: Scrip,
 }
 
-#[derive(Asset, TypePath, Resource, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Backgrounds {
-    scrip: ScripAmounts,
-    backgrounds: Vec<BackgroundDefinition>,
-}
-
-impl Catalog for Backgrounds {
-    const PATH: &'static str = "data://backgrounds/catalog.background.ron";
-    const EXTENSION: &'static str = "background.ron";
-}
-
-#[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct BackgroundDefinition {
+/// Convert shared authored inputs into the gameplay types owned by their systems.
+pub fn build_starting_state(
+    backgrounds: &Backgrounds,
     id: BackgroundId,
-    name: String,
-    description: String,
-    theme: String,
-    ranks: Ranks,
-    #[serde(default)]
-    gear: Vec<GearEntry>,
-    #[serde(default)]
-    powers: Vec<ContentId>,
-    #[serde(default)]
-    recipes: Vec<ContentId>,
-    scrip: ScripTier,
-    #[serde(default)]
-    inventory: Vec<Pickup>,
-}
-
-#[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Ranks {
-    vitality: u8,
-    endurance: u8,
-    agility: u8,
-    strength: u8,
-    marksmanship: u8,
-    focus: u8,
-    charm: u8,
-}
-
-impl Ranks {
-    fn build(&self) -> Result<AttributeRanks, String> {
-        let mut ranks = AttributeRanks::default();
-        for (id, rank) in [
-            (AttributeId::Vitality, self.vitality),
-            (AttributeId::Endurance, self.endurance),
-            (AttributeId::Agility, self.agility),
-            (AttributeId::Strength, self.strength),
-            (AttributeId::Marksmanship, self.marksmanship),
-            (AttributeId::Focus, self.focus),
-            (AttributeId::Charm, self.charm),
-        ] {
-            if !(1..=MAX_RANK).contains(&rank) {
-                return Err(format!("{id:?} must be in 1..={MAX_RANK}"));
-            }
-            ranks = ranks.with_rank(id, rank);
-        }
-        Ok(ranks)
+    items: &Items,
+    powers: &Powers,
+    recipes: &Recipes,
+) -> StartingState {
+    let inputs: StartingInputs = backgrounds
+        .starting_inputs(id, items, powers, recipes)
+        .expect("background starting inputs must validate before character creation");
+    let ranks = [
+        AttributeId::Vitality,
+        AttributeId::Endurance,
+        AttributeId::Agility,
+        AttributeId::Strength,
+        AttributeId::Marksmanship,
+        AttributeId::Focus,
+        AttributeId::Charm,
+    ]
+    .into_iter()
+    .fold(AttributeRanks::default(), |ranks, attribute| {
+        ranks.with_rank(attribute, inputs.ranks.rank(attribute))
+    });
+    let (inventory, equipment) =
+        super::loadout::materialize_loadout(&inputs.loadout, &ranks, items);
+    let active = inputs.powers.first().copied();
+    StartingState {
+        ranks,
+        inventory,
+        equipment,
+        powers: KnownPowers {
+            known: inputs.powers.into_iter().collect(),
+            active,
+        },
+        recipes: KnownRecipes(inputs.recipes.into_iter().collect()),
+        scrip: Scrip(inputs.scrip),
     }
-}
-
-impl BackgroundDefinition {
-    fn validate_fields(
-        &self,
-        powers: &Powers,
-        recipes: &Recipes,
-    ) -> Result<(BTreeSet<ContentId>, BTreeSet<ContentId>), String> {
-        if self.name.trim().is_empty()
-            || self.description.trim().is_empty()
-            || self.theme.trim().is_empty()
-        {
-            return Err("Name, description, and theme are required".into());
-        }
-        let mut known = BTreeSet::new();
-        for (index, &id) in self.powers.iter().enumerate() {
-            powers
-                .get(id)
-                .map_err(|error| format!("field powers[{index}]: {error}"))?;
-            known.insert(id);
-        }
-        let mut known_recipes = BTreeSet::new();
-        for (index, &id) in self.recipes.iter().enumerate() {
-            recipes
-                .get(id)
-                .ok_or_else(|| format!("field recipes[{index}]: Missing recipe definition {id}"))?;
-            known_recipes.insert(id);
-        }
-        Ok((known, known_recipes))
-    }
-
-    fn plan_loadout(&self, items: &Items) -> Result<(AttributeRanks, LoadoutPlan), String> {
-        let ranks = self.ranks.build()?;
-        let plan = plan_loadout(
-            &self.gear,
-            loadout_ranks(&ranks),
-            &self.inventory,
-            items,
-            "gear",
-            "inventory",
-            StackPolicy::Ordinary,
-        )?;
-        Ok((ranks, plan))
-    }
-
-    fn validate(&self, items: &Items, powers: &Powers, recipes: &Recipes) -> Result<(), String> {
-        self.validate_fields(powers, recipes)?;
-        self.plan_loadout(items)?;
-        Ok(())
-    }
-
-    fn build(
-        &self,
-        amounts: ScripAmounts,
-        items: &Items,
-        powers: &Powers,
-        recipes: &Recipes,
-    ) -> Result<StartingState, String> {
-        let (known, known_recipes) = self.validate_fields(powers, recipes)?;
-        let (ranks, plan) = self.plan_loadout(items)?;
-        let (inventory, equipment) = materialize_loadout(&plan, &ranks, items);
-        Ok(StartingState {
-            ranks,
-            inventory,
-            equipment,
-            powers: KnownPowers {
-                known,
-                active: self.powers.first().copied(),
-            },
-            recipes: KnownRecipes(known_recipes),
-            scrip: amounts.grant(self.scrip),
-        })
-    }
-}
-
-impl Backgrounds {
-    fn get(&self, id: BackgroundId) -> &BackgroundDefinition {
-        self.backgrounds
-            .iter()
-            .find(|entry| entry.id == id)
-            .expect("shipped background definitions are required")
-    }
-
-    pub fn ordered(&self) -> impl Iterator<Item = BackgroundId> + '_ {
-        self.backgrounds.iter().map(|entry| entry.id)
-    }
-
-    pub fn name(&self, id: BackgroundId) -> &str {
-        &self.get(id).name
-    }
-
-    pub fn description(&self, id: BackgroundId) -> &str {
-        &self.get(id).description
-    }
-
-    #[cfg(test)]
-    pub(crate) fn scrip_tier(&self, id: BackgroundId) -> ScripTier {
-        self.get(id).scrip
-    }
-
-    pub fn power_ids(&self, id: BackgroundId) -> &[ContentId] {
-        &self.get(id).powers
-    }
-
-    #[cfg(test)]
-    pub(crate) fn recipe_ids(&self, id: BackgroundId) -> &[ContentId] {
-        &self.get(id).recipes
-    }
-
-    #[cfg(test)]
-    pub(crate) fn extra_inventory(&self, id: BackgroundId) -> &[Pickup] {
-        &self.get(id).inventory
-    }
-
-    pub fn gear(&self, id: BackgroundId) -> impl Iterator<Item = (EquipmentSlot, ItemKind)> {
-        self.get(id)
-            .gear
-            .iter()
-            .map(|piece| (piece.slot, piece.item))
-    }
-
-    #[cfg(test)]
-    pub(crate) fn scrip_for(&self, tier: ScripTier) -> Scrip {
-        self.scrip.grant(tier)
-    }
-
-    pub(crate) fn validate(
-        &self,
-        items: &Items,
-        powers: &Powers,
-        recipes: &Recipes,
-    ) -> Result<(), String> {
-        let mut seen = BTreeSet::new();
-        for background in &self.backgrounds {
-            let key = background.id.key();
-            if !seen.insert(background.id) {
-                return Err(format!("{}: duplicate background {key}", Self::PATH));
-            }
-            background
-                .validate(items, powers, recipes)
-                .map_err(|error| format!("{} entry {key}: {error}", Self::PATH))?;
-        }
-        for id in BackgroundId::VARIANTS {
-            if !seen.contains(id) {
-                return Err(format!("{}: missing background {}", Self::PATH, id.key()));
-            }
-        }
-        if self.scrip.none != 0 {
-            return Err(format!(
-                "{}: the None scrip tier must grant nothing",
-                Self::PATH
-            ));
-        }
-        for (tier, amount) in [
-            (ScripTier::Low, self.scrip.low),
-            (ScripTier::Medium, self.scrip.medium),
-            (ScripTier::High, self.scrip.high),
-        ] {
-            if amount == 0 {
-                return Err(format!(
-                    "{}: the {tier:?} scrip tier must grant a positive amount",
-                    Self::PATH
-                ));
-            }
-        }
-        if !(self.scrip.low <= self.scrip.medium && self.scrip.medium <= self.scrip.high) {
-            return Err(format!(
-                "{}: scrip tiers must not decrease from Low to High",
-                Self::PATH
-            ));
-        }
-        Ok(())
-    }
-
-    #[cfg(test)]
-    pub(crate) fn set_test_loadout(
-        &mut self,
-        id: BackgroundId,
-        strength: u8,
-        marksmanship: u8,
-        gear: Vec<GearEntry>,
-        inventory: Vec<Pickup>,
-    ) {
-        let entry = self
-            .backgrounds
-            .iter_mut()
-            .find(|entry| entry.id == id)
-            .expect("every background ships in the catalog");
-        entry.ranks.strength = strength;
-        entry.ranks.marksmanship = marksmanship;
-        entry.gear = gear;
-        entry.inventory = inventory;
-    }
-
-    /// Build the full starting state a new character with this background spawns with.
-    pub fn starting_state(
-        &self,
-        id: BackgroundId,
-        items: &Items,
-        powers: &Powers,
-        recipes: &Recipes,
-    ) -> StartingState {
-        self.get(id)
-            .build(self.scrip, items, powers, recipes)
-            .expect("background starting states must build from validated catalogs")
-    }
-}
-
-#[cfg(any(test, feature = "test-support"))]
-pub fn test_backgrounds() -> Backgrounds {
-    let backgrounds: Backgrounds = plutonian_content::test_support::read_shipped();
-    backgrounds
-        .validate(
-            super::test_items(),
-            super::test_powers(),
-            super::test_recipes(),
-        )
-        .expect("background catalog validates");
-    backgrounds
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::content::{test_items, test_powers, test_recipes};
-    use std::collections::BTreeMap;
-
-    fn catalog() -> Backgrounds {
-        test_backgrounds()
-    }
-
-    fn invalid(reason: &str, mutate: impl FnOnce(&mut Backgrounds)) -> String {
-        let mut catalog = catalog();
-        mutate(&mut catalog);
-        catalog
-            .validate(test_items(), test_powers(), test_recipes())
-            .expect_err(reason)
-    }
-
-    fn entry(catalog: &mut Backgrounds, id: BackgroundId) -> &mut BackgroundDefinition {
-        catalog
-            .backgrounds
-            .iter_mut()
-            .find(|entry| entry.id == id)
-            .expect("every background ships in the catalog")
-    }
+    use crate::content::{test_backgrounds, test_items, test_powers, test_recipes};
+    use std::collections::BTreeSet;
 
     #[test]
-    fn every_background_builds_its_cataloged_starting_state() {
-        let catalog = catalog();
+    fn materializes_the_cataloged_starting_state_for_every_background() {
+        let backgrounds = test_backgrounds();
         let items = test_items();
         let powers = test_powers();
         let recipes = test_recipes();
-        for &id in BackgroundId::VARIANTS {
-            let state = catalog.starting_state(id, items, powers, recipes);
-            let gear: Vec<_> = catalog.gear(id).collect();
-            for (slot, item) in &gear {
+        for id in backgrounds.ordered() {
+            let inputs = backgrounds
+                .starting_inputs(id, items, powers, recipes)
+                .expect("validated starting inputs");
+            let state = build_starting_state(&backgrounds, id, items, powers, recipes);
+            for attribute in [
+                AttributeId::Vitality,
+                AttributeId::Endurance,
+                AttributeId::Agility,
+                AttributeId::Strength,
+                AttributeId::Marksmanship,
+                AttributeId::Focus,
+                AttributeId::Charm,
+            ] {
+                assert_eq!(state.ranks.rank(attribute), inputs.ranks.rank(attribute));
+            }
+            for (slot, item) in inputs.loadout.slots() {
                 assert_eq!(state.equipment.get(*slot), Some(*item));
             }
-            let expected: BTreeMap<ItemKind, u32> = catalog
-                .extra_inventory(id)
-                .iter()
-                .map(|stack| (stack.item, stack.quantity))
-                .collect();
-            let carried: BTreeMap<ItemKind, u32> = state
-                .inventory
-                .entries()
-                .map(|entry| (entry.item, state.inventory.count(entry.item)))
-                .collect();
-            assert_eq!(carried, expected, "{id:?} carries only its extra inventory");
-            let expected_powers: BTreeSet<ContentId> =
-                catalog.power_ids(id).iter().copied().collect();
+            for stack in inputs.loadout.stacks() {
+                assert_eq!(state.inventory.count(stack.item), stack.quantity);
+            }
+            let expected_powers: BTreeSet<_> = inputs.powers.iter().copied().collect();
             assert_eq!(state.powers.known, expected_powers);
-            assert_eq!(state.powers.active, catalog.power_ids(id).first().copied());
-            let expected_recipes: BTreeSet<ContentId> =
-                catalog.recipe_ids(id).iter().copied().collect();
+            assert_eq!(state.powers.active, inputs.powers.first().copied());
+            let expected_recipes: BTreeSet<_> = inputs.recipes.iter().copied().collect();
             assert_eq!(state.recipes.0, expected_recipes);
-            assert_eq!(state.scrip, catalog.scrip_for(catalog.scrip_tier(id)));
+            assert_eq!(state.scrip, Scrip(inputs.scrip));
         }
-    }
-
-    #[test]
-    fn background_entries_need_known_items_powers_recipes_and_ranks_in_range() {
-        use BackgroundId::{Mystic, Rogue, Soldier};
-
-        let error = invalid("unknown gear must be rejected", |catalog| {
-            entry(catalog, Soldier).gear.push(GearEntry {
-                slot: EquipmentSlot::Helmet,
-                item: ItemKind::parse("missing_blade").expect("a valid key"),
-            });
-        });
-        assert!(error.contains("soldier") && error.contains("missing_blade"));
-
-        let error = invalid("unknown powers must be rejected", |catalog| {
-            entry(catalog, Mystic)
-                .powers
-                .push(ContentId::new("missing_power"));
-        });
-        assert!(error.contains("mystic") && error.contains("missing_power"));
-
-        let error = invalid("unknown starting recipes must be rejected", |catalog| {
-            entry(catalog, Rogue)
-                .recipes
-                .push(ContentId::new("missing_recipe"));
-        });
-        assert!(error.contains("rogue") && error.contains("missing_recipe"));
-
-        let error = invalid("out-of-range ranks must be rejected", |catalog| {
-            entry(catalog, Soldier).ranks.vitality = 0;
-        });
-        assert!(error.contains("soldier") && error.contains("Vitality"));
-
-        let error = invalid(
-            "two-handed main hands must leave the off hand empty",
-            |catalog| {
-                entry(catalog, Mystic).gear.push(GearEntry {
-                    slot: EquipmentSlot::OffHand,
-                    item: ItemKind::CarapaceShield,
-                });
-            },
-        );
-        assert!(error.contains("mystic") && error.contains("both hands"));
-
-        let error = invalid(
-            "gear above the background's Strength must be rejected",
-            |catalog| entry(catalog, Soldier).ranks.strength = 1,
-        );
-        assert!(error.contains("soldier") && error.contains("Strength"));
-    }
-
-    #[test]
-    fn duplicate_and_missing_backgrounds_are_rejected() {
-        let mut duplicated = catalog();
-        let soldier = duplicated
-            .backgrounds
-            .iter()
-            .find(|entry| entry.id == BackgroundId::Soldier)
-            .expect("soldier ships in the catalog")
-            .clone();
-        duplicated.backgrounds.push(soldier);
-        let error = duplicated
-            .validate(test_items(), test_powers(), test_recipes())
-            .expect_err("duplicate backgrounds must be rejected");
-        assert!(error.contains("soldier") && error.contains("duplicate"));
-
-        let mut missing = catalog();
-        missing
-            .backgrounds
-            .retain(|entry| entry.id != BackgroundId::Guard);
-        let error = missing
-            .validate(test_items(), test_powers(), test_recipes())
-            .expect_err("missing backgrounds must be rejected");
-        assert!(error.contains("guard") && error.contains("missing"));
-    }
-
-    #[test]
-    fn scrip_tiers_that_grant_for_none_or_decrease_are_rejected() {
-        let error = invalid("the None tier must grant nothing", |catalog| {
-            catalog.scrip.none = 1;
-        });
-        assert!(error.contains("None"));
-
-        let error = invalid("tiers must not decrease", |catalog| {
-            catalog.scrip.low = catalog.scrip.medium + 1;
-        });
-        assert!(error.contains("Low") || error.contains("decrease"));
     }
 }

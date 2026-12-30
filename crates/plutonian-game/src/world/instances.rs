@@ -399,3 +399,64 @@ fn finish_build(world: &mut World, entity: Entity) {
         instance.colliders_ready = false;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::area_point_lights::spawn_area_point_lights;
+
+    #[test]
+    fn area_point_lights_are_removed_and_rebuilt_once_with_their_area() {
+        let mut app = App::new();
+        app.insert_resource(crate::content::test_areas())
+            .insert_resource(WorldLayout::Campaign)
+            .add_observer(own_build_root)
+            .add_observer(spawn_area_point_lights);
+
+        let area = AreaId::OldRelay;
+        let first_instance = app
+            .world_mut()
+            .spawn((AreaInstance::for_test(area), AreaMembers::default()))
+            .id();
+        app.world_mut()
+            .insert_resource(BuildingArea(AreaMember(first_instance)));
+        app.world_mut().trigger(SpawnAreaContent {
+            area,
+            seed_pickups: true,
+        });
+        app.world_mut().flush();
+        app.world_mut().remove_resource::<BuildingArea>();
+        assert_eq!(owned_light_count(app.world_mut(), first_instance), 7);
+
+        remove_area(app.world_mut(), first_instance);
+        assert_eq!(point_light_count(app.world_mut()), 0);
+
+        let restored_instance = app
+            .world_mut()
+            .spawn((AreaInstance::for_test(area), AreaMembers::default()))
+            .id();
+        app.world_mut()
+            .insert_resource(BuildingArea(AreaMember(restored_instance)));
+        app.world_mut().trigger(SpawnAreaContent {
+            area,
+            seed_pickups: true,
+        });
+        app.world_mut().flush();
+        app.world_mut().remove_resource::<BuildingArea>();
+        assert_eq!(owned_light_count(app.world_mut(), restored_instance), 7);
+        assert_eq!(point_light_count(app.world_mut()), 7);
+    }
+
+    fn owned_light_count(world: &mut World, instance: Entity) -> usize {
+        let mut lights = world.query::<(&AreaMember, &PointLight)>();
+        lights
+            .iter(world)
+            .filter(|(owner, _)| owner.0 == instance)
+            .count()
+    }
+
+    fn point_light_count(world: &mut World) -> usize {
+        let mut lights = world.query::<&PointLight>();
+        lights.iter(world).count()
+    }
+}

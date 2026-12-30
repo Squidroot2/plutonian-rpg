@@ -5,6 +5,8 @@ use bevy::{
     picking::hover::PickingInteraction,
     prelude::*,
 };
+#[cfg(test)]
+use plutonian_game::content::build_starting_state;
 use plutonian_game::{
     GameState,
     content::{BackgroundId, Backgrounds, Items, Powers},
@@ -473,7 +475,7 @@ mod tests {
             .insert_resource(bindings)
             .init_resource::<RunSave>()
             .insert_resource(SaveSlot::open(None))
-            .insert_resource(test_backgrounds())
+            .insert_resource(test_backgrounds().clone())
             .insert_resource(test_items().clone())
             .insert_resource(test_powers().clone())
             .add_plugins(TitlePlugin {
@@ -535,7 +537,8 @@ mod tests {
             .query_filtered::<&Text, With<ProfessionLoadout>>()
             .single(world)
             .expect("one loadout line");
-        let state = catalog.starting_state(
+        let state = build_starting_state(
+            &catalog,
             id,
             test_items(),
             test_powers(),

@@ -133,6 +133,13 @@ pub enum CraftAmount {
     All,
 }
 
+/// Whether a recipe's authored confirmed-rank gate is met by the live ranks.
+pub fn recipe_skill_requirement_met(recipe: &Recipe, ranks: &SkillRanks) -> bool {
+    recipe
+        .requires_skill
+        .is_none_or(|requirement| ranks.satisfies(requirement))
+}
+
 #[derive(Event)]
 pub struct CraftRequest {
     pub recipe: ContentId,
@@ -177,7 +184,7 @@ fn craft(
     };
     let Some(recipe) = recipes.get(request.recipe).filter(|recipe| {
         known.knows(recipe.id)
-            && recipe.skill_requirement_met(ranks)
+            && recipe_skill_requirement_met(recipe, ranks)
             && station.reachable(entity, player.area, transform.translation) == Some(recipe.station)
     }) else {
         return;

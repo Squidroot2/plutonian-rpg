@@ -4,7 +4,9 @@ mod catalogs;
 mod data_root;
 mod skills;
 
-pub use catalogs::{RELAY_PIKE, test_items, test_powers, test_statuses};
+pub use catalogs::{
+    RELAY_PIKE, test_backgrounds, test_items, test_powers, test_recipes, test_shops, test_statuses,
+};
 pub use data_root::{
     TempDataRoot, append_entry, copy_tree, read_shipped, read_shipped_text, shipped_data_root,
 };

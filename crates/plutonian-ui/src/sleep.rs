@@ -7,23 +7,18 @@ use super::{
 use bevy::prelude::*;
 use plutonian_game::{
     GameState,
-    attributes::{
-        AllocationOutcome, AttributeAllocationDraft, AttributeRanks, ValidatedAllocation,
-    },
+    attributes::{AllocationOutcome, AttributeAllocationDraft, ValidatedAllocation},
     combat::CombatSystems,
-    content::{Areas, ContentId, Locations, RegionCache, Skills},
+    content::{ContentId, Locations, RegionCache, Skills},
     controls::{Control, Keybinds},
-    dialogue::DialogueCatalog,
-    experience::{Experience, ExperienceUpdates},
+    experience::ExperienceUpdates,
     interaction::InteractionSystems,
-    player::{CharacterProgress, Player},
+    player::Player,
     quest::{QuestJournal, REST_BEFORE_THE_RELAY, REST_BEFORE_THE_RELAY_OBJECTIVE},
     save::{
-        ActiveBed, Bed, BedSaveSet, CheckpointBed, RestMode, SaveAtBed, SleepCommitted,
-        SleepFadeSet, SleepWithoutSaving, check_bed_eligibility, preview_rest,
+        ActiveBed, Bed, BedSaveSet, RestMode, RestPreview, RestPreviews, SaveAtBed, SleepCommitted,
+        SleepFadeSet, SleepWithoutSaving,
     },
-    skills::SkillRanks,
-    world::{AreaInstance, AreaMember},
 };
 use std::time::Duration;
 
@@ -112,6 +107,23 @@ impl SleepAction {
             Self::Cancel => None,
         }
     }
+
+    fn rest_mode(self) -> Option<RestMode> {
+        self.to_choice().map(|choice| match choice {
+            SleepChoice::Sleep => RestMode::Sleep,
+            SleepChoice::SleepAndSave => RestMode::SleepAndSave,
+        })
+    }
+}
+
+/// Which bed choices gameplay currently allows for the active bed.
+fn eligible_sleep_actions(bed: Option<Entity>, previews: &RestPreviews) -> &'static [SleepAction] {
+    let Some(bed) = bed else {
+        return SleepAction::options(false, false);
+    };
+    let can_sleep = !previews.preview(bed, RestMode::Sleep).is_refused();
+    let can_save = !previews.preview(bed, RestMode::SleepAndSave).is_refused();
+    SleepAction::options(can_sleep, can_save)
 }
 
 #[derive(Resource, Default)]
@@ -217,47 +229,12 @@ impl Plugin for SleepPlugin {
     }
 }
 
-fn reset_selection(
-    bed: Res<ActiveBed>,
-    beds: Query<(Option<&CheckpointBed>, Option<&AreaMember>), With<Bed>>,
-    instances: Query<&AreaInstance>,
-    players: Query<&Player, Without<plutonian_game::combat::Dead>>,
-    journal: Res<QuestJournal>,
-    areas: Res<Areas>,
-    dialogue: Option<Res<DialogueCatalog>>,
-    mut selection: ResMut<Selection>,
-) {
-    let options = eligible_sleep_actions(
-        bed.0,
-        players.single().ok().map(|player| player.area),
-        &journal,
-        &areas,
-        &beds,
-        &instances,
-        dialogue.as_deref(),
-    );
-    selection.0 = SleepAction::preferred(options);
+fn reset_selection(bed: Res<ActiveBed>, previews: RestPreviews, mut selection: ResMut<Selection>) {
+    selection.0 = SleepAction::preferred(eligible_sleep_actions(bed.0, &previews));
 }
 
-fn open(
-    mut commands: Commands,
-    bed: Res<ActiveBed>,
-    beds: Query<(Option<&CheckpointBed>, Option<&AreaMember>), With<Bed>>,
-    instances: Query<&AreaInstance>,
-    players: Query<&Player, Without<plutonian_game::combat::Dead>>,
-    journal: Res<QuestJournal>,
-    areas: Res<Areas>,
-    dialogue: Option<Res<DialogueCatalog>>,
-) {
-    let options = eligible_sleep_actions(
-        bed.0,
-        players.single().ok().map(|player| player.area),
-        &journal,
-        &areas,
-        &beds,
-        &instances,
-        dialogue.as_deref(),
-    );
+fn open(mut commands: Commands, bed: Res<ActiveBed>, previews: RestPreviews) {
+    let options = eligible_sleep_actions(bed.0, &previews);
     commands
         .spawn((
             SleepChoiceModal,
@@ -381,21 +358,8 @@ fn navigate(
     state: Res<State<GameState>>,
     mut next: ResMut<NextState<GameState>>,
     bed: Res<ActiveBed>,
-    beds: Query<(Option<&CheckpointBed>, Option<&AreaMember>), With<Bed>>,
-    instances: Query<&AreaInstance>,
-    players: Query<
-        (
-            &Player,
-            &AttributeRanks,
-            &CharacterProgress,
-            &Experience,
-            &SkillRanks,
-        ),
-        Without<plutonian_game::combat::Dead>,
-    >,
-    (journal, areas): (Res<QuestJournal>, Res<Areas>),
+    previews: RestPreviews,
     skills: Option<Res<Skills>>,
-    catalog: Option<Res<DialogueCatalog>>,
     allocation: Res<SleepAllocation>,
     mut pending: ResMut<PendingAllocation>,
     mut selection: ResMut<Selection>,
@@ -412,15 +376,7 @@ fn navigate(
         next.set(GameState::Playing);
         return;
     }
-    let options = eligible_sleep_actions(
-        bed.0,
-        players.single().ok().map(|(player, ..)| player.area),
-        &journal,
-        &areas,
-        &beds,
-        &instances,
-        catalog.as_deref(),
-    );
+    let options = eligible_sleep_actions(bed.0, &previews);
     if !options.contains(&selection.0) {
         selection.0 = SleepAction::preferred(options);
     }
@@ -428,22 +384,16 @@ fn navigate(
     if direction != 0 {
         selection.0 = adjacent(options, selection.0, direction);
     }
-    if bindings.just_pressed(Control::MenuAction, &keys) {
-        if !options.contains(&selection.0) {
-            return;
-        }
-        let draft = allocation_draft(
+    if bindings.just_pressed(Control::MenuAction, &keys) && options.contains(&selection.0) {
+        activate(
             selection.0,
             bed.0,
-            &players,
-            &journal,
-            &areas,
-            &beds,
-            &instances,
+            &previews,
             skills.as_deref(),
-            catalog.as_deref(),
+            &mut chosen,
+            &mut next,
+            &mut pending,
         );
-        activate(selection.0, &mut chosen, &mut next, &mut pending, draft);
     }
 }
 
@@ -463,22 +413,8 @@ fn click(
     buttons: Query<&SleepButton>,
     state: Res<State<GameState>>,
     bed: Res<ActiveBed>,
-    beds: Query<(Option<&CheckpointBed>, Option<&AreaMember>), With<Bed>>,
-    instances: Query<&AreaInstance>,
-    players: Query<
-        (
-            &Player,
-            &AttributeRanks,
-            &CharacterProgress,
-            &Experience,
-            &SkillRanks,
-        ),
-        Without<plutonian_game::combat::Dead>,
-    >,
-    journal: Res<QuestJournal>,
-    areas: Res<Areas>,
+    previews: RestPreviews,
     skills: Option<Res<Skills>>,
-    catalog: Option<Res<DialogueCatalog>>,
     allocation: Res<SleepAllocation>,
     mut pending: ResMut<PendingAllocation>,
     mut chosen: ResMut<ChosenAction>,
@@ -493,155 +429,52 @@ fn click(
         return;
     }
     if let Ok(button) = buttons.get(event.entity) {
-        let options = eligible_sleep_actions(
-            bed.0,
-            players.single().ok().map(|(player, ..)| player.area),
-            &journal,
-            &areas,
-            &beds,
-            &instances,
-            catalog.as_deref(),
-        );
-        if !options.contains(&button.0) {
-            return;
+        if eligible_sleep_actions(bed.0, &previews).contains(&button.0) {
+            activate(
+                button.0,
+                bed.0,
+                &previews,
+                skills.as_deref(),
+                &mut chosen,
+                &mut next,
+                &mut pending,
+            );
         }
-        let draft = allocation_draft(
-            button.0,
-            bed.0,
-            &players,
-            &journal,
-            &areas,
-            &beds,
-            &instances,
-            skills.as_deref(),
-            catalog.as_deref(),
-        );
-        activate(button.0, &mut chosen, &mut next, &mut pending, draft);
     }
 }
 
-fn eligible_sleep_actions(
-    bed: Option<Entity>,
-    player_area: Option<plutonian_game::world::AreaId>,
-    journal: &QuestJournal,
-    areas: &Areas,
-    beds: &Query<(Option<&CheckpointBed>, Option<&AreaMember>), With<Bed>>,
-    instances: &Query<&AreaInstance>,
-    dialogue: Option<&DialogueCatalog>,
-) -> &'static [SleepAction] {
-    let (Some(bed), Some(player_area)) = (bed, player_area) else {
-        return SleepAction::options(false, false);
-    };
-    let can_sleep = check_bed_eligibility(
-        bed,
-        RestMode::Sleep,
-        player_area,
-        journal,
-        areas,
-        beds,
-        instances,
-        dialogue,
-    )
-    .is_some();
-    let can_save = check_bed_eligibility(
-        bed,
-        RestMode::SleepAndSave,
-        player_area,
-        journal,
-        areas,
-        beds,
-        instances,
-        dialogue,
-    )
-    .is_some();
-    SleepAction::options(can_sleep, can_save)
-}
-
-/// The joint allocation draft to offer for this sleep action, if any.
-///
-/// Validates the selected bed for the action and projects this rest on
-/// copies of the live journal and progression, without changing them.
-/// Returns a draft only when either projected balance — attribute points
-/// or skill points, including points earned by this rest — is positive;
-/// a refused or mismatched bed and both balances empty fall through to
-/// the direct sleep flow, where the commit systems revalidate and refuse
-/// as before.
-fn allocation_draft(
-    action: SleepAction,
-    bed: Option<Entity>,
-    players: &Query<
-        (
-            &Player,
-            &AttributeRanks,
-            &CharacterProgress,
-            &Experience,
-            &SkillRanks,
-        ),
-        Without<plutonian_game::combat::Dead>,
-    >,
-    journal: &QuestJournal,
-    areas: &Areas,
-    beds: &Query<(Option<&CheckpointBed>, Option<&AreaMember>), With<Bed>>,
-    instances: &Query<&AreaInstance>,
-    catalog: Option<&Skills>,
-    dialogue: Option<&DialogueCatalog>,
-) -> Option<AttributeAllocationDraft> {
-    let (player, ranks, progress, experience, starting_skills) = players.single().ok()?;
-    let catalog = catalog?;
-    let bed = bed?;
-    let choice = action.to_choice()?;
-    let mode = match choice {
-        SleepChoice::Sleep => RestMode::Sleep,
-        SleepChoice::SleepAndSave => RestMode::SleepAndSave,
-    };
-    let projected = preview_rest(
-        bed,
-        mode,
-        player.area,
-        journal,
-        experience,
-        progress,
-        areas,
-        beds,
-        instances,
-        dialogue,
-    )?;
-    // The projected pool already includes any skill points this rest earn.
-    let projected_skill_balance = projected.progress.skill_unspent;
-    if projected.progress.unspent == 0 && projected_skill_balance == 0 {
-        return None;
-    }
-    AttributeAllocationDraft::new_with_skills(
-        ranks.clone(),
-        projected.progress.unspent,
-        starting_skills.clone(),
-        projected.progress.level,
-        projected_skill_balance,
-        projected.progress.granted_skill_points,
-        catalog,
-    )
-    .ok()
-}
-
+/// Translate gameplay's preview of the selected action into the menu's next
+/// step. Eligibility, projection, and spendable-point rules all live in
+/// gameplay; this only picks the screen. The preview never authorizes the
+/// commit: the sleep fade revalidates when it sends the request.
 fn activate(
     action: SleepAction,
+    bed: Option<Entity>,
+    previews: &RestPreviews,
+    skills: Option<&Skills>,
     chosen: &mut ChosenAction,
     next: &mut NextState<GameState>,
     pending: &mut PendingAllocation,
-    draft: Option<AttributeAllocationDraft>,
 ) {
-    if action == SleepAction::Cancel {
+    let (Some(choice), Some(mode)) = (action.to_choice(), action.rest_mode()) else {
         next.set(GameState::Playing);
         return;
-    }
+    };
+    let preview = bed.map_or(RestPreview::Refused, |bed| previews.preview(bed, mode));
+    let draft = match preview {
+        // A refused night sends no request; the menu simply closes.
+        RestPreview::Refused => {
+            next.set(GameState::Playing);
+            return;
+        }
+        RestPreview::NoSpendablePoints => None,
+        RestPreview::Allocation(inputs) => skills.and_then(|catalog| inputs.draft(catalog).ok()),
+    };
     chosen.0 = action;
     match draft {
         // Offer the joint allocation once for this action, preserving the
         // selected bed and action; resolving it continues into Sleeping.
         Some(draft) => {
-            let choice = action
-                .to_choice()
-                .expect("a non-cancel sleep action maps to a sleep choice");
             let fade = Timer::from_seconds(ALLOCATION_FADE_SECONDS, TimerMode::Once);
             pending.0 = Some((choice, draft, fade));
         }
@@ -849,14 +682,21 @@ mod tests {
         world.init_resource::<NextState<GameState>>();
         world.init_resource::<ButtonInput<KeyCode>>();
         world.init_resource::<Keybinds>();
-        let bed = world.spawn(CheckpointBed(STARTING_TENT_BED)).id();
+        world.insert_resource(plutonian_game::content::test_areas());
+        let bed = plutonian_game::save::test_support::spawn_owned_checkpoint_bed(
+            &mut world,
+            plutonian_game::world::AreaId::NivalisBasin,
+            STARTING_TENT_BED,
+        );
+        let mut player = Player::default();
+        player.area = plutonian_game::world::AreaId::NivalisBasin;
+        world.spawn(player);
         world.insert_resource(ActiveBed(Some(bed)));
         world.init_resource::<Selection>();
         world.init_resource::<ChosenAction>();
         world.init_resource::<SleepAllocation>();
         world.init_resource::<PendingAllocation>();
         world.init_resource::<QuestJournal>();
-        world.insert_resource(plutonian_game::content::test_areas());
         world
     }
 

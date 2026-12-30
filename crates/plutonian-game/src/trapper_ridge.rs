@@ -1,8 +1,8 @@
 //! Authored layout contract and residency wiring for the Trapper's Ridge
 //! (`trapper_ridge.glb`) and the Nivalis Basin side of its pass (`trapper_pass.glb`).
 //!
-//! All `*_LOCAL` coordinates are in Bevy-local meters relative to [`ORIGIN`]
-//! and match `scripts/blender/trapper_ridge.py`. The arrival cutting faces east
+//! All `*_LOCAL` coordinates are in Bevy-local meters relative to the Area
+//! definition's origin and match `scripts/blender/trapper_ridge.py`. The cutting faces east
 //! (`+X`), so the whole Area continues the way the player was already walking.
 
 use crate::{
@@ -23,10 +23,6 @@ pub const PASS_MOUTH: Vec3 = Vec3::new(-64.4, -1.46, 481.0);
 /// Safe Nivalis Basin landing west of [`PASS_MOUTH`], facing back toward the inn.
 pub const PASS_RETURN: Vec3 = Vec3::new(-69.0, -1.46, 481.0);
 
-/// World-space origin of the Area. It lies east of the Nivalis Basin cutting, where the
-/// ridge would stand if the terrain ran on.
-pub const ORIGIN: Vec3 = Vec3::new(-47.0, 0.0, 481.0);
-
 /// Player landing in the arrival cutting, facing east up the ridge.
 pub const PASS_LANDING_LOCAL: Vec3 = Vec3::ZERO;
 /// Return-prompt anchor under the arrival slab.
@@ -40,8 +36,8 @@ pub const BURROW_MOUTH_LOCAL: Vec3 = Vec3::new(119.0, 6.0, -50.6);
 /// Shared anchor of both snare rig states, on the basin floor under the core.
 pub const SNARE_RIG_LOCAL: Vec3 = Vec3::new(190.0, 1.0, 46.0);
 
-/// The horizon follows the middle of the walkable ground.
-const SKY_CENTER_LOCAL: Vec3 = Vec3::new(100.0, 0.0, 15.0);
+/// Local center of the horizon over the walkable ground.
+pub const SKY_CENTER_LOCAL: Vec3 = Vec3::new(100.0, 0.0, 15.0);
 
 /// Which of the rig's two authored visuals is on show. Both stand on the same
 /// footings, so their collision does not change.
@@ -102,7 +98,7 @@ fn spawn_ridge(
     assets: Res<GameAssets>,
     models: Res<Assets<Gltf>>,
     sky: NightSky,
-    layout: Res<WorldLayout>,
+    (layout, areas): (Res<WorldLayout>, Res<crate::content::Areas>),
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut commands: Commands,
@@ -116,13 +112,22 @@ fn spawn_ridge(
     ) else {
         return;
     };
-    sky.spawn(&mut commands, &models, outpost, ORIGIN + SKY_CENTER_LOCAL);
+    sky.spawn(
+        &mut commands,
+        &models,
+        outpost,
+        crate::content::world_point(&areas, AreaId::TrapperRidge, SKY_CENTER_LOCAL),
+    );
     crate::world::spawn_sky_lights(&mut commands);
     crate::crafting::stations::spawn_benches(
         &mut commands,
         &mut meshes,
         &mut materials,
-        &[ORIGIN + CAMP_BENCH_LOCAL],
+        &[crate::content::world_point(
+            &areas,
+            AreaId::TrapperRidge,
+            CAMP_BENCH_LOCAL,
+        )],
     );
     commands.spawn((
         SessionEntity,
@@ -132,13 +137,21 @@ fn spawn_ridge(
             "Return to the Flats",
         ),
         Name::new("Trapper pass return"),
-        Transform::from_translation(ORIGIN + PASS_EXIT_LOCAL),
+        Transform::from_translation(crate::content::world_point(
+            &areas,
+            AreaId::TrapperRidge,
+            PASS_EXIT_LOCAL,
+        )),
     ));
     commands.spawn((
         SessionEntity,
         SnareRig::default(),
         Name::new("Snare rig"),
-        Transform::from_translation(ORIGIN + SNARE_RIG_LOCAL),
+        Transform::from_translation(crate::content::world_point(
+            &areas,
+            AreaId::TrapperRidge,
+            SNARE_RIG_LOCAL,
+        )),
     ));
 }
 

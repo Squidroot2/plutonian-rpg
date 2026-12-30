@@ -11,6 +11,7 @@
 extern crate self as plutonian_content;
 
 mod areas;
+mod backgrounds;
 mod catalog;
 mod composition;
 mod constraints;
@@ -24,17 +25,21 @@ mod mechanics;
 mod npc_id;
 mod pickup;
 mod powers;
+mod recipes;
+mod shops;
 mod skills;
 mod statuses;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 
 pub use areas::{
-    AreaDefinition, AreaId, AreaKind, AreaScene, AreaTransition, Areas, BedDefinition,
-    CROSSING_INN_BED, LightingProfileId, REQUIRED_STORY_BINDINGS, RequiredStoryBinding,
-    ResolvedBed, ResolvedTransition, STARTING_TENT_BED, SheetBorder, ShippedMouth, StoryEffect,
-    TransitionEnd, validate_transition_portals,
+    AreaDefinition, AreaId, AreaKind, AreaPointLightDefinition, AreaScene, AreaTransition, Areas,
+    BedDefinition, CROSSING_INN_BED, LightingProfileId, PointLightProfileDefinition,
+    REQUIRED_STORY_BINDINGS, RequiredStoryBinding, ResolvedBed, ResolvedTransition,
+    STARTING_TENT_BED, SheetBorder, ShippedMouth, StoryEffect, TransitionEnd,
+    validate_transition_portals,
 };
+pub use backgrounds::{BackgroundId, Backgrounds, StartingInputs, StartingRanks};
 pub use catalog::{
     Catalog, catalog_relative_path, is_model_path, parse_ron, positive, read_catalog, read_ron,
 };
@@ -64,6 +69,8 @@ pub use mechanics::{AttributeId, EquipmentSlot, Handedness, MAX_RANK, MIN_RANK, 
 pub use npc_id::NpcId;
 pub use pickup::Pickup;
 pub use powers::{PowerDefinition, PowerTargeting, Powers};
+pub use recipes::{Recipe, RecipeStack, RecipeStation, Recipes};
+pub use shops::{ShopDefinition, ShopId, Shops};
 pub use skills::{
     AttributeRequirement, HATCH_INSPECT_REQUIREMENT, HasSkill, MIN_MODIFIER_PERCENT,
     ModifierGroupDefinition, ModifierPolicy, SkillCondition, SkillDefinition, SkillEffect,

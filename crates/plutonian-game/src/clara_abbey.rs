@@ -1,8 +1,8 @@
 //! Authored layout contract and residency wiring for Clara Abbey's high ice
 //! (`clara_abbey.glb`) and the Nivalis Basin side of its pass (`clara_pass.glb`).
 //!
-//! All `*_LOCAL` coordinates are in Bevy-local meters relative to [`ORIGIN`]
-//! and match `scripts/blender/clara_abbey.py`. The arrival pass faces south
+//! All `*_LOCAL` coordinates are in Bevy-local meters relative to the Area
+//! definition's origin and match `scripts/blender/clara_abbey.py`. The pass faces south
 //! (`+Z`), so the whole Area continues the way the player was already walking.
 
 use crate::{
@@ -21,10 +21,6 @@ pub const PASS_MOUTH: Vec3 = Vec3::new(-110.0, -1.46, 529.2);
 /// Safe Nivalis Basin landing north of [`PASS_MOUTH`], facing back over the Flats.
 pub const PASS_RETURN: Vec3 = Vec3::new(-110.0, -1.46, 524.6);
 
-/// World-space origin of the Area. It lies south of the Nivalis Basin pass, where the
-/// high ice would stand if the terrain ran on.
-pub const ORIGIN: Vec3 = Vec3::new(-110.0, 0.0, 545.0);
-
 /// Player landing between the arrival cairns, facing south up the ridge.
 pub const PASS_LANDING_LOCAL: Vec3 = Vec3::ZERO;
 /// Return-prompt anchor at the foot of the arrival cleft.
@@ -36,8 +32,8 @@ pub const CAMP_LOCAL: Vec3 = Vec3::new(50.0, 7.5, 238.0);
 /// Readable Clan hunting note beside the northern lit focus rig.
 pub const CAMP_NOTE_LOCAL: Vec3 = Vec3::new(52.4, 7.5, 230.0);
 
-/// The horizon follows the middle of the walkable ground.
-const SKY_CENTER_LOCAL: Vec3 = Vec3::new(20.0, 0.0, 120.0);
+/// Local center of the horizon over the walkable ground.
+pub const SKY_CENTER_LOCAL: Vec3 = Vec3::new(20.0, 0.0, 120.0);
 
 pub struct ClaraAbbeyPlugin;
 
@@ -76,7 +72,7 @@ fn spawn_high_ice(
     assets: Res<GameAssets>,
     models: Res<Assets<Gltf>>,
     sky: NightSky,
-    layout: Res<WorldLayout>,
+    (layout, areas): (Res<WorldLayout>, Res<crate::content::Areas>),
     mut commands: Commands,
 ) {
     if event.area != AreaId::ClaraAbbey || *layout != WorldLayout::Campaign {
@@ -88,7 +84,12 @@ fn spawn_high_ice(
     ) else {
         return;
     };
-    sky.spawn(&mut commands, &models, outpost, ORIGIN + SKY_CENTER_LOCAL);
+    sky.spawn(
+        &mut commands,
+        &models,
+        outpost,
+        crate::content::world_point(&areas, AreaId::ClaraAbbey, SKY_CENTER_LOCAL),
+    );
     crate::world::spawn_sky_lights(&mut commands);
     commands.spawn((
         SessionEntity,
@@ -98,7 +99,11 @@ fn spawn_high_ice(
             "Return to the Flats",
         ),
         Name::new("Clara pass return"),
-        Transform::from_translation(ORIGIN + PASS_EXIT_LOCAL),
+        Transform::from_translation(crate::content::world_point(
+            &areas,
+            AreaId::ClaraAbbey,
+            PASS_EXIT_LOCAL,
+        )),
     ));
     commands.spawn((
         SessionEntity,
@@ -108,6 +113,10 @@ fn spawn_high_ice(
             label: "Read the hunting note",
             notice: crate::dialogue::NoticeId::ClanHuntingNote,
         },
-        Transform::from_translation(ORIGIN + CAMP_NOTE_LOCAL),
+        Transform::from_translation(crate::content::world_point(
+            &areas,
+            AreaId::ClaraAbbey,
+            CAMP_NOTE_LOCAL,
+        )),
     ));
 }

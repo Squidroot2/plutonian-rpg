@@ -141,7 +141,13 @@ fn chosen_background_spawns_its_cataloged_starting_state() {
     let items = world.resource::<Items>().clone();
     let powers = world.resource::<Powers>().clone();
     let recipes = world.resource::<crate::content::Recipes>().clone();
-    let starting = catalog.starting_state(BackgroundId::Guard, &items, &powers, &recipes);
+    let starting = crate::content::build_starting_state(
+        &catalog,
+        BackgroundId::Guard,
+        &items,
+        &powers,
+        &recipes,
+    );
     assert_eq!(world.actor_data::<BackgroundId>(), &BackgroundId::Guard);
     assert_eq!(world.actor_data::<AttributeRanks>(), &starting.ranks);
     assert_eq!(world.actor_data::<Equipment>(), &starting.equipment);
@@ -1319,17 +1325,23 @@ fn assert_pickup_on_area_ground(
             position.y
         );
     } else if area == AreaId::ClaraAbbey {
+        let pass_floor = crate::content::world_point(areas, AreaId::ClaraAbbey, Vec3::ZERO).y;
+        let abbey_floor =
+            crate::content::world_point(areas, AreaId::ClaraAbbey, crate::clara_abbey::HALL_LOCAL)
+                .y;
         assert!(
-            (crate::clara_abbey::ORIGIN.y - FLOOR_TOLERANCE_M
-                ..=crate::clara_abbey::ORIGIN.y
-                    + crate::clara_abbey::HALL_LOCAL.y
-                    + FLOOR_TOLERANCE_M)
+            (pass_floor - FLOOR_TOLERANCE_M..=abbey_floor + FLOOR_TOLERANCE_M)
                 .contains(&position.y),
             "{id} must rest between the pass and the abbey floor: grounded height {}",
             position.y
         );
     } else if area == AreaId::TrapperRidge {
-        let camp_floor = crate::trapper_ridge::ORIGIN.y + crate::trapper_ridge::CAMP_LOCAL.y;
+        let camp_floor = crate::content::world_point(
+            areas,
+            AreaId::TrapperRidge,
+            crate::trapper_ridge::CAMP_LOCAL,
+        )
+        .y;
         assert!(
             (camp_floor - FLOOR_TOLERANCE_M..=camp_floor + FLOOR_TOLERANCE_M).contains(&position.y),
             "{id} must rest on the Trapper's camp floor: grounded height {}",
@@ -1370,7 +1382,7 @@ fn sleep_away_in_clara_abbey(app: &mut App, deadline: u32) {
     super::use_portal(app, ShippedMouth::CLARA_PASS_ENTRANCE);
     super::wait_for_transfer(app, AreaId::ClaraAbbey);
     let arrival = crate::save::checkpoint_origin(
-        &crate::content::test_areas(),
+        app.world().resource::<crate::content::Areas>(),
         crate::content::ContentId::new("clara_abbey_bed"),
     )
     .expect("the guest bed is a checkpoint")
