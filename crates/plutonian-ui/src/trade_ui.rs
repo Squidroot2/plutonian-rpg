@@ -1,6 +1,10 @@
+use std::collections::BTreeMap;
+
 use avian3d::prelude::SpatialQuery;
 use bevy::{
-    ecs::schedule::ApplyDeferred, input::mouse::AccumulatedMouseScroll, prelude::*,
+    ecs::{change_detection::Tick, schedule::ApplyDeferred},
+    input::mouse::AccumulatedMouseScroll,
+    prelude::*,
     ui::RelativeCursorPosition,
 };
 
@@ -96,6 +100,107 @@ impl TradeUiState {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+struct TradeEntry {
+    item: ItemKind,
+    available: u32,
+}
+
+/// The live data the rows were built from; any difference makes them stale.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct RowSource {
+    merchant: Entity,
+    player: Entity,
+    items: Tick,
+    stock: Tick,
+    bag: Tick,
+}
+
+/// What each pane can currently trade, in catalog order.
+#[derive(Resource, Default)]
+struct TradeRows {
+    merchant: Vec<TradeEntry>,
+    player: Vec<TradeEntry>,
+    source: Option<RowSource>,
+    /// Catalog position of each item, tagged with the `Items` tick it was built from.
+    ranks: Option<(Tick, BTreeMap<ItemKind, usize>)>,
+}
+
+impl TradeRows {
+    fn clear(&mut self) {
+        self.merchant.clear();
+        self.player.clear();
+        self.source = None;
+    }
+
+    fn rebuild(&mut self, source: RowSource, items: &Items, merchant: &Merchant, bag: &Inventory) {
+        if self
+            .ranks
+            .as_ref()
+            .is_none_or(|(tick, _)| *tick != source.items)
+        {
+            let ranks = items.ids().zip(0..).collect();
+            self.ranks = Some((source.items, ranks));
+        }
+        let (_, ranks) = self.ranks.as_ref().expect("ranks were just built");
+
+        let mut carried = BTreeMap::<ItemKind, u32>::new();
+        for entry in bag.entries() {
+            *carried.entry(entry.item).or_default() += entry.quantity();
+        }
+        let ordered = |rows: &mut Vec<TradeEntry>, pairs: &mut dyn Iterator<Item = _>| {
+            rows.clear();
+            rows.extend(
+                pairs
+                    .filter(|&(_, available)| available > 0)
+                    .map(|(item, available)| TradeEntry { item, available }),
+            );
+            rows.sort_unstable_by_key(|row| ranks[&row.item]);
+        };
+        ordered(&mut self.merchant, &mut merchant.stock_entries());
+        ordered(&mut self.player, &mut carried.into_iter());
+        self.source = Some(source);
+    }
+
+    fn side(&self, side: TradeSide) -> &[TradeEntry] {
+        match side {
+            TradeSide::Merchant => &self.merchant,
+            TradeSide::Player => &self.player,
+        }
+    }
+
+    fn available(&self, side: TradeSide, item: ItemKind) -> u32 {
+        self.side(side)
+            .iter()
+            .find(|row| row.item == item)
+            .map_or(0, |row| row.available)
+    }
+
+    fn first(&self, side: TradeSide) -> Option<(TradeSide, ItemKind)> {
+        self.side(side).first().map(|row| (side, row.item))
+    }
+}
+
+/// Rebuild the rows only when a source actually changed,
+/// so idle frames and focus moves build nothing.
+fn sync_rows(
+    rows: &mut ResMut<TradeRows>,
+    items: &Res<Items>,
+    (merchant_entity, merchant): (Entity, &Ref<Merchant>),
+    (player, bag): (Entity, &Ref<Inventory>),
+) {
+    let source = RowSource {
+        merchant: merchant_entity,
+        player,
+        items: items.last_changed(),
+        stock: merchant.last_changed(),
+        bag: bag.last_changed(),
+    };
+    if rows.source != Some(source) {
+        rows.rebuild(source, items, merchant, bag);
+    }
+}
+
 #[derive(Component)]
 struct TradePane;
 
@@ -120,6 +225,7 @@ enum TradeText {
 impl Plugin for TradeUiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<TradeUiState>()
+            .init_resource::<TradeRows>()
             .add_systems(OnEnter(GameState::Trading), (reset_state, open).chain())
             .add_systems(
                 OnExit(GameState::Trading),
@@ -148,22 +254,29 @@ impl Plugin for TradeUiPlugin {
 fn reset_state(
     items: Res<Items>,
     active: Res<ActiveMerchant>,
-    merchants: Query<&Merchant, Without<Dead>>,
-    players: Query<&Inventory, (With<Player>, Without<Dead>)>,
+    merchants: Query<Ref<Merchant>, Without<Dead>>,
+    players: Query<(Entity, Ref<Inventory>), (With<Player>, Without<Dead>)>,
+    mut rows: ResMut<TradeRows>,
     mut ui: ResMut<TradeUiState>,
 ) {
     *ui = TradeUiState::default();
-    let (Ok(merchant), Ok(bag)) = (
-        active
-            .0
-            .ok_or(())
-            .and_then(|entity| merchants.get(entity).map_err(|_| ())),
+    // A new session never starts from the previous merchant's rows.
+    rows.clear();
+    let (Some((merchant_entity, Ok(merchant))), Ok((player, bag))) = (
+        active.0.map(|entity| (entity, merchants.get(entity))),
         players.single(),
     ) else {
         return;
     };
-    if let Some((side, item)) = first_available_item(&items, merchant, bag, TradeSide::Merchant)
-        .or_else(|| first_available_item(&items, merchant, bag, TradeSide::Player))
+    sync_rows(
+        &mut rows,
+        &items,
+        (merchant_entity, &merchant),
+        (player, &bag),
+    );
+    if let Some((side, item)) = rows
+        .first(TradeSide::Merchant)
+        .or_else(|| rows.first(TradeSide::Player))
     {
         ui.select(side, item);
         ui.focus = TradeControl::Row(side, item);
@@ -443,18 +556,6 @@ fn available_for(side: TradeSide, item: ItemKind, merchant: &Merchant, bag: &Inv
     }
 }
 
-fn first_available_item(
-    items: &Items,
-    merchant: &Merchant,
-    bag: &Inventory,
-    side: TradeSide,
-) -> Option<(TradeSide, ItemKind)> {
-    items
-        .ids()
-        .find(|&item| available_for(side, item, merchant, bag) > 0)
-        .map(|item| (side, item))
-}
-
 fn preview_trade(
     side: TradeSide,
     item: ItemKind,
@@ -510,74 +611,74 @@ fn error_message(
 }
 
 fn navigable_controls<'a>(
-    items: &'a Items,
-    merchant: &'a Merchant,
-    bag: &'a Inventory,
-    ui: &'a TradeUiState,
+    rows: &'a TradeRows,
+    ui: &TradeUiState,
 ) -> impl Iterator<Item = TradeControl> + 'a {
-    let rows = items
-        .ids()
-        .filter(|&item| available_for(ui.active_side, item, merchant, bag) > 0)
-        .map(|item| TradeControl::Row(ui.active_side, item));
+    let side = ui.active_side;
     let bar = ui.selected.is_some().then_some([
         TradeControl::DecreaseQty,
         TradeControl::IncreaseQty,
         TradeControl::Confirm,
     ]);
-    rows.chain(bar.into_iter().flatten())
+    rows.side(side)
+        .iter()
+        .map(move |row| TradeControl::Row(side, row.item))
+        .chain(bar.into_iter().flatten())
         .chain(std::iter::once(TradeControl::Close))
 }
 
 fn reconcile_selection(
     items: Res<Items>,
     active: Res<ActiveMerchant>,
-    merchants: Query<&Merchant, Without<Dead>>,
-    players: Query<&Inventory, (With<Player>, Without<Dead>)>,
+    merchants: Query<Ref<Merchant>, Without<Dead>>,
+    players: Query<(Entity, Ref<Inventory>), (With<Player>, Without<Dead>)>,
+    mut rows: ResMut<TradeRows>,
     mut ui: ResMut<TradeUiState>,
     mut next: ResMut<NextState<GameState>>,
 ) {
-    let (Ok(merchant), Ok(bag)) = (
-        active
-            .0
-            .ok_or(())
-            .and_then(|entity| merchants.get(entity).map_err(|_| ())),
+    let (Some((merchant_entity, Ok(merchant))), Ok((player, bag))) = (
+        active.0.map(|entity| (entity, merchants.get(entity))),
         players.single(),
     ) else {
         next.set(GameState::Playing);
         return;
     };
+    sync_rows(
+        &mut rows,
+        &items,
+        (merchant_entity, &merchant),
+        (player, &bag),
+    );
+    repair_selection(&rows, &mut ui);
+}
 
-    if let Some((side, item)) = ui.selected {
-        let available = available_for(side, item, merchant, bag);
-        if available > 0 {
-            // Write only on a real change: a no-op mutable write would mark
-            // `TradeUiState` changed every frame and defeat the guards in
-            // `refresh_views` and `refresh_styles`.
-            let clamped = ui.quantity.clamp(1, available);
-            if ui.quantity != clamped {
-                ui.quantity = clamped;
-            }
-        } else {
-            let replacement = first_available_item(&items, merchant, bag, side)
-                .or_else(|| first_available_item(&items, merchant, bag, other_side(side)));
-            if let Some((next_side, next_item)) = replacement {
-                ui.active_side = next_side;
-                ui.selected = Some((next_side, next_item));
-                ui.quantity = 1;
-            } else {
-                ui.selected = None;
-                ui.quantity = 1;
-            }
+/// Keep the selection, quantity, and focus valid for the current rows.
+/// Writes only on a real change: a no-op mutable write would mark
+/// `TradeUiState` changed every frame and defeat the guards in
+/// `refresh_views` and `refresh_styles`.
+fn repair_selection(rows: &TradeRows, ui: &mut ResMut<TradeUiState>) {
+    let surviving = ui
+        .selected
+        .map(|(side, item)| rows.available(side, item))
+        .filter(|&available| available > 0);
+    if let Some(available) = surviving {
+        let clamped = ui.quantity.clamp(1, available);
+        if ui.quantity != clamped {
+            ui.quantity = clamped;
         }
-    } else if let Some((side, item)) = first_available_item(&items, merchant, bag, ui.active_side)
-        .or_else(|| first_available_item(&items, merchant, bag, other_side(ui.active_side)))
-    {
-        ui.active_side = side;
-        ui.selected = Some((side, item));
-        ui.quantity = 1;
+    } else {
+        let side = ui.selected.map_or(ui.active_side, |(side, _)| side);
+        let replacement = rows.first(side).or_else(|| rows.first(other_side(side)));
+        if replacement.is_some() || ui.selected.is_some() {
+            if let Some((next_side, _)) = replacement {
+                ui.active_side = next_side;
+            }
+            ui.selected = replacement;
+            ui.quantity = 1;
+        }
     }
 
-    if !navigable_controls(&items, merchant, bag, &ui).any(|control| control == ui.focus) {
+    if !navigable_controls(rows, ui).any(|control| control == ui.focus) {
         ui.focus = ui.selected.map_or(TradeControl::Close, |(side, item)| {
             TradeControl::Row(side, item)
         });
@@ -643,6 +744,7 @@ fn navigate(
     active: Res<ActiveMerchant>,
     merchants: Query<&Merchant, Without<Dead>>,
     players: Query<(&Inventory, &Scrip, &PriceMultiplier), (With<Player>, Without<Dead>)>,
+    rows: Res<TradeRows>,
     mut ui: ResMut<TradeUiState>,
     mut next: ResMut<NextState<GameState>>,
     mut commands: Commands,
@@ -667,7 +769,7 @@ fn navigate(
     let direction = menu_direction(&bindings, &keys);
     if direction != 0 {
         controls.clear();
-        controls.extend(navigable_controls(&items, merchant, bag, &ui));
+        controls.extend(navigable_controls(&rows, &ui));
     }
     if direction != 0 && !controls.is_empty() {
         let index = controls
@@ -694,7 +796,7 @@ fn navigate(
             0
         };
         if horizontal != 0 {
-            step_horizontal(horizontal, &items, merchant, bag, &mut ui);
+            step_horizontal(horizontal, &rows, &mut ui);
         }
     }
 
@@ -711,17 +813,11 @@ fn navigate(
     }
 }
 
-fn step_horizontal(
-    direction: isize,
-    items: &Items,
-    merchant: &Merchant,
-    bag: &Inventory,
-    ui: &mut TradeUiState,
-) {
+fn step_horizontal(direction: isize, rows: &TradeRows, ui: &mut TradeUiState) {
     match ui.focus {
         TradeControl::Row(side, _) => {
             let target = other_side(side);
-            if let Some((_, item)) = first_available_item(items, merchant, bag, target) {
+            if let Some((_, item)) = rows.first(target) {
                 ui.select(target, item);
                 ui.focus = TradeControl::Row(target, item);
             }
@@ -1250,6 +1346,62 @@ mod tests {
             *app.world().resource::<State<GameState>>().get(),
             GameState::Playing
         );
+
+        depletion_moves_items_across_panes_and_keeps_trading();
+    }
+
+    /// Second phase of the keyboard pass: run stacks and copies out on both sides.
+    fn depletion_moves_items_across_panes_and_keeps_trading() {
+        let sword = ItemKind::Shortsword;
+        let (mut app, _player, merchant) = trade_app(
+            1_000,
+            &[(sword, 2), (ItemKind::Battery, 1)],
+            BTreeMap::from([(ItemKind::Scrap, 1)]),
+            1_000,
+            10,
+        );
+        app.insert_resource(test_items().with_test_base_value(sword, 10));
+        app.update();
+        let selected = |app: &App| app.world().resource::<TradeUiState>().selected();
+        assert_eq!(
+            text_of(&mut app, TradeText::RowQty(TradeSide::Player, sword)),
+            "x2",
+            "separate copies share one total"
+        );
+
+        // Buying the last Scrap empties the merchant, so selection crosses over
+        // to the untradable Battery, which explains its refusal.
+        click_control(&mut app, TradeControl::Confirm);
+        assert_eq!(selected(&app), Some((TradeSide::Player, ItemKind::Battery)));
+        click_control(
+            &mut app,
+            TradeControl::Row(TradeSide::Player, ItemKind::Battery),
+        );
+        click_control(&mut app, TradeControl::Confirm);
+        assert!(text_of(&mut app, TradeText::Status).contains("cannot be traded"));
+
+        // Selling both copies moves them to the merchant's pane.
+        click_control(&mut app, TradeControl::Row(TradeSide::Player, sword));
+        click_control(&mut app, TradeControl::IncreaseQty);
+        click_control(&mut app, TradeControl::Confirm);
+        assert_eq!(app.world().actor_data::<Inventory>().count(sword), 0);
+        assert_eq!(
+            app.world()
+                .get::<Merchant>(merchant)
+                .expect("merchant")
+                .stock_of(sword),
+            2
+        );
+
+        // Back up to a row, cross to the restocked pane, and trade again.
+        for _ in 0..3 {
+            press_key(&mut app, KeyCode::KeyW);
+        }
+        press_key(&mut app, KeyCode::KeyD);
+        assert_eq!(selected(&app), Some((TradeSide::Merchant, sword)));
+        press_key(&mut app, KeyCode::Enter);
+        press_key(&mut app, KeyCode::Enter);
+        assert_eq!(app.world().actor_data::<Inventory>().count(sword), 1);
     }
 
     #[test]
