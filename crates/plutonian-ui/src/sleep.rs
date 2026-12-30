@@ -11,7 +11,7 @@ use plutonian_game::{
         AllocationOutcome, AttributeAllocationDraft, AttributeRanks, ValidatedAllocation,
     },
     combat::CombatSystems,
-    content::{ContentId, Locations, RegionCache, Skills},
+    content::{Areas, ContentId, Locations, RegionCache, Skills},
     controls::{Control, Keybinds},
     dialogue::DialogueCatalog,
     experience::{Experience, ExperienceUpdates},
@@ -350,7 +350,7 @@ fn navigate(
         ),
         Without<plutonian_game::combat::Dead>,
     >,
-    journal: Res<QuestJournal>,
+    (journal, areas): (Res<QuestJournal>, Res<Areas>),
     skills: Option<Res<Skills>>,
     catalog: Option<Res<DialogueCatalog>>,
     allocation: Res<SleepAllocation>,
@@ -381,6 +381,7 @@ fn navigate(
             bed.0,
             &players,
             &journal,
+            &areas,
             &beds,
             &instances,
             skills.as_deref(),
@@ -419,6 +420,7 @@ fn click(
         Without<plutonian_game::combat::Dead>,
     >,
     journal: Res<QuestJournal>,
+    areas: Res<Areas>,
     skills: Option<Res<Skills>>,
     catalog: Option<Res<DialogueCatalog>>,
     allocation: Res<SleepAllocation>,
@@ -440,6 +442,7 @@ fn click(
             bed.0,
             &players,
             &journal,
+            &areas,
             &beds,
             &instances,
             skills.as_deref(),
@@ -472,6 +475,7 @@ fn allocation_draft(
         Without<plutonian_game::combat::Dead>,
     >,
     journal: &QuestJournal,
+    areas: &Areas,
     beds: &Query<(Option<&CheckpointBed>, Option<&AreaMember>), With<Bed>>,
     instances: &Query<&AreaInstance>,
     catalog: Option<&Skills>,
@@ -485,7 +489,7 @@ fn allocation_draft(
     if checkpoint.is_some_and(|checkpoint| inn_bed_refuses_sleep(checkpoint.0, journal, dialogue)) {
         return None;
     }
-    if bed_area(bed, beds, instances) != Some(player.area) {
+    if bed_area(bed, areas, beds, instances) != Some(player.area) {
         return None;
     }
     if choice == SleepChoice::SleepAndSave && checkpoint.is_none() {
@@ -742,6 +746,7 @@ mod tests {
         world.init_resource::<SleepAllocation>();
         world.init_resource::<PendingAllocation>();
         world.init_resource::<QuestJournal>();
+        world.insert_resource(plutonian_game::content::test_areas());
         world
     }
 

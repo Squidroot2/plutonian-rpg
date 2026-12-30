@@ -429,6 +429,7 @@ pub(super) struct DrillContext<'w, 's> {
     >,
     nemi: Single<'w, 's, &'static Transform, (With<Nemi>, Without<Player>)>,
     placements: Res<'w, Placements>,
+    areas: Res<'w, plutonian_game::content::Areas>,
     rows: Query<'w, 's, (Entity, &'static QuestRow)>,
     toggles: Query<
         'w,
@@ -522,7 +523,7 @@ fn drive_start(ctx: &mut DrillContext) {
     assert!(
         ctx.position()
             .xz()
-            .distance(WorldLayout::Campaign.initial_spawn().xz())
+            .distance(WorldLayout::Campaign.initial_spawn(&ctx.areas).xz())
             < 0.1,
         "the drill must start at the shipped tent spawn, got {:?}",
         ctx.position()
@@ -1297,7 +1298,7 @@ fn drive_after_continue(ctx: &mut DrillContext) {
     assert!(
         ctx.position()
             .xz()
-            .distance(WorldLayout::Campaign.initial_spawn().xz())
+            .distance(WorldLayout::Campaign.initial_spawn(&ctx.areas).xz())
             < 0.1,
         "Continue must restore the tent checkpoint arrival, got {:?}",
         ctx.position()

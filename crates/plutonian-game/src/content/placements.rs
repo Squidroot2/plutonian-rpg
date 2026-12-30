@@ -1,4 +1,7 @@
-use super::{Areas, Catalog, ContentId, Enemies, EnemyArchetype, Items, NpcId, NpcRole, Npcs};
+use super::{
+    Areas, Catalog, ContentId, Enemies, EnemyArchetype, Items, NpcId, NpcRole, Npcs,
+    plan_stock_stacks,
+};
 use crate::{
     enemy,
     guard::GuardPost,
@@ -466,7 +469,7 @@ impl Placements {
         npcs: &Npcs,
     ) -> Result<(), String> {
         let mut encounter_ids = BTreeSet::new();
-        self.stock(items)
+        self.validate_stock(items)
             .and_then(|_| self.validate_sawjaw_chambers())
             .and_then(|()| self.validate_npc_routes())
             .and_then(|()| self.validate_guard_posts(items, npcs, &mut encounter_ids))
@@ -581,42 +584,39 @@ impl Placements {
         Ok(())
     }
 
-    pub(crate) fn stock(&self, items: &Items) -> Result<ChestStorage, String> {
-        let mut stock = ChestStorage::default();
+    fn plan_stock(&self, items: &Items) -> Result<Vec<(ChestId, Vec<Pickup>)>, String> {
         let mut chests = BTreeSet::new();
+        let mut planned = Vec::with_capacity(self.starter_stock.len());
         for entry in &self.starter_stock {
             if !chests.insert(entry.chest) {
                 return Err(format!("Duplicate starter stock for {:?}", entry.chest));
             }
-            let mut ids = BTreeSet::new();
-            for (index, &stack) in entry.stacks.iter().enumerate() {
-                items.validate_stack(stack).map_err(|error| {
-                    format!(
-                        "{:?} chest field stacks[{index}].item: {error}",
-                        entry.chest
-                    )
-                })?;
-                if !ids.insert(stack.item) {
-                    return Err(format!(
-                        "field stacks[{index}].item: Duplicate {} in {:?} chest",
-                        stack.item, entry.chest
-                    ));
-                }
-                if !stock
-                    .get_mut(entry.chest)
-                    .add(stack.item, stack.quantity, items)
-                {
-                    return Err(format!(
-                        "Invalid quantity of {} in {:?} chest",
-                        stack.item, entry.chest
-                    ));
-                }
-            }
+            let stacks = plan_stock_stacks(&entry.stacks, items, "stacks")
+                .map_err(|error| format!("{:?} chest {error}", entry.chest))?;
+            planned.push((entry.chest, stacks));
         }
         if chests.len() != ChestId::VARIANTS.len() {
             return Err(
                 "Starter stock must list Lamp, Supply, and Gear, with empty lists allowed".into(),
             );
+        }
+        Ok(planned)
+    }
+
+    pub(crate) fn validate_stock(&self, items: &Items) -> Result<(), String> {
+        self.plan_stock(items).map(|_| ())
+    }
+
+    pub(crate) fn stock(&self, items: &Items) -> Result<ChestStorage, String> {
+        let mut stock = ChestStorage::default();
+        for (chest, stacks) in self.plan_stock(items)? {
+            for stack in stacks {
+                assert!(
+                    stock.get_mut(chest).add(stack.item, stack.quantity, items),
+                    "planned starter stock fits in {:?} chest",
+                    chest
+                );
+            }
         }
         Ok(stock)
     }
@@ -663,7 +663,7 @@ impl Placements {
                     "Guard post {id} requires a finite position, nonzero finite facing, and finite interaction height"
                 ));
             }
-            npcs.try_loadout(npc, items).map_err(|error| {
+            npcs.validate_loadout(npc, items).map_err(|error| {
                 format!(
                     "Guard post {id} ({npc}) loadout in {}: {error}",
                     super::catalog_relative_path::<super::Npcs>()

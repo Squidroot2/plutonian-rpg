@@ -1,62 +1,25 @@
 use super::{
-    AppearanceChoices, AppearancePiece, Areas, BodyBuild, Catalog, ContentId, GrowthStyle, Items,
-    MarkingStyle, PlutonianAppearance, ShopId, Shops, SurfaceRole,
+    AppearanceChoices, AppearancePiece, Areas, BodyBuild, Catalog, ContentId, GearEntry,
+    GrowthStyle, Items, LoadoutPlan, MarkingStyle, PlutonianAppearance, ShopId, Shops, StackPolicy,
+    SurfaceRole,
+    loadout::{loadout_ranks, materialize_loadout},
+    plan_loadout,
 };
 use crate::{
     attributes::{AttributeId, AttributeRanks, DEFAULT_RANK, MAX_RANK},
     dialogue::InterruptDialogueOnPlayerHit,
     equipment::{Equipment, EquipmentSlot},
     hostility::DefenseGroup,
-    inventory::{Inventory, ItemKind, Pickup},
+    inventory::{Inventory, Pickup},
     npc_flight::FleeState,
     quest::{HitQuestAction, QuestActionOnPlayerHit},
     trading::Merchant,
     world::AreaId,
 };
 use bevy::prelude::*;
+use plutonian_content::NpcId;
 use serde::Deserialize;
 use std::{collections::BTreeMap, ops::RangeInclusive};
-
-super::catalog_id!(
-    /// A person's identity. Membership comes from the NPC catalog;
-    /// the constants here are only the people Rust mechanics single out.
-    #[derive(Component)]
-    NpcId
-);
-
-#[expect(
-    non_upper_case_globals,
-    reason = "Story hooks are written as PascalCase constants matching the catalog keys."
-)]
-impl NpcId {
-    pub const Sella: Self = Self::new("sella");
-    pub const Orren: Self = Self::new("orren");
-    pub const Nemi: Self = Self::new("nemi");
-    pub const Isera: Self = Self::new("isera");
-    pub const Vey: Self = Self::new("vey");
-    pub const Tovan: Self = Self::new("tovan");
-    pub const Orla: Self = Self::new("orla");
-    pub const Auditor: Self = Self::new("auditor");
-    pub const Innkeeper: Self = Self::new("innkeeper");
-    pub const Ilo: Self = Self::new("ilo");
-    #[cfg(any(test, feature = "test-support"))]
-    pub const Aumer: Self = Self::new("aumer");
-    #[cfg(any(test, feature = "test-support"))]
-    pub const Ysolde: Self = Self::new("ysolde");
-    #[cfg(any(test, feature = "test-support"))]
-    pub const Brannoc: Self = Self::new("brannoc");
-    #[cfg(any(test, feature = "test-support"))]
-    pub const Cael: Self = Self::new("cael");
-    #[cfg(any(test, feature = "test-support"))]
-    pub const Maren: Self = Self::new("maren");
-    #[cfg(any(test, feature = "test-support"))]
-    pub const Hollis: Self = Self::new("hollis");
-    #[cfg(any(test, feature = "test-support"))]
-    pub const Pim: Self = Self::new("pim");
-
-    /// The traveling caravan's speakers.
-    pub const CARAVAN: [Self; 4] = [Self::Isera, Self::Vey, Self::Tovan, Self::Orla];
-}
 
 /// How an NPC behaves mechanically.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq)]
@@ -208,7 +171,7 @@ struct NpcDefinition {
     #[serde(default)]
     attributes: Ranks,
     #[serde(default)]
-    equipment: Vec<Gear>,
+    equipment: Vec<GearEntry>,
     #[serde(default)]
     inventory: Vec<Pickup>,
     #[serde(default)]
@@ -330,6 +293,12 @@ impl Default for Ranks {
 }
 
 impl Ranks {
+    #[cfg(test)]
+    pub(crate) fn set_loadout_ranks(&mut self, strength: u8, marksmanship: u8) {
+        self.strength = strength;
+        self.marksmanship = marksmanship;
+    }
+
     pub(crate) fn build(&self) -> Result<AttributeRanks, String> {
         let mut ranks = AttributeRanks::default();
         for (id, rank) in [
@@ -347,55 +316,6 @@ impl Ranks {
         }
         Ok(ranks)
     }
-}
-
-#[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Gear {
-    pub(crate) slot: EquipmentSlot,
-    pub(crate) item: ItemKind,
-}
-
-/// Build the inventory and worn equipment for one authored loadout:
-/// validate every item exists, reject duplicate slots, and equip each
-/// piece under the wearer's own Strength and Marksmanship, so an
-/// authored item its wearer cannot wield fails catalog validation.
-pub(crate) fn build_equipment(
-    ranks: &AttributeRanks,
-    equipment: &[Gear],
-    items: &Items,
-) -> Result<(Inventory, Equipment), String> {
-    let mut bag = Inventory::default();
-    let mut slots = BTreeMap::new();
-    for (index, gear) in equipment.iter().enumerate() {
-        items
-            .require(gear.item)
-            .map_err(|error| format!("field equipment[{index}].item: {error}"))?;
-        if slots.insert(gear.slot, gear.item).is_some() {
-            return Err(format!(
-                "field equipment[{index}].slot: Duplicate slot {:?}",
-                gear.slot
-            ));
-        }
-    }
-    let mut worn = Equipment::default();
-    // The main hand precedes the off hand so equip_in enforces two-handed reservations.
-    for (slot, item) in slots {
-        assert!(
-            bag.add(item, 1, items),
-            "each authored gear copy is equipped in the same pass"
-        );
-        worn.equip_in(
-            &mut bag,
-            slot,
-            item,
-            ranks.rank(AttributeId::Strength),
-            ranks.rank(AttributeId::Marksmanship),
-            items,
-        )
-        .map_err(|reason| format!("field equipment: {item} in {slot:?}: {reason}"))?;
-    }
-    Ok((bag, worn))
 }
 
 /// Bounds on the uniform visual scale a profile may author. The range is
@@ -477,39 +397,19 @@ impl NpcDefinition {
         Ok(())
     }
 
-    fn build(&self, items: &Items) -> Result<(AttributeRanks, Inventory, Equipment), String> {
+    fn plan_loadout(&self, items: &Items) -> Result<(AttributeRanks, LoadoutPlan), String> {
         let ranks = self.attributes.build()?;
-        let (mut bag, equipment) = build_equipment(&ranks, &self.equipment, items)?;
-        for (index, &stack) in self.inventory.iter().enumerate() {
-            // A uniquely transferable item's single copy is the one
-            // ordinary-stack exception: unique quest items otherwise
-            // never ride in an authored ordinary stack (placements,
-            // backgrounds, loot). Only its initial holder may carry
-            // it, and only the single copy.
-            items
-                .require(stack.item)
-                .map_err(|error| format!("field inventory[{index}].item: {error}"))?;
-            if let Some(holder) = items[stack.item].initial_holder() {
-                if self.id != holder || stack.quantity != 1 {
-                    return Err(format!(
-                        "field inventory[{index}].item: Only {holder} may carry one {}, not {} x{}",
-                        stack.item, self.id, stack.quantity
-                    ));
-                }
-            } else {
-                items
-                    .validate_stack(stack)
-                    .map_err(|error| format!("field inventory[{index}].item: {error}"))?;
-            }
-            if !bag.add(stack.item, stack.quantity, items) {
-                return Err(format!(
-                    "field inventory[{index}].quantity: Invalid inventory quantity {} for {}",
-                    stack.quantity, stack.item
-                ));
-            }
-        }
+        let plan = plan_loadout(
+            &self.equipment,
+            loadout_ranks(&ranks),
+            &self.inventory,
+            items,
+            "equipment",
+            "inventory",
+            StackPolicy::AllowUniqueHolder(self.id),
+        )?;
         if self.role == NpcRole::Guard
-            && equipment
+            && plan
                 .get(EquipmentSlot::MainHand)
                 .and_then(|item| items[item].attack())
                 .is_none()
@@ -519,6 +419,12 @@ impl NpcDefinition {
                     .into(),
             );
         }
+        Ok((ranks, plan))
+    }
+
+    fn build(&self, items: &Items) -> Result<(AttributeRanks, Inventory, Equipment), String> {
+        let (ranks, plan) = self.plan_loadout(items)?;
+        let (bag, equipment) = materialize_loadout(&plan, &ranks, items);
         Ok((ranks, bag, equipment))
     }
 }
@@ -534,7 +440,7 @@ impl Npcs {
             if npc.name.trim().is_empty() {
                 return Err(format!("{} entry {key}: field name is blank", Self::PATH));
             }
-            npc.build(items)
+            npc.plan_loadout(items)
                 .map_err(|error| format!("{} entry {key}: {error}", Self::PATH))?;
             npc.appearance
                 .build()
@@ -789,6 +695,44 @@ impl Npcs {
         }
     }
 
+    pub(super) fn validate_loadout(&self, id: NpcId, items: &Items) -> Result<(), String> {
+        self.0
+            .iter()
+            .find(|entry| entry.id == id)
+            .ok_or_else(|| format!("{}: missing NPC {}", Self::PATH, id.key()))?
+            .plan_loadout(items)
+            .map(|_| ())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn authored_gear(&self, id: NpcId) -> &[GearEntry] {
+        &self.require(id).equipment
+    }
+
+    #[cfg(test)]
+    pub(crate) fn authored_inventory(&self, id: NpcId) -> &[Pickup] {
+        &self.require(id).inventory
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_test_loadout(
+        &mut self,
+        id: NpcId,
+        strength: u8,
+        marksmanship: u8,
+        gear: Vec<GearEntry>,
+        inventory: Vec<Pickup>,
+    ) {
+        let entry = self
+            .0
+            .iter_mut()
+            .find(|entry| entry.id == id)
+            .expect("NPC identities are validated against the catalog");
+        entry.attributes.set_loadout_ranks(strength, marksmanship);
+        entry.equipment = gear;
+        entry.inventory = inventory;
+    }
+
     pub fn loadout(&self, id: NpcId, items: &Items) -> (AttributeRanks, Inventory, Equipment) {
         self.try_loadout(id, items)
             .expect("NPC loadouts must be validated during boot")
@@ -818,6 +762,7 @@ pub fn test_npcs() -> Npcs {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::inventory::ItemKind;
 
     fn definition<'a>(npcs: &'a mut Npcs, id: &str) -> &'a mut NpcDefinition {
         let id = NpcId::new(id);
@@ -833,7 +778,7 @@ mod tests {
             (|sella| sella.attributes.strength = 1, &["Strength"]),
             (
                 |sella| {
-                    sella.equipment.push(Gear {
+                    sella.equipment.push(GearEntry {
                         slot: EquipmentSlot::OffHand,
                         item: ItemKind::Shortsword,
                     });
@@ -842,7 +787,7 @@ mod tests {
             ),
             (
                 |sella| {
-                    sella.equipment.push(Gear {
+                    sella.equipment.push(GearEntry {
                         slot: EquipmentSlot::Helmet,
                         item: ItemKind::parse("missing_loadout_item").expect("a valid key"),
                     });

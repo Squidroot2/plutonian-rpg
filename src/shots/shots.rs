@@ -81,7 +81,13 @@ const CONVERSATION_SETTLE_FRAMES: u8 = 30;
 const WALL_TIMEOUT: Duration = Duration::from_mins(5);
 
 const PLAYER_NAME: &str = "Plutonian";
-pub(super) const TENT_BED_POS: Vec3 = Vec3::new(9.45, -0.12, -4.40);
+/// The starting tent bed's interaction point, for framing shots of it.
+pub(super) fn tent_bed_anchor(areas: &plutonian_game::content::Areas) -> Vec3 {
+    let bed = areas
+        .bed(plutonian_game::save::STARTING_TENT_BED)
+        .expect("the tent bed is required");
+    Vec3::from_array(bed.anchor)
+}
 pub(super) const COURTYARD_SPOT: Vec3 = Vec3::new(3.8, 4.0, -4.5);
 pub(super) const COURTYARD_LOOK_TARGET: Vec3 = Vec3::new(0.0, 2.5, 5.0);
 pub(super) const NEMI_APPROACH_SPOT: Vec3 = Vec3::new(4.3, 4.0, -2.2);
@@ -741,7 +747,7 @@ fn drive_world(mut drive: WorldDrive) {
     match *drive.step {
         ShotStep::WaitPlaying => {
             drive.keys.release(KeyCode::Enter);
-            let delta = TENT_BED_POS - transform.translation;
+            let delta = tent_bed_anchor(&drive.areas) - transform.translation;
             drive.orbit.yaw = (-delta.x).atan2(-delta.z) + 0.35;
             drive.orbit.pitch = 0.28;
             drive.orbit.distance = 3.2;

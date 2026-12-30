@@ -3,6 +3,7 @@ use crate::player::PlayerWorldExt as _;
 use std::collections::{BTreeMap, BTreeSet};
 
 use bevy::{gltf::Gltf, prelude::*, world_serialization::WorldInstanceReady};
+use plutonian_content::{EquipRefusal, check_equip};
 pub use plutonian_content::{EquipmentSlot, Handedness, WeaponKind};
 use strum::VariantArray;
 
@@ -80,8 +81,8 @@ impl Equipment {
     }
 
     pub fn off_hand_reserved(&self, items: &Items) -> bool {
-        self.weapon(EquipmentSlot::MainHand, items)
-            .is_some_and(|weapon| weapon.handedness() == Handedness::TwoHanded)
+        self.get(EquipmentSlot::MainHand)
+            .is_some_and(|item| items[item].reserves_off_hand())
     }
 
     /// Whether the off-hand slot holds non-weapon gear (a shield).
@@ -167,21 +168,9 @@ impl Equipment {
         items: &Items,
         key: Option<InventoryKey>,
     ) -> Result<bool, &'static str> {
-        if !items[item].fits_slot(slot) {
-            return Err("This item cannot be equipped in that slot.");
-        }
-        if !items[item].meets_requirements(strength, marksmanship) {
-            if items[item]
-                .ranged_minimum()
-                .is_some_and(|minimum| marksmanship < minimum)
-            {
-                return Err("Marksmanship is too low to equip this item.");
-            }
-            return Err("Strength is too low to equip this item.");
-        }
-        if slot == EquipmentSlot::OffHand && self.off_hand_reserved(items) {
-            return Err("The main-hand weapon uses both hands.");
-        }
+        let main_hand = self.get(EquipmentSlot::MainHand).map(|held| &items[held]);
+        check_equip(&items[item], slot, strength, marksmanship, main_hand)
+            .map_err(EquipRefusal::message)?;
         if key.is_none() && self.get(slot) == Some(item) {
             return Ok(false);
         }
@@ -190,9 +179,7 @@ impl Equipment {
         if let Some(previous) = self.get(slot) {
             displaced.push((slot, previous, self.loaded.contains(&slot)));
         }
-        let reserves_off_hand = items[item]
-            .weapon()
-            .is_some_and(|weapon| weapon.handedness() == Handedness::TwoHanded);
+        let reserves_off_hand = items[item].reserves_off_hand();
         if reserves_off_hand && let Some(previous) = self.get(EquipmentSlot::OffHand) {
             displaced.push((
                 EquipmentSlot::OffHand,
@@ -695,6 +682,107 @@ mod tests {
         assert_eq!(gear.get(MainHand), Some(ItemKind::Trident));
         assert_eq!(gear.get(OffHand), None);
         assert_eq!(bag.count(ItemKind::Shortsword), 2);
+    }
+
+    /// Guards equipping drifting from the eligibility offline validation reads.
+    #[test]
+    fn equipping_agrees_with_the_shared_eligibility() {
+        use EquipmentSlot::{Body, MainHand, OffHand};
+
+        let items = test_items();
+        let strength = items[ItemKind::Trident]
+            .gear()
+            .expect("trident must be equippable")
+            .minimum_strength;
+        let marksmanship = items[ItemKind::MethaneMusket]
+            .ranged_minimum()
+            .expect("the musket is ranged");
+        let shield = ItemKind::CarapaceShield;
+        // Item, slot, Strength, Marksmanship, main hand, decision.
+        let rows = [
+            (
+                ItemKind::FieldHelmet,
+                Body,
+                MAX_RANK,
+                MAX_RANK,
+                None,
+                Err(EquipRefusal::WrongSlot),
+            ),
+            (
+                ItemKind::Trident,
+                MainHand,
+                strength - 1,
+                MAX_RANK,
+                None,
+                Err(EquipRefusal::Strength),
+            ),
+            (
+                ItemKind::Trident,
+                MainHand,
+                strength,
+                MAX_RANK,
+                None,
+                Ok(()),
+            ),
+            (
+                ItemKind::MethaneMusket,
+                MainHand,
+                MAX_RANK,
+                marksmanship - 1,
+                None,
+                Err(EquipRefusal::Marksmanship),
+            ),
+            (
+                ItemKind::MethaneMusket,
+                MainHand,
+                MAX_RANK,
+                marksmanship,
+                None,
+                Ok(()),
+            ),
+            (
+                shield,
+                OffHand,
+                MAX_RANK,
+                MAX_RANK,
+                Some(ItemKind::Trident),
+                Err(EquipRefusal::OffHandReserved),
+            ),
+            (
+                shield,
+                OffHand,
+                MAX_RANK,
+                MAX_RANK,
+                Some(ItemKind::Shortsword),
+                Ok(()),
+            ),
+        ];
+        for (item, slot, strength, marksmanship, main_hand, decision) in rows {
+            let case = format!("{item} in {slot:?} beside {main_hand:?}");
+            let mut bag = Inventory::default();
+            assert!(bag.add(item, 1, items));
+            let mut gear = Equipment::default();
+            if let Some(held) = main_hand {
+                gear.slots.insert(MainHand, held);
+            }
+            let held = main_hand.map(|held| &items[held]);
+            assert_eq!(
+                check_equip(&items[item], slot, strength, marksmanship, held),
+                decision,
+                "{case}"
+            );
+            let before = (gear.clone(), bag.clone());
+            assert_eq!(
+                gear.equip_in(&mut bag, slot, item, strength, marksmanship, items),
+                decision.map(|()| true).map_err(EquipRefusal::message),
+                "{case}"
+            );
+            if decision.is_ok() {
+                assert_eq!(gear.get(slot), Some(item), "{case}");
+            } else {
+                assert_eq!((gear, bag), before, "{case}");
+            }
+        }
     }
 
     #[test]

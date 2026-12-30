@@ -1,11 +1,8 @@
-use super::{Catalog, ContentId, NpcId, is_model_path};
 use crate::{
-    attributes::MAX_RANK,
-    equipment::{EquipmentSlot, Handedness, WeaponKind},
-    food::MealEffects,
-    inventory::Pickup,
+    Catalog, ContentId, EquipmentSlot, Handedness, MAX_RANK, MealEffects, NpcId, Pickup, Powers,
+    StatusRecipient, StatusTriggerEvent, Statuses, WeaponKind, catalog_relative_path,
+    is_model_path, positive,
 };
-use bevy::prelude::*;
 use serde::Deserialize;
 use std::{collections::BTreeMap, fmt, ops::Index};
 
@@ -113,7 +110,16 @@ impl fmt::Display for ItemKind {
     }
 }
 
-#[derive(Asset, TypePath, Resource, Clone)]
+/// Authored item definitions loaded from `data://items/catalog.item.ron`.
+#[cfg_attr(
+    feature = "bevy",
+    derive(
+        bevy_asset::Asset,
+        bevy_reflect::TypePath,
+        bevy_ecs::resource::Resource
+    )
+)]
+#[derive(Clone)]
 pub struct Items {
     ordered: Vec<ItemKind>,
     definitions: BTreeMap<ItemKind, ItemDefinition>,
@@ -158,7 +164,7 @@ impl Items {
         self.ordered.iter().copied()
     }
 
-    pub(crate) fn gear_ids(&self) -> impl Iterator<Item = ItemKind> + '_ {
+    pub fn gear_ids(&self) -> impl Iterator<Item = ItemKind> + '_ {
         self.ids().filter(|&id| self[id].gear().is_some())
     }
 
@@ -169,7 +175,7 @@ impl Items {
             .ok_or_else(|| format!("Missing item definition {id}"))
     }
 
-    pub(crate) fn validate_stack(&self, stack: Pickup) -> Result<(), String> {
+    pub fn validate_stack(&self, stack: Pickup) -> Result<(), String> {
         self.require(stack.item)?;
         if stack.quantity == 0
             || stack.item.is_unique_quest_item()
@@ -213,8 +219,8 @@ impl Items {
 
     /// A copy of this catalog with one armor piece's Strength requirement
     /// replaced, for fixtures that rebalance gear under an existing save.
-    #[cfg(test)]
-    pub(crate) fn with_test_minimum_strength(&self, id: ItemKind, strength: u8) -> Self {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_test_minimum_strength(&self, id: ItemKind, strength: u8) -> Self {
         let mut items = self.clone();
         let Some(ItemType::Armor {
             minimum_strength, ..
@@ -226,9 +232,25 @@ impl Items {
         items
     }
 
+    /// A copy of this catalog with one ranged weapon's Marksmanship requirement
+    /// replaced, for fixtures that gate ranged gear above rank 1.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_test_minimum_marksmanship(&self, id: ItemKind, marksmanship: u8) -> Self {
+        let mut items = self.clone();
+        let Some(ItemType::Weapon {
+            ranged: Some(details),
+            ..
+        }) = items.definitions.get_mut(&id).map(|entry| &mut entry.kind)
+        else {
+            panic!("{id} is not a ranged weapon");
+        };
+        details.minimum_marksmanship = marksmanship;
+        items
+    }
+
     /// A copy of this catalog with `id` priced for trade fixtures.
-    #[cfg(test)]
-    pub(crate) fn with_test_base_value(&self, id: ItemKind, base_value: u32) -> Self {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_test_base_value(&self, id: ItemKind, base_value: u32) -> Self {
         let mut items = self.clone();
         items
             .definitions
@@ -238,13 +260,13 @@ impl Items {
         items
     }
 
-    pub(crate) fn validate_powers(&self, powers: &super::Powers) -> Result<(), String> {
+    pub fn validate_powers(&self, powers: &Powers) -> Result<(), String> {
         for item in self.ids() {
             if let Some(power) = self[item].taught_power() {
                 powers.get(power).map_err(|error| {
                     format!(
                         "{}: Manual {item} field kind.power: {error}",
-                        super::catalog_relative_path::<Self>()
+                        catalog_relative_path::<Self>()
                     )
                 })?;
             }
@@ -252,7 +274,7 @@ impl Items {
         Ok(())
     }
 
-    pub(crate) fn validate_statuses(&self, statuses: &super::Statuses) -> Result<(), String> {
+    pub fn validate_statuses(&self, statuses: &Statuses) -> Result<(), String> {
         for item in self.ids() {
             let Some(ConsumableEffect::ThrownBomb {
                 on_hit_status: Some(status_id),
@@ -264,19 +286,19 @@ impl Items {
             let Some(definition) = statuses.get(status_id) else {
                 return Err(format!(
                     "{}: Consumable {item} references unknown status {status_id}",
-                    super::catalog_relative_path::<Self>()
+                    catalog_relative_path::<Self>()
                 ));
             };
-            if definition.trigger != super::StatusTriggerEvent::ConfirmedConsumableHit {
+            if definition.trigger != StatusTriggerEvent::ConfirmedConsumableHit {
                 return Err(format!(
                     "{}: Consumable {item} status {status_id} must trigger on ConfirmedConsumableHit",
-                    super::catalog_relative_path::<Self>()
+                    catalog_relative_path::<Self>()
                 ));
             }
-            if definition.recipient != super::StatusRecipient::TargetActor {
+            if definition.recipient != StatusRecipient::TargetActor {
                 return Err(format!(
                     "{}: Consumable {item} status {status_id} must target TargetActor",
-                    super::catalog_relative_path::<Self>()
+                    catalog_relative_path::<Self>()
                 ));
             }
         }
@@ -336,10 +358,10 @@ pub struct RangedStats {
     pub damage: u16,
     pub pellets: u8,
     pub reload_s: f32,
-    pub(crate) speed_mps: f32,
+    pub speed_mps: f32,
     pub travel_m: f32,
-    pub(crate) hip_spread_deg: f32,
-    pub(crate) aimed_spread_deg: f32,
+    pub hip_spread_deg: f32,
+    pub aimed_spread_deg: f32,
 }
 
 /// Equip gating and firing stats for a ranged weapon form.
@@ -425,7 +447,7 @@ impl ItemDefinition {
         self.initial_holder.is_some()
     }
 
-    pub(crate) fn stacks(&self) -> bool {
+    pub fn stacks(&self) -> bool {
         match self.kind {
             ItemType::Material
             | ItemType::Food { .. }
@@ -455,8 +477,8 @@ impl ItemDefinition {
     pub fn base_value(&self) -> Option<u32> {
         self.base_value
     }
-    pub fn pickup_size(&self) -> Vec3 {
-        self.pickup_size_m.into()
+    pub fn pickup_size_m(&self) -> [f32; 3] {
+        self.pickup_size_m
     }
 
     /// World outcrop model displayed for renewing authored placements of this item.
@@ -569,6 +591,12 @@ impl ItemDefinition {
         })
     }
 
+    /// Whether holding this in the main hand leaves no room for an off-hand item.
+    pub fn reserves_off_hand(&self) -> bool {
+        self.weapon()
+            .is_some_and(|weapon| weapon.handedness() == Handedness::TwoHanded)
+    }
+
     pub fn fits_slot(&self, slot: EquipmentSlot) -> bool {
         self.gear().is_some_and(|gear| gear.slot == slot)
             || (slot == EquipmentSlot::OffHand
@@ -577,7 +605,7 @@ impl ItemDefinition {
                     .is_some_and(|weapon| weapon.handedness() == Handedness::OneHanded))
     }
 
-    pub(crate) fn meets_strength(&self, strength: u8) -> bool {
+    pub fn meets_strength(&self, strength: u8) -> bool {
         self.gear()
             .is_some_and(|gear| strength >= gear.minimum_strength)
     }
@@ -609,7 +637,7 @@ impl ItemDefinition {
         {
             return Err("Model paths must be GLBs relative to assets/models");
         }
-        if !self.pickup_size_m.into_iter().all(super::positive) {
+        if !self.pickup_size_m.into_iter().all(positive) {
             return Err("Pickup dimensions must be finite and positive");
         }
         if self
@@ -619,9 +647,7 @@ impl ItemDefinition {
             return Err("Minimum Strength is outside the supported rank range");
         }
         if let Some((_, stats)) = self.attack()
-            && (stats.damage == 0
-                || !super::positive(stats.reach_m)
-                || !super::positive(stats.contact_radius_m))
+            && (stats.damage == 0 || !positive(stats.reach_m) || !positive(stats.contact_radius_m))
         {
             return Err("Weapon damage, reach, and contact radius must be positive");
         }
@@ -635,9 +661,9 @@ impl ItemDefinition {
                 || !(1..=MAX_RANK).contains(&details.minimum_marksmanship)
                 || stats.damage == 0
                 || stats.pellets == 0
-                || !super::positive(stats.reload_s)
-                || !super::positive(stats.speed_mps)
-                || !super::positive(stats.travel_m)
+                || !positive(stats.reload_s)
+                || !positive(stats.speed_mps)
+                || !positive(stats.travel_m)
                 || !stats.hip_spread_deg.is_finite()
                 || !stats.aimed_spread_deg.is_finite()
                 || stats.hip_spread_deg < 0.0
@@ -668,7 +694,7 @@ impl ItemDefinition {
                 self_damage,
                 ..
             }) if damage == 0
-                || !super::positive(blast_radius_m)
+                || !positive(blast_radius_m)
                 || self_damage == 0
                 || self_damage > damage =>
             {
@@ -679,7 +705,7 @@ impl ItemDefinition {
             _ => {}
         }
         if let Some(duration_s) = self.use_duration_s()
-            && !super::positive(duration_s)
+            && !positive(duration_s)
         {
             return Err("Consumable use duration must be positive");
         }
@@ -696,22 +722,10 @@ impl ItemDefinition {
     }
 }
 
-#[cfg(any(test, feature = "test-support"))]
-pub fn test_items() -> &'static Items {
-    static ITEMS: std::sync::OnceLock<Items> = std::sync::OnceLock::new();
-    ITEMS.get_or_init(|| {
-        let items: Items = plutonian_content::test_support::read_shipped();
-        items
-            .validate()
-            .expect("shipped item catalog must validate");
-        items
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::content::test_support::RELAY_PIKE;
+    use crate::test_support::{RELAY_PIKE, test_items, test_powers};
 
     #[test]
     fn invalid_item_definitions_are_rejected_naming_the_entry() {
@@ -771,7 +785,7 @@ mod tests {
             power: ContentId::new("missing_power"),
         };
         let error = items
-            .validate_powers(crate::content::test_powers())
+            .validate_powers(test_powers())
             .expect_err("an unknown taught Power must fail");
         assert!(
             error.contains("heal_manual") && error.contains("missing_power"),

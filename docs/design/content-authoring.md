@@ -160,7 +160,7 @@ The reference field determines the namespace.
 For example, the NPC and shop keys can both read `tovan`.
 A shop reference resolves only against shops, even when a matching character exists.
 Use the spelling rules of [ContentId](../../crates/plutonian-content/src/id.rs)
-and domain types following the [ItemKind](../../crates/plutonian-game/src/content/items.rs) pattern.
+and domain types following the [ItemKind](../../crates/plutonian-content/src/items.rs) pattern.
 Authors write the key in RON.
 A reference that can target several kinds must also name its kind.
 

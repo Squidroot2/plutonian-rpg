@@ -5,7 +5,7 @@
 //! dual-tab Attributes + Skills draft view so focus, scrolling, and readability
 //! without hover can be inspected on desktop.
 
-use super::{OutputDir, SETTLE_FRAMES, ShotStep, TENT_BED_POS, capture_to, place_player};
+use super::{OutputDir, SETTLE_FRAMES, ShotStep, capture_to, place_player, tent_bed_anchor};
 use crate::{
     GameState,
     attributes::{AttributeAllocationDraft, AttributeId, AttributeRanks, MAX_RANK},
@@ -74,6 +74,7 @@ pub(super) struct Drive<'w, 's> {
     skills: Option<Res<'w, Skills>>,
     allocation: ResMut<'w, SleepAllocation>,
     spatial: SpatialQuery<'w, 's>,
+    areas: Res<'w, plutonian_game::content::Areas>,
     player: Query<
         'w,
         's,
@@ -352,7 +353,7 @@ fn approach_tent_bed(drive: &mut Drive) {
         &mut drive.orbit,
         AreaId::NivalisBasin,
         TENT_BED_APPROACH,
-        TENT_BED_POS,
+        tent_bed_anchor(&drive.areas),
         0.2,
         2.5,
     );

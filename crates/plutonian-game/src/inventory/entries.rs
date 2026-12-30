@@ -2,6 +2,8 @@ use std::collections::BTreeMap;
 
 use bevy::prelude::*;
 
+use plutonian_content::{allows_copies, checked_total, next_key_after_add};
+
 use crate::content::{ItemKind, Items};
 
 /// Identifies an entry within one container. Removed keys are never reused.
@@ -133,12 +135,9 @@ impl Inventory {
             if *total != 0 && (counted || *was_counted) {
                 return false;
             }
-            let Some(quantity) = total.checked_add(entry.quantity()) else {
+            let Some(quantity) = checked_total(entry.item, *total, entry.quantity()) else {
                 return false;
             };
-            if quantity > Self::kind_limit(entry.item) {
-                return false;
-            }
             *total = quantity;
         }
         self.next_key > previous_key
@@ -170,11 +169,7 @@ impl Inventory {
 
     /// Aggregate arithmetic/quest limit, independent of per-entry stackability.
     pub fn kind_limit(item: ItemKind) -> u32 {
-        if item.is_unique_quest_item() {
-            1
-        } else {
-            u32::MAX
-        }
+        plutonian_content::kind_limit(item)
     }
 
     pub fn loaded_count(&self, item: ItemKind) -> u32 {
@@ -208,16 +203,7 @@ impl Inventory {
     }
 
     fn insertion_end(&self, item: ItemKind, quantity: u32, stacks: bool) -> Option<u32> {
-        let count = self.count(item);
-        if quantity == 0 || quantity > Self::kind_limit(item) - count {
-            return None;
-        }
-        let new_entries = if stacks {
-            u32::from(count == 0)
-        } else {
-            quantity
-        };
-        self.next_key.checked_add(new_entries)
+        next_key_after_add(item, stacks, self.count(item), quantity, self.next_key)
     }
 
     /// Store `quantity` units, `loaded` of which are loaded ranged copies.
@@ -231,7 +217,7 @@ impl Inventory {
         // A uniquely transferable item's single copy is enforced by
         // its definition here, at the inventory owner every add
         // funnels through, not only by the hardcoded unique list.
-        if items[item].is_unique_transferable() && self.count(item).saturating_add(quantity) > 1 {
+        if !allows_copies(&items[item], self.count(item), quantity) {
             return false;
         }
         self.insert(item, quantity, loaded, items[item].stacks())
@@ -348,5 +334,74 @@ impl Inventory {
 
     pub fn remove(&mut self, item: ItemKind, quantity: u32) -> bool {
         self.take(item, quantity).is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::content::{NpcId, test_items};
+
+    /// Guards the live bag drifting from the decisions offline validation reads.
+    #[test]
+    fn deposits_agree_with_the_shared_inventory_constraints() {
+        let vault_key = ItemKind::parse("vault_key").expect("vault key id parses");
+        let items = test_items().with_test_unique_item(vault_key, NpcId::Ilo, true);
+        let stack = ItemKind::Scrap;
+        let single = ItemKind::Shortsword;
+        let last = u32::MAX;
+        // Item, units held, next key, units added, capacity preview, deposit.
+        let rows = [
+            (stack, 0, 1, 0, false, false),
+            (stack, 0, 1, 3, true, true),
+            (stack, 2, 2, 3, true, true),
+            (stack, last, 2, 1, false, false),
+            // A held stack needs no new key, a first one does.
+            (stack, 2, last, 1, true, true),
+            (stack, 0, last, 1, false, false),
+            (single, 0, 1, 2, true, true),
+            (single, 0, last - 1, 1, true, true),
+            (single, 0, last - 1, 2, false, false),
+            (ItemKind::BeaconCore, 1, 2, 1, false, false),
+            (vault_key, 0, 1, 1, true, true),
+            // Only the deposit reads the definition's single-copy rule.
+            (vault_key, 1, 2, 1, true, false),
+        ];
+        for (item, held, next_key, added, previews, deposits) in rows {
+            let case = format!("{item}: {held} held, key {next_key}, add {added}");
+            let stacks = items[item].stacks();
+            let mut bag = Inventory {
+                next_key,
+                ..default()
+            };
+            if held != 0 {
+                let contents = if stacks {
+                    EntryContents::Stack { quantity: held }
+                } else {
+                    EntryContents::Individual { loaded: false }
+                };
+                bag.entries.push(InventoryEntry {
+                    key: InventoryKey(1),
+                    item,
+                    contents,
+                });
+            }
+            let expected_key = next_key_after_add(item, stacks, held, added, next_key);
+            assert_eq!(expected_key.is_some(), previews, "{case}");
+            assert_eq!(bag.can_add(item, added, &items), previews, "{case}");
+            assert_eq!(
+                previews && allows_copies(&items[item], held, added),
+                deposits,
+                "{case}"
+            );
+            let before = bag.clone();
+            assert_eq!(bag.add(item, added, &items), deposits, "{case}");
+            if deposits {
+                assert_eq!(Some(bag.next_key), expected_key, "{case}");
+                assert_eq!(bag.count(item), held + added, "{case}");
+            } else {
+                assert_eq!(bag, before, "{case}");
+            }
+        }
     }
 }
