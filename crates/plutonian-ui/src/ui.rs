@@ -999,7 +999,7 @@ fn refresh_hud(
                 .hud_label(areas, locations, area, pose.translation)
                 .to_owned(),
             (Some((_, pose)), Some(locations), None) => locations
-                .region_at(area, pose.translation)
+                .region_at(area, pose.translation.to_array())
                 .map_or_else(|| fallback(area), |region| region.label.clone()),
             _ => fallback(area),
         },

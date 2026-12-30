@@ -10,10 +10,12 @@
 )]
 extern crate self as plutonian_content;
 
+mod areas;
 mod catalog;
 mod composition;
 mod diagnostic;
 mod id;
+mod locations;
 mod mechanics;
 mod powers;
 mod skills;
@@ -21,13 +23,23 @@ mod statuses;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 
-pub use catalog::{Catalog, catalog_relative_path, parse_ron, read_catalog, read_ron};
+pub use areas::{
+    AreaDefinition, AreaId, AreaKind, AreaScene, AreaTransition, Areas, LightingProfileId,
+    SheetBorder, ShippedMouth, TransitionEnd, validate_transition_portals,
+};
+pub use catalog::{
+    Catalog, catalog_relative_path, is_model_path, parse_ron, positive, read_catalog, read_ron,
+};
 pub use composition::{
     Entry, ModularCatalog, SourcePath, assemble, compose_from_root, listed_in, parse_entry,
     parse_module,
 };
 pub use diagnostic::{CatalogDiagnostic, DiagnosticSeverity};
 pub use id::ContentId;
+pub use locations::{
+    Landmark, LandmarkKind, LocationDefinition, LocationId, LocationKind, Locations, RegionBounds,
+    RegionDefinition,
+};
 pub use mechanics::{AttributeId, EquipmentSlot, Handedness, MAX_RANK, MIN_RANK, WeaponKind};
 pub use powers::{PowerDefinition, PowerTargeting, Powers};
 pub use skills::{
@@ -42,11 +54,6 @@ pub use statuses::{
     StatusReapplicationPolicy, StatusRecipient, StatusStrength, StatusTriggerEvent, StatusUnit,
     Statuses, weapon_attack_kind,
 };
-
-/// Whether an authored magnitude is usable: finite and above zero.
-pub fn positive(value: f32) -> bool {
-    value.is_finite() && value > 0.0
-}
 
 /// What [`catalog_id!`] expands to; not part of the API.
 #[doc(hidden)]

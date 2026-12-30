@@ -149,8 +149,8 @@ fn sleep_without_saving_then_saving_keeps_disposable_corpse_dead() {
         .checkpoint()
         .expect("sleep saved")
         .clone();
-    assert!(snapshot.encounters[&worm_id].actor.dead);
-    assert!(!snapshot.corpse_loot.contains_key(&worm_id));
+    assert!(snapshot.actors.encounters[&worm_id].actor.dead);
+    assert!(!snapshot.actors.corpse_loot.contains_key(&worm_id));
     let fresh_dir = TestDirectory::new();
     let (mut fresh, _, _, _) = bed_world(fresh_dir.path());
     fresh.insert_resource(RunSave(Some(Arc::new(snapshot))));

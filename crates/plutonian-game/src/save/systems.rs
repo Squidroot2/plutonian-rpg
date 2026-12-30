@@ -1,4 +1,4 @@
-use super::capture::EncounterToSave;
+use super::capture::{EncounterToSave, ResidentNpcToSave};
 use super::*;
 use crate::dialogue::DialogueCatalog;
 
@@ -280,51 +280,17 @@ fn assemble_bed_snapshot(
     (encounters, pickups, caravan, resident_nemi, merchants): (
         &Query<EncounterToSave>,
         &Query<(&Pickup, &Transform, &PickupArea), Without<PlacedPickup>>,
-        &Query<
-            (
-                &NpcId,
-                &Transform,
-                &FleeState,
-                Has<Dead>,
-                Option<&CorpseLoot>,
-            ),
-            (Without<Nemi>, Without<Player>),
-        >,
+        &Query<ResidentNpcToSave, (Without<Nemi>, Without<Player>)>,
         Option<(&Transform, &FleeState, &ExperienceReward, bool)>,
         &Query<&mut Merchant>,
     ),
-    experience: Experience,
 ) -> Snapshot {
-    let saved_encounters = capture_encounters(encounters, due);
-    let saved_corpse_loot = capture_corpse_loot(encounters, &saved_encounters);
-    // Absent Areas contribute their checkpoint view from the live records;
-    // resident capture above always wins for entities that are present.
-    let (absent_encounters, absent_loot, absent_contributions) = live.absent_encounters(due);
-    let mut merged_encounters = absent_encounters;
-    merged_encounters.extend(saved_encounters);
-    let mut merged_loot = absent_loot;
-    merged_loot.extend(saved_corpse_loot);
-    let mut merged_npcs = live.absent_npcs(npcs);
-    merged_npcs.extend(capture_npcs(
-        npcs,
-        caravan,
-        resident_nemi.map(|(pose, flee, _, dead)| (pose, flee, dead)),
-    ));
-    let mut merged_experience = capture_experience(
-        experience,
-        resident_nemi.map(|(_, _, reward, dead)| (dead, reward)),
-        encounters,
-    );
-    merged_experience
-        .encounter_contributions
-        .extend(absent_contributions);
-    merged_experience.player = projected.experience;
-    retain_live_contributions(
-        &mut merged_experience,
-        &merged_encounters,
-        &merged_npcs,
-        live,
-    );
+    // Visit absent sources first so resident queries supersede any
+    // overlapping ID, including clearing stale loot or credit.
+    let mut actors = ActorCheckpoint::builder(projected.experience);
+    live.project_absent_actors(&mut actors, npcs, due);
+    project_resident_actors(&mut actors, npcs, encounters, caravan, resident_nemi, due);
+    let actors = actors.finish();
     let merged_pickups = merge_loose_pickups(live, pickups);
     let merged_merchants = merged_merchants(live, merchants, next_clock.day);
     Snapshot {
@@ -349,10 +315,8 @@ fn assemble_bed_snapshot(
         discovered_locations: discovered_locations.clone(),
         visited_areas: visited_areas.clone(),
         pickups: merged_pickups,
-        encounters: merged_encounters,
-        corpse_loot: merged_loot,
+        actors,
         progression,
-        experience: merged_experience,
         scrip,
         world: SavedWorld {
             hostile_groups: {
@@ -367,7 +331,6 @@ fn assemble_bed_snapshot(
             auditor_meeting_day: next_clock.auditor_meeting_day,
         },
         collected_pickups: collected_pickups_after_renewal(collected, due_pickups),
-        npcs: merged_npcs,
         merchants: merged_merchants,
     }
 }
@@ -414,16 +377,7 @@ pub(crate) fn save_at_bed(
     nemi: Query<(&Transform, &FleeState, &ExperienceReward, Has<Dead>), With<Nemi>>,
     encounters: Query<EncounterToSave>,
     pickups: Query<(&Pickup, &Transform, &PickupArea), Without<PlacedPickup>>,
-    caravan: Query<
-        (
-            &NpcId,
-            &Transform,
-            &FleeState,
-            Has<Dead>,
-            Option<&CorpseLoot>,
-        ),
-        (Without<Nemi>, Without<Player>),
-    >,
+    caravan: Query<ResidentNpcToSave, (Without<Nemi>, Without<Player>)>,
     (next, mut collected, placements, npcs, skills, items): (
         Res<NextState<GameState>>,
         ResMut<CollectedPickups>,
@@ -576,7 +530,6 @@ pub(crate) fn save_at_bed(
             nemi.single().ok(),
             &merchants,
         ),
-        *experience,
     );
     // Custody of uniquely transferable copies is catalog-aware, so
     // the write path validates it here: a checkpoint that loading
@@ -659,26 +612,6 @@ fn merge_loose_pickups(
     }
     merged.append(&mut residents);
     merged
-}
-
-/// Keep only contribution credit the merged checkpoint view still shows
-/// alive: resident capture supersedes absent records, so credit for an
-/// actor the merged view shows defeated must not leak into the checkpoint.
-fn retain_live_contributions(
-    experience: &mut SavedExperience,
-    encounters: &BTreeMap<EncounterId, SavedEncounter>,
-    npcs: &BTreeMap<NpcId, SavedNpc>,
-    live: &LiveAreaRecords,
-) {
-    experience.encounter_contributions.retain(|id| {
-        encounters
-            .get(id)
-            .is_some_and(|encounter| !encounter.actor.dead)
-    });
-    if live.absent_nemi_contributed() && npcs.get(&NpcId::Nemi).is_some_and(|nemi| !nemi.actor.dead)
-    {
-        experience.npc_contributions.insert(NpcId::Nemi);
-    }
 }
 
 /// Absent Areas contribute their saved merchant state from the live
@@ -1141,7 +1074,7 @@ pub(super) fn restore_actors(
     };
     shop_unlocks.replace(save.world.unlocked_shops.clone());
     if let Ok((entity, mut transform, mut health, mut nemi, mut reward)) = nemi.single_mut() {
-        if let Some(saved) = save.npcs.get(&NpcId::Nemi) {
+        if let Some(saved) = save.actors.npcs.get(&NpcId::Nemi) {
             saved.restore(
                 &mut transform,
                 &mut health,
@@ -1149,14 +1082,18 @@ pub(super) fn restore_actors(
                 &mut commands.entity(entity),
             );
         }
-        reward.player_contributed = save.experience.npc_contributions.contains(&NpcId::Nemi);
+        reward.player_contributed = save
+            .actors
+            .experience
+            .npc_contributions
+            .contains(&NpcId::Nemi);
     }
     for (entity, &id, mut transform, mut health, mut flee, mut loot, mut bag) in
         &mut stationed_speakers
     {
         if npcs.persists_in_checkpoint(id)
             && !NpcId::CARAVAN.contains(&id)
-            && let Some(saved) = save.npcs.get(&id)
+            && let Some(saved) = save.actors.npcs.get(&id)
             && saved
                 .authored_post(id, &placements, rules.as_deref())
                 .is_none()
@@ -1169,8 +1106,7 @@ pub(super) fn restore_actors(
             );
             if let Some(loot) = &mut loot {
                 if saved.actor.dead {
-                    loot.stacks.clone_from(&saved.corpse_loot.stacks);
-                    loot.scrip = saved.corpse_loot.scrip;
+                    saved.corpse_loot.apply_to(loot);
                     // The fresh catalog loadout still carries the
                     // holder's unique item; the saved corpse stacks
                     // are now authoritative, so no second copy may
@@ -1204,8 +1140,7 @@ pub(super) fn restore_actors(
                         }
                     }
                 } else {
-                    loot.stacks.clear();
-                    loot.scrip = 0;
+                    SavedCorpseLoot::default().apply_to(loot);
                 }
             }
         }
@@ -1221,7 +1156,7 @@ pub(super) fn restore_actors(
         if class.is_disposable() && clock.due(loot.area) {
             continue;
         }
-        if let Some(encounter) = save.encounters.get(id) {
+        if let Some(encounter) = save.actors.encounters.get(id) {
             // Keep guards at their posts and living Sawjaws at the current holds.
             // A saved roost may belong to a chamber that has since moved.
             if (sawjaw || matches!(id, EncounterId::Guard(_))) && !encounter.actor.dead {
@@ -1231,20 +1166,18 @@ pub(super) fn restore_actors(
                     .actor
                     .restore(&mut transform, &mut health, &mut commands.entity(entity));
             }
-            reward.player_contributed =
-                class.is_consequential() && save.experience.encounter_contributions.contains(id);
+            reward.player_contributed = class.is_consequential()
+                && save.actors.experience.encounter_contributions.contains(id);
             if encounter.actor.dead {
-                match save.corpse_loot.get(id) {
+                match save.actors.corpse_loot.get(id) {
                     Some(saved_loot) if !saved_loot.is_empty() => {
-                        loot.stacks.clone_from(&saved_loot.stacks);
-                        loot.scrip = saved_loot.scrip;
+                        saved_loot.apply_to(&mut loot);
                     }
                     // No un-hide here: reset_session despawns every
                     // SessionEntity root on entering Loading, so restore
                     // always runs against freshly spawned visible actors.
                     _ => {
-                        loot.stacks.clear();
-                        loot.scrip = 0;
+                        SavedCorpseLoot::default().apply_to(&mut loot);
                         commands.entity(entity).insert(Visibility::Hidden);
                     }
                 }

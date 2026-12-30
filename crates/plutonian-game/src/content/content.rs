@@ -1,5 +1,5 @@
 use super::{
-    appearance_swatches, areas, backgrounds,
+    appearance_swatches, backgrounds,
     composition::{ModularCatalog, compose_from_root},
     enemies, items, locations, npcs, placements, plutonian_appearance, recipes, shops,
     validation::{
@@ -15,9 +15,6 @@ use crate::{
     quest::{FactCatalog, QuestCatalog},
 };
 pub use appearance_swatches::{Height, PLAYER_HEIGHTS, Swatch};
-pub use areas::{
-    AreaDefinition, AreaId, AreaKind, AreaScene, AreaTransition, Areas, SheetBorder, TransitionEnd,
-};
 pub use backgrounds::{BackgroundId, Backgrounds};
 use bevy::{
     asset::{AssetLoader, LoadContext, LoadState, io::Reader},
@@ -27,16 +24,11 @@ use bevy::{
 pub(crate) use enemies::CLAN_CASTER_POWERS;
 pub use enemies::{ClanCasterConfig, ClanHunterConfig, Enemies, EnemyArchetype, EnemyDefinition};
 pub use items::ConsumableEffect;
-pub use items::is_model_path;
 pub use items::{ItemKind, Items};
 pub(crate) use items::{RangedDetails, WeaponStats};
+pub use locations::RegionCache;
 #[cfg(any(test, feature = "test-support"))]
 pub use locations::test_locations;
-pub use locations::{
-    LandmarkKind, LocationDefinition, LocationId, LocationKind, Locations, RegionCache,
-};
-#[cfg(any(test, feature = "test-support"))]
-pub use locations::{RegionBounds, RegionDefinition};
 #[cfg(any(test, feature = "test-support"))]
 pub use npcs::test_npcs;
 pub use npcs::{FlightProfile, NpcId, NpcRole, Npcs};
@@ -55,12 +47,15 @@ pub use plutonian_appearance::{
 };
 pub(crate) use plutonian_content::catalog_id;
 pub use plutonian_content::{
-    ActorCapability, ActorKind, Catalog, CatalogDiagnostic, ContentId, DiagnosticSeverity,
-    ModifierPolicy, PowerDefinition, PowerTargeting, Powers, SkillCondition, SkillDefinition,
-    SkillEffect, SkillModifierTarget, SkillRank, Skills, StatusAttackKind, StatusCombinationPolicy,
-    StatusDefinition, StatusDirection, StatusEventCondition, StatusGroupDefinition, StatusQuantity,
-    StatusReapplicationPolicy, StatusRecipient, StatusStrength, StatusTriggerEvent, StatusUnit,
-    Statuses, catalog_relative_path, positive, read_ron,
+    ActorCapability, ActorKind, AreaDefinition, AreaId, AreaKind, AreaScene, AreaTransition, Areas,
+    Catalog, CatalogDiagnostic, ContentId, DiagnosticSeverity, Landmark, LandmarkKind,
+    LightingProfileId, LocationDefinition, LocationId, LocationKind, Locations, ModifierPolicy,
+    PowerDefinition, PowerTargeting, Powers, RegionBounds, RegionDefinition, SheetBorder,
+    ShippedMouth, SkillCondition, SkillDefinition, SkillEffect, SkillModifierTarget, SkillRank,
+    Skills, StatusAttackKind, StatusCombinationPolicy, StatusDefinition, StatusDirection,
+    StatusEventCondition, StatusGroupDefinition, StatusQuantity, StatusReapplicationPolicy,
+    StatusRecipient, StatusStrength, StatusTriggerEvent, StatusUnit, Statuses, TransitionEnd,
+    catalog_relative_path, is_model_path, positive, read_ron, validate_transition_portals,
 };
 pub(crate) use plutonian_content::{
     MIN_MODIFIER_PERCENT, ModifierGroupDefinition, weapon_attack_kind,
@@ -473,7 +468,12 @@ fn prepare_catalogs(
 }
 
 #[cfg(any(test, feature = "test-support"))]
-pub use areas::test_areas;
+pub fn test_areas() -> Areas {
+    let areas: Areas = ron::from_str(include_str!("../../../../data/areas/catalog.area.ron"))
+        .expect("Area catalog parses");
+    areas.validate().expect("Area catalog validates");
+    areas
+}
 #[cfg(any(test, feature = "test-support"))]
 pub use backgrounds::test_backgrounds;
 #[cfg(any(test, feature = "test-support"))]
