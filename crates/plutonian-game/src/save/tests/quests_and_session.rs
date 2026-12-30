@@ -261,7 +261,7 @@ fn bed_saves_coexist_and_loading_an_older_save_preserves_its_checkpoint() {
 
 #[test]
 fn settings_and_saves_can_share_a_directory_without_overwriting_each_other() {
-    use crate::config::{CONFIG_FILE_NAME, ConfigFile, load_vsync};
+    use crate::config::{CONFIG_FILE_NAME, ConfigFile};
 
     let dir = TestDirectory::new();
     let path = dir.0.join(CONFIG_FILE_NAME);
@@ -307,7 +307,7 @@ fn settings_and_saves_can_share_a_directory_without_overwriting_each_other() {
     assert!(!slot.available());
     assert!(!save.exists());
     assert_eq!(fs::read(&path).expect("settings after deletion"), updated);
-    assert!(!load_vsync(Some(&path)));
+    assert!(!ConfigFile(Some(path.clone())).load().vsync);
 }
 
 #[test]

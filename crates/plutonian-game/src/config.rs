@@ -508,54 +508,6 @@ impl ConfigFile {
     }
 }
 
-fn load_user_config(path: Option<&Path>) -> UserConfig {
-    ConfigFile(path.map(Path::to_path_buf)).load()
-}
-
-pub fn load_master_volume(path: Option<&Path>) -> f32 {
-    load_user_config(path).master_volume
-}
-
-pub fn load_music_volume(path: Option<&Path>) -> f32 {
-    load_user_config(path).music_volume
-}
-
-pub fn load_effects_volume(path: Option<&Path>) -> f32 {
-    load_user_config(path).effects_volume
-}
-
-pub fn load_mouse_sensitivity(path: Option<&Path>) -> f32 {
-    load_user_config(path).mouse_sensitivity
-}
-
-pub fn load_vsync(path: Option<&Path>) -> bool {
-    load_user_config(path).vsync
-}
-
-pub fn load_anti_aliasing(path: Option<&Path>) -> AntiAliasing {
-    load_user_config(path).anti_aliasing
-}
-
-pub fn load_auto_track_new_quests(path: Option<&Path>) -> bool {
-    load_user_config(path).auto_track_new_quests
-}
-
-pub fn load_tutorials(path: Option<&Path>) -> bool {
-    load_user_config(path).tutorials
-}
-
-pub fn load_ssao(path: Option<&Path>) -> bool {
-    load_user_config(path).ssao
-}
-
-pub fn load_bloom(path: Option<&Path>) -> BloomQuality {
-    load_user_config(path).bloom
-}
-
-pub fn load_directional_shadows(path: Option<&Path>) -> DirectionalShadowQuality {
-    load_user_config(path).directional_shadows
-}
-
 fn read_document(path: &Path) -> Result<toml::Table, String> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
@@ -588,12 +540,6 @@ pub fn select_config_file(smoke: bool, override_directory: Option<PathBuf>) -> O
         return Some(directory.join(CONFIG_FILE_NAME));
     }
     config_path()
-}
-
-/// Project the configured keybinds for callers that have not moved to
-/// `ConfigFile::load` yet.
-pub fn load_keybinds(path: Option<&Path>) -> Keybinds {
-    load_user_config(path).keybinds
 }
 
 fn broken_config(path: &Path, problem: impl std::fmt::Display) -> ! {
