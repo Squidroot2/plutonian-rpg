@@ -1,9 +1,4 @@
-use super::{Catalog, ContentId};
-use crate::{
-    attributes::{AttributeId, MAX_RANK, MIN_RANK},
-    equipment::{Handedness, WeaponKind},
-};
-use bevy::prelude::*;
+use crate::{AttributeId, Catalog, ContentId, Handedness, MAX_RANK, MIN_RANK, WeaponKind};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -14,7 +9,7 @@ const MAX_LAYOUT_COORDINATE: f32 = 100.0;
 /// the centre. Nodes closer than this would overlap in the graph view.
 const MIN_NODE_SEPARATION: f32 = 1.0;
 /// A modifier below -100% would invert the value it adjusts.
-pub(crate) const MIN_MODIFIER_PERCENT: i32 = -100;
+pub const MIN_MODIFIER_PERCENT: i32 = -100;
 const MAX_MODIFIER_PERCENT: i32 = 1_000;
 
 /// Position of a skill node, or of the free centre, in layout units.
@@ -109,14 +104,14 @@ pub enum ModifierPolicy {
 /// stable group-ID order so catalog order never affects the result.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct ModifierGroupDefinition {
-    pub(crate) id: ContentId,
-    pub(crate) target: SkillModifierTarget,
-    pub(crate) policy: ModifierPolicy,
+pub struct ModifierGroupDefinition {
+    pub id: ContentId,
+    pub target: SkillModifierTarget,
+    pub policy: ModifierPolicy,
     #[serde(default)]
-    pub(crate) min_percent: Option<i32>,
+    pub min_percent: Option<i32>,
     #[serde(default)]
-    pub(crate) max_percent: Option<i32>,
+    pub max_percent: Option<i32>,
 }
 
 impl ModifierGroupDefinition {
@@ -225,7 +220,7 @@ pub enum SkillEffect {
 }
 
 impl SkillEffect {
-    pub(crate) fn validate(
+    pub fn validate(
         &self,
         skill: ContentId,
         rank: usize,
@@ -324,10 +319,6 @@ pub struct SkillDefinition {
 }
 
 impl SkillDefinition {
-    #[allow(
-        dead_code,
-        reason = "rank caps are checked by skill progression in #786"
-    )]
     pub fn max_rank(&self) -> usize {
         self.ranks.len()
     }
@@ -371,12 +362,20 @@ impl SkillDefinition {
 /// The Orbit skill graph authored in `data://skills/catalog.skill.ron`.
 /// The centre is free to enter; `centre_links` names the entry perks that
 /// touch it. Every other perk is reached through learned neighbours.
-#[derive(Asset, TypePath, Resource, Clone, Debug, Deserialize, PartialEq)]
+#[cfg_attr(
+    feature = "bevy",
+    derive(
+        bevy_asset::Asset,
+        bevy_reflect::TypePath,
+        bevy_ecs::resource::Resource
+    )
+)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Skills {
     pub centre: SkillPosition,
     pub centre_links: Vec<ContentId>,
-    pub(crate) modifier_groups: Vec<ModifierGroupDefinition>,
+    pub modifier_groups: Vec<ModifierGroupDefinition>,
     pub skills: Vec<SkillDefinition>,
     pub links: Vec<SkillLink>,
 }
@@ -386,10 +385,6 @@ impl Catalog for Skills {
     const EXTENSION: &'static str = "skill.ron";
 }
 
-#[allow(
-    dead_code,
-    reason = "graph accessors are consumed by skill progression (#786), saved ranks (#788), and the Orbit view (#796)"
-)]
 impl Skills {
     pub fn get(&self, id: ContentId) -> Option<&SkillDefinition> {
         self.skills.iter().find(|skill| skill.id == id)
@@ -399,7 +394,7 @@ impl Skills {
         self.skills.iter().map(|skill| skill.id)
     }
 
-    pub(crate) fn centre_position(&self) -> SkillPosition {
+    pub fn centre_position(&self) -> SkillPosition {
         self.centre
     }
 
@@ -458,7 +453,7 @@ impl Skills {
     /// out-of-range limits. Shared by catalog validation and runtime
     /// capability derivation so unvalidated catalogs cannot combine with
     /// conflicting policies.
-    pub(crate) fn modifier_group_map(
+    pub fn modifier_group_map(
         &self,
     ) -> Result<BTreeMap<ContentId, &ModifierGroupDefinition>, String> {
         let mut groups: BTreeMap<ContentId, &ModifierGroupDefinition> = BTreeMap::new();
@@ -482,7 +477,7 @@ impl Skills {
         Ok(groups)
     }
 
-    pub(crate) fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), String> {
         if self.skills.is_empty() {
             return Err(format!("{}: must define at least one skill", Self::PATH));
         }
@@ -592,262 +587,83 @@ impl Skills {
     }
 }
 
-#[cfg(any(test, feature = "test-support"))]
-pub fn test_skills() -> &'static Skills {
-    static SKILLS: std::sync::OnceLock<Skills> = std::sync::OnceLock::new();
-    SKILLS.get_or_init(|| {
-        let skills: Skills = plutonian_content::test_support::read_shipped();
-        skills.validate().expect("bundled skill catalog is valid");
-        skills
-    })
+/// A requirement for a confirmed rank, as authored by content consumers
+/// such as dialogue topics (#793), recipes (#794) and world interactions (#795).
+/// The check reads confirmed ranks only — never a draft proposal — and an
+/// absent skill counts as rank zero, so it satisfies no positive minimum.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HasSkill {
+    pub id: ContentId,
+    pub minimum_rank: u8,
 }
 
-/// Spacing between auto-placed synthetic nodes, in layout units.
-/// Exceeds [`MIN_NODE_SEPARATION`] so default placement never overlaps.
-#[cfg(any(test, feature = "test-support"))]
-const TEST_AUTO_SPACING: f32 = 3.0;
-
-/// One attribute minimum for a synthetic rank.
-#[cfg(any(test, feature = "test-support"))]
-pub fn test_requirement(attribute: AttributeId, minimum: u8) -> AttributeRequirement {
-    AttributeRequirement { attribute, minimum }
-}
-
-/// One unconditional percentage modifier for a synthetic rank.
-#[cfg(any(test, feature = "test-support"))]
-pub fn test_modifier(target: SkillModifierTarget, group: &str, percent: i32) -> SkillEffect {
-    SkillEffect::Modifier {
-        target,
-        group: ContentId::new(group),
-        percent,
-        conditions: Vec::new(),
+impl HasSkill {
+    /// The shared minimum predicate: whether a confirmed `rank` of
+    /// [`Self::id`] is high enough.
+    pub fn met_by(self, rank: u8) -> bool {
+        rank >= self.minimum_rank
     }
-}
 
-/// One conditional percentage modifier for a synthetic rank.
-#[cfg(any(test, feature = "test-support"))]
-pub fn test_conditional_modifier(
-    target: SkillModifierTarget,
-    group: &str,
-    percent: i32,
-    conditions: Vec<SkillCondition>,
-) -> SkillEffect {
-    SkillEffect::Modifier {
-        target,
-        group: ContentId::new(group),
-        percent,
-        conditions,
-    }
-}
-
-/// Mutably borrow one synthetic skill by ID, for negative validation tests
-/// that mutate constructed data instead of editing fixture text.
-#[cfg(any(test, feature = "test-support"))]
-pub fn test_skill_mut<'a>(skills: &'a mut Skills, id: &str) -> &'a mut SkillDefinition {
-    let wanted = ContentId::new(id);
-    skills
-        .skills
-        .iter_mut()
-        .find(|skill| skill.id == wanted)
-        .expect("synthetic skill exists")
-}
-
-/// Builder for one synthetic skill definition. The name defaults to the ID
-/// and the description to a generic sentence, so a caller specifies only
-/// the position (when layout matters) and the ranks it cares about.
-#[cfg(any(test, feature = "test-support"))]
-pub struct SkillBuilder {
-    id: ContentId,
-    name: String,
-    description: String,
-    position: Option<SkillPosition>,
-    ranks: Vec<SkillRank>,
-}
-
-#[cfg(any(test, feature = "test-support"))]
-impl SkillBuilder {
-    pub fn new(id: &str) -> Self {
-        Self {
-            id: ContentId::new(id),
-            name: id.to_string(),
-            description: "Synthetic test perk.".to_string(),
-            position: None,
-            ranks: Vec::new(),
+    /// Check this requirement against a catalog, so a consumer can reject
+    /// an authored reference to a missing skill or an impossible rank
+    /// before it ever gates content.
+    pub fn validate(self, catalog: &Skills) -> Result<(), String> {
+        let skill = catalog
+            .get(self.id)
+            .ok_or_else(|| format!("unknown skill {}", self.id))?;
+        if self.minimum_rank == 0 || usize::from(self.minimum_rank) > skill.max_rank() {
+            return Err(format!(
+                "skill {} minimum_rank {} is outside 1..={}",
+                self.id,
+                self.minimum_rank,
+                skill.max_rank()
+            ));
         }
-    }
-
-    /// Place this node explicitly, for layout and overlap tests.
-    /// Skills without a position get the catalog builder's auto-placement.
-    pub fn position(mut self, x: f32, y: f32) -> Self {
-        self.position = Some(SkillPosition { x, y });
-        self
-    }
-
-    /// Append one rank with the given requirements and effects.
-    pub fn rank(
-        mut self,
-        requirements: Vec<AttributeRequirement>,
-        effects: Vec<SkillEffect>,
-    ) -> Self {
-        let description = format!("Rank {}.", self.ranks.len() + 1);
-        self.ranks.push(SkillRank {
-            description,
-            requirements,
-            effects,
-        });
-        self
-    }
-
-    pub fn build(self, fallback_position: SkillPosition) -> SkillDefinition {
-        SkillDefinition {
-            id: self.id,
-            name: self.name,
-            description: self.description,
-            position: self.position.unwrap_or(fallback_position),
-            ranks: self.ranks,
-        }
+        Ok(())
     }
 }
 
-/// Builder for a synthetic [`Skills`] catalog. Defaults to a valid centre
-/// at the origin and auto-places skills without an explicit position on a
-/// spaced row clear of the centre, so callers specify only the groups,
-/// skills, centre links, and links their test cares about.
-#[cfg(any(test, feature = "test-support"))]
-pub struct SkillsBuilder {
-    centre: SkillPosition,
-    centre_links: Vec<ContentId>,
-    modifier_groups: Vec<ModifierGroupDefinition>,
-    skills: Vec<SkillDefinition>,
-    links: Vec<SkillLink>,
-    next_auto_x: f32,
-    next_auto_y: f32,
+/// The skill gate of one code-authored world inspection.
+/// The interaction that offers it and catalog validation both read this
+/// declaration, so the gate that is checked is the gate that is played.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SkillInspectRequirement {
+    /// The interaction prompt, which also names the gate in diagnostics.
+    pub label: &'static str,
+    pub requires: HasSkill,
 }
 
-#[cfg(any(test, feature = "test-support"))]
-impl SkillsBuilder {
-    pub fn new() -> Self {
-        Self {
-            centre: SkillPosition { x: 0.0, y: 0.0 },
-            centre_links: Vec::new(),
-            modifier_groups: Vec::new(),
-            skills: Vec::new(),
-            links: Vec::new(),
-            next_auto_x: TEST_AUTO_SPACING,
-            next_auto_y: TEST_AUTO_SPACING,
-        }
-    }
-
-    pub fn centre(mut self, x: f32, y: f32) -> Self {
-        self.centre = SkillPosition { x, y };
-        self
-    }
-
-    /// Declare an uncapped modifier group.
-    pub fn modifier_group(
-        mut self,
-        id: &str,
-        target: SkillModifierTarget,
-        policy: ModifierPolicy,
-    ) -> Self {
-        self.modifier_groups.push(ModifierGroupDefinition {
-            id: ContentId::new(id),
-            target,
-            policy,
-            min_percent: None,
-            max_percent: None,
-        });
-        self
-    }
-
-    /// Declare a modifier group clamped to `min_percent..=max_percent`.
-    pub fn capped_modifier_group(
-        mut self,
-        id: &str,
-        target: SkillModifierTarget,
-        policy: ModifierPolicy,
-        min_percent: i32,
-        max_percent: i32,
-    ) -> Self {
-        self.modifier_groups.push(ModifierGroupDefinition {
-            id: ContentId::new(id),
-            target,
-            policy,
-            min_percent: Some(min_percent),
-            max_percent: Some(max_percent),
-        });
-        self
-    }
-
-    pub fn centre_link(mut self, id: &str) -> Self {
-        self.centre_links.push(ContentId::new(id));
-        self
-    }
-
-    pub fn centre_links(mut self, ids: &[&str]) -> Self {
-        for id in ids {
-            self.centre_links.push(ContentId::new(id));
-        }
-        self
-    }
-
-    pub fn link(mut self, from: &str, to: &str) -> Self {
-        self.links.push(SkillLink {
-            from: ContentId::new(from),
-            to: ContentId::new(to),
-        });
-        self
-    }
-
-    /// Add one skill, auto-placing it when it carries no explicit position.
-    pub fn skill(mut self, skill: SkillBuilder) -> Self {
-        let definition = if let Some(position) = skill.position {
-            skill.build(position)
-        } else {
-            let fallback = SkillPosition {
-                x: self.next_auto_x,
-                y: self.next_auto_y,
-            };
-            self.next_auto_x += TEST_AUTO_SPACING;
-            skill.build(fallback)
-        };
-        self.skills.push(definition);
-        self
-    }
-
-    /// Assemble the catalog without validating it, for malformed-fixture
-    /// tests that assert on [`Skills::validate`] or
-    /// `SkillModifiers::derive` errors themselves.
-    pub fn build(self) -> Skills {
-        Skills {
-            centre: self.centre,
-            centre_links: self.centre_links,
-            modifier_groups: self.modifier_groups,
-            skills: self.skills,
-            links: self.links,
-        }
-    }
-
-    /// Assemble the catalog and fail loudly unless it validates.
-    pub fn build_validated(self) -> Skills {
-        let skills = self.build();
-        skills
-            .validate()
-            .expect("synthetic skill catalog built by test builder is valid");
-        skills
+impl SkillInspectRequirement {
+    /// Reject an unknown perk or a rank it cannot reach.
+    pub fn validate(self, catalog: &Skills) -> Result<(), String> {
+        self.requires
+            .validate(catalog)
+            .map_err(|error| format!("skill inspect {}: {error}", self.label))
     }
 }
 
-#[cfg(any(test, feature = "test-support"))]
-impl Default for SkillsBuilder {
-    fn default() -> Self {
-        Self::new()
-    }
+/// The survey markings on the sealed Old Relay hatch.
+pub const HATCH_INSPECT_REQUIREMENT: SkillInspectRequirement = SkillInspectRequirement {
+    label: "Inspect hatch markings",
+    requires: HasSkill {
+        id: ContentId::new("gatherer"),
+        minimum_rank: 1,
+    },
+};
+
+/// Check every code-authored skill inspection against the Orbit catalog.
+pub fn validate_skill_inspects(catalog: &Skills) -> Result<(), String> {
+    HATCH_INSPECT_REQUIREMENT.validate(catalog)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::{
+        SkillBuilder, SkillsBuilder, test_modifier, test_requirement, test_skill_mut, test_skills,
+    };
+    use std::collections::BTreeMap;
 
     /// A small ring owned by these tests, so retuning the shipped
     /// catalog (see #799) cannot break graph or rank assertions here.
@@ -1435,5 +1251,47 @@ mod tests {
             let error = ron::from_str::<Skills>(ron).expect_err("unsupported authoring must fail");
             assert!(error.to_string().contains(expected), "{error}");
         }
+    }
+
+    #[test]
+    fn rejects_skill_requirements_and_inspections_the_catalog_cannot_meet() {
+        let catalog = test_skills();
+        let definition = catalog
+            .get(HATCH_INSPECT_REQUIREMENT.requires.id)
+            .expect("the hatch inspection names a shipped perk");
+        let max_rank = u8::try_from(definition.max_rank()).expect("shipped rank counts fit in u8");
+        assert_eq!(validate_skill_inspects(catalog), Ok(()));
+        for (case, id, minimum_rank, expected) in [
+            (
+                "an unknown perk",
+                ContentId::new("missing_perk"),
+                1,
+                "unknown skill missing_perk",
+            ),
+            ("a zero minimum", definition.id, 0, "minimum_rank 0"),
+            (
+                "a minimum above the cap",
+                definition.id,
+                max_rank.saturating_add(1),
+                "is outside 1..=",
+            ),
+        ] {
+            let inspect = SkillInspectRequirement {
+                requires: HasSkill { id, minimum_rank },
+                ..HATCH_INSPECT_REQUIREMENT
+            };
+            let error = inspect.validate(catalog).expect_err(case);
+            assert!(
+                error.contains(inspect.label) && error.contains(expected),
+                "{case}: {error}"
+            );
+        }
+        // The shipped declaration against a graph without its perk.
+        let error = validate_skill_inspects(&synthetic()).expect_err("the perk is absent");
+        assert!(
+            error.contains(HATCH_INSPECT_REQUIREMENT.label)
+                && error.contains(HATCH_INSPECT_REQUIREMENT.requires.id.as_str()),
+            "{error}"
+        );
     }
 }

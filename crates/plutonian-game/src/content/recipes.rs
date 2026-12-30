@@ -147,7 +147,7 @@ impl Recipe {
     /// proposal — and an ungated recipe is open to every build.
     pub fn skill_requirement_met(&self, ranks: &SkillRanks) -> bool {
         self.requires_skill
-            .is_none_or(|requirement| requirement.matches(ranks))
+            .is_none_or(|requirement| ranks.satisfies(requirement))
     }
 }
 

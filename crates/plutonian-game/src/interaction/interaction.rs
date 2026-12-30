@@ -96,16 +96,8 @@ pub struct SkillInspect {
 }
 
 impl SkillInspect {
-    /// Check the authored skill reference against the Orbit catalog, so
-    /// content validation rejects an unknown perk or a rank it cannot reach.
-    pub(crate) fn validate(self, catalog: &crate::content::Skills) -> Result<(), String> {
-        self.requires
-            .validate(catalog)
-            .map_err(|error| format!("skill inspect {}: {error}", self.label))
-    }
-
     fn offered(self, area: AreaId, skills: &SkillRanks) -> bool {
-        self.area == area && self.requires.matches(skills)
+        self.area == area && skills.satisfies(self.requires)
     }
 }
 #[derive(Component)]

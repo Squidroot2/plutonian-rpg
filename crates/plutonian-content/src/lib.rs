@@ -10,16 +10,16 @@
 )]
 extern crate self as plutonian_content;
 
-// Declared for the engine marker derives of definitions that move here.
-#[cfg(feature = "bevy")]
-use {bevy_asset as _, bevy_ecs as _, bevy_reflect as _};
-
 mod areas;
 mod catalog;
 mod composition;
 mod diagnostic;
 mod id;
 mod locations;
+mod mechanics;
+mod powers;
+mod skills;
+mod statuses;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 
@@ -39,6 +39,20 @@ pub use id::ContentId;
 pub use locations::{
     Landmark, LandmarkKind, LocationDefinition, LocationId, LocationKind, Locations, RegionBounds,
     RegionDefinition,
+};
+pub use mechanics::{AttributeId, EquipmentSlot, Handedness, MAX_RANK, MIN_RANK, WeaponKind};
+pub use powers::{PowerDefinition, PowerTargeting, Powers};
+pub use skills::{
+    AttributeRequirement, HATCH_INSPECT_REQUIREMENT, HasSkill, MIN_MODIFIER_PERCENT,
+    ModifierGroupDefinition, ModifierPolicy, SkillCondition, SkillDefinition, SkillEffect,
+    SkillInspectRequirement, SkillLink, SkillModifierTarget, SkillPosition, SkillRank, Skills,
+    validate_skill_inspects,
+};
+pub use statuses::{
+    ActorCapability, ActorKind, StatusAttackKind, StatusCombinationPolicy, StatusDefinition,
+    StatusDirection, StatusEventCondition, StatusGroupDefinition, StatusQuantity,
+    StatusReapplicationPolicy, StatusRecipient, StatusStrength, StatusTriggerEvent, StatusUnit,
+    Statuses, weapon_attack_kind,
 };
 
 /// What [`catalog_id!`] expands to; not part of the API.

@@ -941,6 +941,16 @@ pub(crate) enum StatusApplicationOutcome {
     },
 }
 
+/// `definition` with its strength multiplied by the granting caster's Power strength.
+pub(crate) fn scaled_by(
+    definition: &StatusDefinition,
+    multiplier: PowerStrengthMultiplier,
+) -> StatusDefinition {
+    let mut scaled = definition.clone();
+    scaled.strength.amount = multiplier.scale_amount(definition.strength.amount);
+    scaled
+}
+
 fn event_matches_definition(facts: &ConfirmedEventFacts, definition: &StatusDefinition) -> bool {
     let trigger_matches = matches!(
         (facts, definition.trigger),
@@ -1344,7 +1354,7 @@ pub(crate) fn apply_confirmed_event(
         let scaled = event
             .facts
             .grant_scale()
-            .map(|multiplier| definition.scaled_by(multiplier));
+            .map(|multiplier| scaled_by(definition, multiplier));
         match statuses.admit(scaled.as_ref().unwrap_or(definition), group, key) {
             Ok(instance_id) => outcomes.push(StatusApplicationOutcome::Admitted {
                 recipient,

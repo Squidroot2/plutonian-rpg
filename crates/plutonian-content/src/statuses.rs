@@ -1,9 +1,4 @@
-use super::{Catalog, ContentId, Powers, positive};
-use crate::{
-    attributes::PowerStrengthMultiplier,
-    equipment::{Handedness, WeaponKind},
-};
-use bevy::prelude::*;
+use crate::{Catalog, ContentId, Handedness, Powers, WeaponKind, positive};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -32,7 +27,7 @@ pub enum StatusQuantity {
 impl StatusQuantity {
     /// Capability a recipient must support for this quantity to take effect,
     /// or `None` when every living actor can carry it.
-    pub(crate) fn required_capability(self) -> Option<ActorCapability> {
+    pub fn required_capability(self) -> Option<ActorCapability> {
         match self {
             Self::MovementSpeed => Some(ActorCapability::Movement),
             Self::PowerCost => Some(ActorCapability::Casting),
@@ -288,13 +283,6 @@ impl StatusDefinition {
         self.validate_lifetime()
     }
 
-    /// This definition with its strength multiplied by the granting caster's Power strength.
-    pub(crate) fn scaled_by(&self, multiplier: PowerStrengthMultiplier) -> Self {
-        let mut scaled = self.clone();
-        scaled.strength.amount = multiplier.scale_amount(self.strength.amount);
-        scaled
-    }
-
     fn validate_strength(&self, group: &StatusGroupDefinition) -> Result<(), String> {
         if self.strength.unit != group.unit {
             return Err(format!(
@@ -381,7 +369,15 @@ impl StatusDefinition {
 }
 
 /// Shared temporary status effect catalog authored in `data://statuses/catalog.status.ron`.
-#[derive(Asset, TypePath, Resource, Clone, Debug, Deserialize, PartialEq)]
+#[cfg_attr(
+    feature = "bevy",
+    derive(
+        bevy_asset::Asset,
+        bevy_reflect::TypePath,
+        bevy_ecs::resource::Resource
+    )
+)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Statuses {
     pub groups: Vec<StatusGroupDefinition>,
@@ -393,10 +389,6 @@ impl Catalog for Statuses {
     const EXTENSION: &'static str = "status.ron";
 }
 
-#[allow(
-    dead_code,
-    reason = "lookup helpers are consumed by runtime status application in #900"
-)]
 impl Statuses {
     pub fn group(&self, id: ContentId) -> Option<&StatusGroupDefinition> {
         self.groups.iter().find(|group| group.id == id)
@@ -406,13 +398,13 @@ impl Statuses {
         self.statuses.iter().find(|status| status.id == id)
     }
 
-    pub(crate) fn status_ids(&self) -> impl Iterator<Item = ContentId> + '_ {
+    pub fn status_ids(&self) -> impl Iterator<Item = ContentId> + '_ {
         self.statuses.iter().map(|status| status.id)
     }
 
     /// Index and validate status groups by ID, rejecting duplicates and invalid
     /// bounds or policies.
-    pub(crate) fn group_map(&self) -> Result<BTreeMap<ContentId, &StatusGroupDefinition>, String> {
+    pub fn group_map(&self) -> Result<BTreeMap<ContentId, &StatusGroupDefinition>, String> {
         let mut groups: BTreeMap<ContentId, &StatusGroupDefinition> = BTreeMap::new();
         for group in &self.groups {
             group.validate()?;
@@ -423,7 +415,7 @@ impl Statuses {
         Ok(groups)
     }
 
-    pub(crate) fn validate(&self, powers: &Powers) -> Result<(), String> {
+    pub fn validate(&self, powers: &Powers) -> Result<(), String> {
         if self.groups.is_empty() {
             return Err(format!(
                 "{}: must define at least one status group",
@@ -476,7 +468,7 @@ fn validate_magnitude_value(
     Ok(())
 }
 
-pub(crate) fn weapon_attack_kind(kind: WeaponKind) -> StatusAttackKind {
+pub fn weapon_attack_kind(kind: WeaponKind) -> StatusAttackKind {
     match kind {
         WeaponKind::Spear | WeaponKind::Staff | WeaponKind::Shortsword => StatusAttackKind::Melee,
         WeaponKind::Musket | WeaponKind::Pistol => StatusAttackKind::Ranged,
@@ -575,22 +567,10 @@ fn validate_event_conditions(
     Ok(())
 }
 
-#[cfg(any(test, feature = "test-support"))]
-pub fn test_statuses() -> &'static Statuses {
-    static STATUSES: std::sync::OnceLock<Statuses> = std::sync::OnceLock::new();
-    STATUSES.get_or_init(|| {
-        let statuses: Statuses = plutonian_content::test_support::read_shipped();
-        statuses
-            .validate(super::test_powers())
-            .expect("bundled status catalog is valid");
-        statuses
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::content::test_powers;
+    use crate::test_support::test_powers;
 
     fn sample_group(
         id: &str,
@@ -932,7 +912,7 @@ mod tests {
                     s.conditions =
                         vec![StatusEventCondition::Power(ContentId::new("missing_power"))];
                 },
-                "missing_power",
+                "s: field conditions[0]: references unknown Power missing_power",
             ),
             (
                 "duplicate condition",

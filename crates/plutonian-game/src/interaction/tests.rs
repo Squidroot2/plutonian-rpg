@@ -923,54 +923,6 @@ fn a_removed_turn_in_choice_does_not_redirect_enter_to_a_different_topic() {
 }
 
 #[test]
-fn skill_inspect_references_validate_against_the_catalog() {
-    use crate::skills::HasSkill;
-
-    let catalog = crate::content::test_skills();
-    let definition = catalog
-        .get(crate::dungeon::HATCH_INSPECT.requires.id)
-        .expect("the shipped hatch inspection names a catalog perk");
-    let max_rank = u8::try_from(definition.max_rank()).expect("shipped rank counts fit in u8");
-    assert_eq!(
-        crate::dungeon::validate_skill_inspects(catalog),
-        Ok(()),
-        "the shipped hatch inspection validates"
-    );
-    let cases: Vec<(&str, HasSkill)> = vec![
-        (
-            "an unknown perk",
-            HasSkill {
-                id: ContentId::new("missing_perk"),
-                minimum_rank: 1,
-            },
-        ),
-        (
-            "a zero minimum",
-            HasSkill {
-                id: definition.id,
-                minimum_rank: 0,
-            },
-        ),
-        (
-            "a minimum above the cap",
-            HasSkill {
-                id: definition.id,
-                minimum_rank: max_rank.saturating_add(1),
-            },
-        ),
-    ];
-    for (case, requirement) in cases {
-        let mut site = crate::dungeon::HATCH_INSPECT;
-        site.requires = requirement;
-        let error = site.validate(catalog).expect_err(case);
-        assert!(
-            error.contains(site.label),
-            "{case} must name the inspection: {error}"
-        );
-    }
-}
-
-#[test]
 fn an_old_choice_cannot_turn_in_the_core_in_a_new_conversation() {
     let mut app = test_app();
     let world = app.world_mut();

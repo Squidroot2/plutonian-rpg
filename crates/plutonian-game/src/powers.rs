@@ -2226,7 +2226,7 @@ mod tests {
             .resource::<Statuses>()
             .get(status)
             .expect("shipped status");
-        let scaled = authored.scaled_by(strength);
+        let scaled = crate::statuses::scaled_by(authored, strength);
         assert!(
             scaled.strength.amount > authored.strength.amount,
             "Focus scales the status"
