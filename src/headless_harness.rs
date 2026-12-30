@@ -63,10 +63,8 @@ fn boot_game(mut app: App) -> App {
             smoke: true,
             directory: None,
         },
-        None,
+        crate::ui::settings::SettingsPlugin::load(true, None, false, None),
         crate::CombatAudio::Disabled,
-        false,
-        None,
     );
     app.finish();
     app.cleanup();
