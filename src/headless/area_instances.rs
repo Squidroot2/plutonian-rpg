@@ -189,13 +189,14 @@ fn spawn_loose_stack(world: &mut World) -> Entity {
         world.resource::<Assets<Gltf>>(),
         stack.item,
     );
+    let origin = super::area_origin(world, AreaId::OldRelay);
     let pickup = spawn_pickup_with_scene(
         &mut world.commands(),
         scene,
         "Test loose stack".to_owned(),
         stack,
         AreaId::OldRelay,
-        crate::dungeon::ORIGIN,
+        origin,
     );
     world.flush();
     pickup
@@ -999,4 +1000,115 @@ fn outgoing_caster_shot(app: &mut App) -> (Entity, Entity) {
         .find(|shot| !earlier.contains(shot))
         .expect("the caster's cast released a bolt");
     (caster, shot)
+}
+
+fn interior_fixture_snapshot(world: &mut World, instance: Entity) -> Vec<(String, Vec3)> {
+    let mut query = world.query::<(
+        &AreaMember,
+        &Transform,
+        Option<&Name>,
+        Option<&DungeonTarget>,
+        Option<&PortalMouth>,
+        Has<crate::dungeon::ArchiveGate>,
+        Has<PointLight>,
+        Has<crate::world::AreaTerrain>,
+        Has<ChildOf>,
+    )>();
+    let mut rows = Vec::new();
+    for (owner, transform, name, target, mouth, is_gate, is_light, is_terrain, is_child) in
+        query.iter(world)
+    {
+        if owner.0 != instance || is_child {
+            continue;
+        }
+        let name = name
+            .map(|name| name.as_str().to_owned())
+            .unwrap_or_default();
+        let label = if is_gate {
+            "archive-gate".to_owned()
+        } else if let Some(target) = target {
+            format!("dungeon-target:{target:?}")
+        } else if let Some(mouth) = mouth {
+            format!("portal-mouth:{}", mouth.key.as_str())
+        } else if is_light {
+            "point-light".to_owned()
+        } else if is_terrain {
+            "terrain-collision".to_owned()
+        } else if name.ends_with("visuals") {
+            name
+        } else {
+            continue;
+        };
+        rows.push((label, transform.translation));
+    }
+    rows.sort_by(|a, b| {
+        a.0.cmp(&b.0)
+            .then_with(|| a.1.x.total_cmp(&b.1.x))
+            .then_with(|| a.1.y.total_cmp(&b.1.y))
+            .then_with(|| a.1.z.total_cmp(&b.1.z))
+    });
+    rows
+}
+
+#[test]
+fn shifted_interior_origins_move_fixtures_and_landing_probes_once() {
+    for (area, delta) in [
+        (AreaId::OldRelay, Vec3::new(120.0, 35.0, -240.0)),
+        (AreaId::WormNest, Vec3::new(240.0, 45.0, -210.0)),
+        (AreaId::InnCellar, Vec3::new(175.0, -45.0, 320.0)),
+    ] {
+        let mut app = campaign();
+        prepare_area(&mut app, area);
+        let first =
+            build_area(app.world_mut(), area, LiveRestoreMode::Reentry).expect("interior builds");
+        wait_for_area(&mut app, first);
+        let before = interior_fixture_snapshot(app.world_mut(), first);
+        assert!(
+            !before.is_empty(),
+            "{area:?} must spawn interior fixtures to snapshot"
+        );
+        let before_probe = (area == AreaId::WormNest).then(|| {
+            crate::worm_nest::interior_landing_probe(
+                app.world().resource::<crate::content::Areas>(),
+            )
+        });
+        remove_area(app.world_mut(), first);
+
+        crate::content::shift_area_origin(
+            &mut app.world_mut().resource_mut::<crate::content::Areas>(),
+            area,
+            delta,
+        );
+        let second =
+            build_area(app.world_mut(), area, LiveRestoreMode::Reentry).expect("interior rebuilds");
+        wait_for_area(&mut app, second);
+        let after = interior_fixture_snapshot(app.world_mut(), second);
+
+        assert_eq!(
+            before.len(),
+            after.len(),
+            "{area:?} fixture count changed after shifting its origin: {before:?} vs {after:?}"
+        );
+        for ((before_label, before_pos), (after_label, after_pos)) in
+            before.iter().zip(after.iter())
+        {
+            assert_eq!(before_label, after_label, "{area:?} fixture order changed");
+            let moved = *after_pos - *before_pos;
+            assert!(
+                (moved - delta).length() < 0.01,
+                "{area:?} fixture {before_label} moved by {moved:?}, expected exactly {delta:?} \
+                 (before {before_pos:?}, after {after_pos:?})"
+            );
+        }
+        if let Some(before_probe) = before_probe {
+            let after_probe = crate::worm_nest::interior_landing_probe(
+                app.world().resource::<crate::content::Areas>(),
+            );
+            assert!(
+                ((after_probe - before_probe) - delta).length() < 0.01,
+                "Worm Nest landing probe moved by {:?}, expected exactly {delta:?}",
+                after_probe - before_probe
+            );
+        }
+    }
 }

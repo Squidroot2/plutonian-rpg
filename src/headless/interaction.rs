@@ -798,11 +798,13 @@ fn auditor_resumes_walking_to_nivalis_after_an_area_round_trip() {
             > 20.0
     );
 
+    let worm_nest_probe =
+        crate::worm_nest::interior_landing_probe(app.world().resource::<crate::content::Areas>());
     app.world_mut()
         .resource_mut::<crate::world::transfer::Transfer>()
         .request(crate::world::transfer::Arrival {
             area: AreaId::WormNest,
-            probe: crate::worm_nest::interior_landing_probe(),
+            probe: worm_nest_probe,
             yaw: None,
             notice: crate::dialogue::NoticeId::WormNestBurrowObstructed,
             portal: crate::content::ContentId::new("worm_nest_entrance"),

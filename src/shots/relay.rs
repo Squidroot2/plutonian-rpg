@@ -1,7 +1,8 @@
 use super::{OutputDir, SETTLE_FRAMES, ShotStep, capture_to, place_player};
 use crate::{
     camera::Orbit,
-    dungeon::{DungeonTarget, ORIGIN, UseDungeonTarget},
+    content::Areas,
+    dungeon::{DungeonTarget, UseDungeonTarget},
     player::{Dodge, Player},
     quest::{FactCatalog, FactId, QuestAction, QuestJournal},
     world::AreaId,
@@ -48,6 +49,7 @@ pub(super) struct RelayShotDrive<'w, 's> {
     keys: ResMut<'w, ButtonInput<KeyCode>>,
     orbit: ResMut<'w, Orbit>,
     spatial: SpatialQuery<'w, 's>,
+    areas: Res<'w, Areas>,
     journal: ResMut<'w, QuestJournal>,
     facts: Res<'w, FactCatalog>,
     captures: Query<'w, 's, (), With<Screenshot>>,
@@ -131,6 +133,8 @@ pub(super) fn drive(mut drive: RelayShotDrive) {
 
 fn place_shot(drive: &mut RelayShotDrive, filter: &SpatialQueryFilter, index: usize) {
     let (_, spot, target, pitch, distance) = SHOTS[index];
+    let spot = crate::content::world_point(&drive.areas, AreaId::OldRelay, spot);
+    let target = crate::content::world_point(&drive.areas, AreaId::OldRelay, target);
     let (_, player, dodge, transform) = &mut *drive.player;
     place_player(
         &drive.spatial,
@@ -140,8 +144,8 @@ fn place_shot(drive: &mut RelayShotDrive, filter: &SpatialQueryFilter, index: us
         transform,
         &mut drive.orbit,
         AreaId::OldRelay,
-        ORIGIN + spot,
-        ORIGIN + target,
+        spot,
+        target,
         pitch,
         distance,
     );

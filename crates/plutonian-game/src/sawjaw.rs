@@ -2107,6 +2107,7 @@ mod tests {
             ))
             .id();
         let visuals = EnemyVisuals::test_stub(&MODEL);
+        let areas = app.world().resource::<crate::content::Areas>().clone();
         let mut spawned = Vec::new();
         for entry in placements.encounters() {
             let chamber = placements
@@ -2122,6 +2123,7 @@ mod tests {
                 crate::save::EncounterId::Added(entry.id),
                 enemy::EncounterClass::Disposable,
                 Some(chamber),
+                &areas,
             );
             spawned.push((entry.id, entity, chamber.bounds()));
         }

@@ -1,11 +1,17 @@
 //! Authored layout contract and residency wiring for the Crossing Inn cellar
 //! interior (`inn_cellar.glb`).
 //!
-//! All `*_LOCAL` coordinates are in Bevy-local meters relative to [`ORIGIN`].
+//! All `*_LOCAL` coordinates are in Area-local metres resolved through the
+//! `inn_cellar` Area origin in the Area catalog.
 //! Permanent infestation placements live in `data/world/catalog.placement.ron`;
 //! the inn hunt's defeat requirements name them in `data/quests/frontier.quest.ron`.
 
-use crate::{dungeon::DungeonTarget, loading::GameAssets, world::SpawnAreaContent};
+use crate::{
+    content::{AreaId, Areas, world_point},
+    dungeon::DungeonTarget,
+    loading::GameAssets,
+    world::SpawnAreaContent,
+};
 use bevy::prelude::*;
 
 /// Visual scene for the Crossing Inn cellar interior.
@@ -13,15 +19,10 @@ pub const INN_CELLAR_MODEL: &str = "models/inn_cellar.glb";
 /// Simplified static collision companion paired with [`INN_CELLAR_MODEL`].
 pub const INN_CELLAR_COLLISION_MODEL: &str = "models/inn_cellar_collision.glb";
 
-/// World-space origin of the Crossing Inn cellar, positioned so `ORIGIN + HATCH_EXIT_LOCAL`
-/// (`(-92.5, -10.0, 512.2)`) sits directly beneath `INN_CELLAR_HATCH` while staying well
-/// inside `WorldLayout::Campaign` recovery bounds and below the Nivalis Basin floor.
-pub const ORIGIN: Vec3 = Vec3::new(-92.5, -10.0, 510.0);
-
-/// Upper hatch vestibule floor height (local to [`ORIGIN`]).
+/// Upper hatch vestibule floor height (Area-local metres).
 pub const UPPER_FLOOR_Y_LOCAL: f32 = 0.0;
 
-/// Lower cellar vault floor height below the descent ramp (local to [`ORIGIN`]).
+/// Lower cellar vault floor height below the descent ramp (Area-local metres).
 pub const LOWER_FLOOR_Y_LOCAL: f32 = -1.2;
 
 /// Safe player landing position at the north rim of the overhead hatch shaft, facing north (`-Z`)
@@ -29,29 +30,29 @@ pub const LOWER_FLOOR_Y_LOCAL: f32 = -1.2;
 /// vestibule ceiling.
 pub const HATCH_LANDING_LOCAL: Vec3 = Vec3::new(0.0, UPPER_FLOOR_Y_LOCAL, 1.0);
 
-/// Return-prompt anchor directly beneath the overhead cellar hatch shaft (local to [`ORIGIN`]).
+/// Return-prompt anchor directly beneath the overhead cellar hatch shaft (Area-local metres).
 pub const HATCH_EXIT_LOCAL: Vec3 = Vec3::new(0.0, UPPER_FLOOR_Y_LOCAL, 2.2);
 
-/// Straight charge-lane anchor for the Charger roach introduction (local to [`ORIGIN`]).
+/// Straight charge-lane anchor for the Charger roach introduction (Area-local metres).
 pub const CHARGER_ANCHOR_LOCAL: Vec3 = Vec3::new(0.0, LOWER_FLOOR_Y_LOCAL, -15.0);
 
-/// Cold-storage fin gallery anchor for the Spitter roach introduction (local to [`ORIGIN`]),
+/// Cold-storage fin gallery anchor for the Spitter roach introduction (Area-local metres),
 /// clear of `Cold fin west-north` (`z = -25.0`) for a full roach collider footprint at any yaw.
 #[cfg(any(test, feature = "test-support"))]
 pub const SPITTER_ANCHOR_LOCAL: Vec3 = Vec3::new(-2.0, LOWER_FLOOR_Y_LOCAL, -26.4);
 
-/// Center of the final mixed-fight infestation vault (local to [`ORIGIN`]).
+/// Center of the final mixed-fight infestation vault (Area-local metres).
 pub const MIXED_FIGHT_CENTER_LOCAL: Vec3 = Vec3::new(0.0, LOWER_FLOOR_Y_LOCAL, -31.5);
 
-/// West flank Charger anchor in the infestation vault (local to [`ORIGIN`]).
+/// West flank Charger anchor in the infestation vault (Area-local metres).
 #[cfg(any(test, feature = "test-support"))]
 pub const MIXED_CHARGER_ANCHOR_LOCAL: Vec3 = Vec3::new(-4.5, LOWER_FLOOR_Y_LOCAL, -33.5);
 
-/// East flank Spitter anchor in the infestation vault (local to [`ORIGIN`]).
+/// East flank Spitter anchor in the infestation vault (Area-local metres).
 #[cfg(any(test, feature = "test-support"))]
 pub const MIXED_SPITTER_ANCHOR_LOCAL: Vec3 = Vec3::new(4.5, LOWER_FLOOR_Y_LOCAL, -34.0);
 
-/// Center-north ordinary roach anchor in the infestation vault (local to [`ORIGIN`]).
+/// Center-north ordinary roach anchor in the infestation vault (Area-local metres).
 #[cfg(any(test, feature = "test-support"))]
 pub const MIXED_ROACH_ANCHOR_LOCAL: Vec3 = Vec3::new(0.0, LOWER_FLOOR_Y_LOCAL, -33.5);
 
@@ -73,7 +74,12 @@ impl Plugin for InnCellarPlugin {
     }
 }
 
-fn spawn_interior(event: On<SpawnAreaContent>, assets: Res<GameAssets>, mut commands: Commands) {
+fn spawn_interior(
+    event: On<SpawnAreaContent>,
+    assets: Res<GameAssets>,
+    areas: Res<Areas>,
+    mut commands: Commands,
+) {
     if event.area != crate::world::AreaId::InnCellar {
         return;
     }
@@ -91,12 +97,12 @@ fn spawn_interior(event: On<SpawnAreaContent>, assets: Res<GameAssets>, mut comm
             "Climb to the storeroom",
         ),
         Name::new("Inn cellar return hatch"),
-        Transform::from_translation(ORIGIN + HATCH_EXIT_LOCAL),
+        Transform::from_translation(world_point(&areas, AreaId::InnCellar, HATCH_EXIT_LOCAL)),
     ));
-    spawn_interior_lights(&mut commands);
+    spawn_interior_lights(&mut commands, &areas);
 }
 
-fn spawn_interior_lights(commands: &mut Commands) {
+fn spawn_interior_lights(commands: &mut Commands, areas: &Areas) {
     let shaft = Color::srgb(1.0, 0.57, 0.28);
     let cold = Color::srgb(0.36, 0.64, 0.94);
     let deep = Color::srgb(0.30, 0.54, 0.84);
@@ -121,7 +127,7 @@ fn spawn_interior_lights(commands: &mut Commands) {
                 contact_shadows_enabled,
                 ..default()
             },
-            Transform::from_translation(ORIGIN + offset),
+            Transform::from_translation(world_point(areas, AreaId::InnCellar, offset)),
         ));
     }
 }

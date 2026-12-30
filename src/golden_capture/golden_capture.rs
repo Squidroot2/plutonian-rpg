@@ -24,9 +24,7 @@ use crate::{
     save::{EncounterId, RespawnClock, RunSave, SaveNotice, SaveSlot},
     ui::loot_ui::LootAction,
     world::{AreaId, WorldLayout},
-    worm_nest::{
-        INTERIOR_EXIT_LOCAL, ORIGIN, REVEAL_POINT_LOCAL, SURFACE_ENTRANCE, SURFACE_RETURN_LEDGE,
-    },
+    worm_nest::{INTERIOR_EXIT_LOCAL, REVEAL_POINT_LOCAL, SURFACE_ENTRANCE, SURFACE_RETURN_LEDGE},
 };
 use az::CheckedAs;
 use bevy::prelude::*;
@@ -186,10 +184,12 @@ fn capture_after_broodmother(save_dir: &Path) -> Result<(), String> {
     tap_key(&mut app, KeyCode::KeyE, "e");
     wait_for_playable_area(&mut app, AreaId::WormNest);
 
-    place_player(
-        &mut app,
-        ORIGIN + REVEAL_POINT_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
+    let reveal = crate::content::world_point(
+        app.world().resource::<crate::content::Areas>(),
+        AreaId::WormNest,
+        REVEAL_POINT_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
     );
+    place_player(&mut app, reveal);
     step_until(&mut app, 30, |world| {
         world
             .resource::<QuestJournal>()
@@ -212,10 +212,12 @@ fn capture_after_broodmother(save_dir: &Path) -> Result<(), String> {
     }
 
     // Return to the surface and sleep through Worm Nest renewal so disposables respawn.
-    place_player(
-        &mut app,
-        ORIGIN + INTERIOR_EXIT_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
+    let nest_exit = crate::content::world_point(
+        app.world().resource::<crate::content::Areas>(),
+        AreaId::WormNest,
+        INTERIOR_EXIT_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
     );
+    place_player(&mut app, nest_exit);
     tap_key(&mut app, KeyCode::KeyE, "e");
     wait_for_playable_area(&mut app, AreaId::NivalisBasin);
 
@@ -299,9 +301,14 @@ fn defeat_and_loot_in_nest(app: &mut App, encounter_id: &str) {
         .get::<Transform>(target)
         .expect("settled corpse pose")
         .translation;
+    let nest_origin = crate::content::world_point(
+        app.world().resource::<crate::content::Areas>(),
+        AreaId::WormNest,
+        Vec3::ZERO,
+    );
     place_player(
         app,
-        corpse_pos.with_y(ORIGIN.y + PLAYER_GROUND_OFFSET) + Vec3::Z * 1.4,
+        corpse_pos.with_y(nest_origin.y + PLAYER_GROUND_OFFSET) + Vec3::Z * 1.4,
     );
     assert_eq!(
         app.world().resource::<Nearby>().0,

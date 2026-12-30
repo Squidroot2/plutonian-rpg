@@ -148,6 +148,20 @@ pub struct ChamberBounds {
 }
 
 impl ChamberBounds {
+    pub(crate) fn from_local(
+        areas: &crate::content::Areas,
+        area: AreaId,
+        min: Vec2,
+        max: Vec2,
+    ) -> Self {
+        let min = crate::content::world_point(areas, area, Vec3::new(min.x, 0.0, min.y));
+        let max = crate::content::world_point(areas, area, Vec3::new(max.x, 0.0, max.y));
+        Self {
+            min_xz: Vec2::new(min.x, min.z),
+            max_xz: Vec2::new(max.x, max.z),
+        }
+    }
+
     pub fn contains(self, point: Vec2) -> bool {
         point.x >= self.min_xz.x
             && point.x <= self.max_xz.x
@@ -725,6 +739,7 @@ pub fn spawn_variant(
     id: EncounterId,
     class: EncounterClass,
     sawjaw_chamber: Option<&crate::content::SawjawChamber>,
+    areas: &crate::content::Areas,
 ) -> Entity {
     let entity = match definition.archetype() {
         EnemyArchetype::Worm => {
@@ -734,7 +749,7 @@ pub fn spawn_variant(
             crate::centiworm::spawn(commands, visuals, definition, home, area, class)
         }
         EnemyArchetype::GulletMoth => {
-            crate::gullet_moth::spawn(commands, visuals, definition, home, area, class)
+            crate::gullet_moth::spawn(commands, visuals, definition, home, area, class, areas)
         }
         EnemyArchetype::Sawjaw => {
             let chamber =
@@ -751,7 +766,7 @@ pub fn spawn_variant(
             )
         }
         EnemyArchetype::Broodmother => {
-            crate::broodmother::spawn(commands, visuals, definition, home, area, class)
+            crate::broodmother::spawn(commands, visuals, definition, home, area, class, areas)
         }
         EnemyArchetype::Roach => {
             crate::roach::spawn(commands, visuals, definition, home, area, class)
@@ -792,8 +807,11 @@ pub fn spawn_test_variant(
     area: AreaId,
     id: EncounterId,
     class: EncounterClass,
+    areas: &crate::content::Areas,
 ) -> Entity {
-    spawn_variant(commands, visuals, definition, home, area, id, class, None)
+    spawn_variant(
+        commands, visuals, definition, home, area, id, class, None, areas,
+    )
 }
 
 pub(crate) fn spawn_ground_melee(
@@ -1629,6 +1647,7 @@ pub(crate) mod tests {
     pub(crate) fn test_app_builder() -> App {
         let mut app = base_app(Duration::from_millis(20));
         app.init_resource::<WorldLayout>()
+            .insert_resource(crate::content::test_areas())
             .init_resource::<Dialogue>()
             .init_resource::<MovementInput>()
             // No meshes unless a test builds them, so returns head straight home.
