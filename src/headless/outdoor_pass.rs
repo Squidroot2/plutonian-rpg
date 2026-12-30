@@ -27,13 +27,13 @@ use bevy::input::ButtonState;
 /// One pass out of Nivalis Basin and the Area it leads to.
 pub(super) struct Pass {
     pub(super) area: AreaId,
-    pub(super) entrance: ShippedMouth,
+    pub(super) entrance: &'static str,
     /// Where to stand to take the entrance.
     pub(super) entrance_stand: Vec3,
     /// Player landing in the destination Area's local frame.
     pub(super) arrival_local: Vec3,
     pub(super) arrival_yaw: f32,
-    pub(super) exit: ShippedMouth,
+    pub(super) exit: &'static str,
     /// Where to stand at the destination Area's return mouth, in its local frame.
     pub(super) exit_stand_local: Vec3,
     pub(super) home: Vec3,
@@ -273,7 +273,7 @@ pub(super) fn assert_landed(app: &App, area: AreaId, expected: Vec3, yaw: f32) {
 }
 
 /// Stand at a pass mouth and take it with the interact key.
-pub(super) fn take_pass(app: &mut App, stand: Vec3, expected: ShippedMouth) {
+pub(super) fn take_pass(app: &mut App, stand: Vec3, expected: &str) {
     place_player(app, stand + Vec3::Y * (PLAYER_GROUND_OFFSET + 0.05));
     let world = app.world_mut();
     let entity = portal_entity(world, expected);
@@ -284,7 +284,7 @@ pub(super) fn take_pass(app: &mut App, stand: Vec3, expected: ShippedMouth) {
     assert_eq!(
         world.resource::<Nearby>().0.map(|(_, target)| target),
         Some(InteractionTarget::Portal(crate::content::ContentId::new(
-            expected.key
+            expected
         )))
     );
     tap_key(app, KeyCode::KeyE, "e");
@@ -613,15 +613,15 @@ fn assert_borders_shifted(
     }
 }
 
-fn portal_position(world: &mut World, expected: ShippedMouth) -> Vec3 {
+fn portal_position(world: &mut World, expected: &str) -> Vec3 {
     let mut query = world.query::<(&PortalMouth, &Transform)>();
     let positions: Vec<Vec3> = query
         .iter(world)
         .filter_map(|(mouth, transform)| {
-            (mouth.key.as_str() == expected.key).then_some(transform.translation)
+            (mouth.key.as_str() == expected).then_some(transform.translation)
         })
         .collect();
-    assert_eq!(positions.len(), 1, "{} spawns once", expected.key);
+    assert_eq!(positions.len(), 1, "{expected} spawns once");
     positions[0]
 }
 

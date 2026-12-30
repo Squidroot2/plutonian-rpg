@@ -201,7 +201,7 @@ mod tests {
     use crate::{
         clara_abbey::ClaraAbbeyPlugin,
         content::{AreaBackdropDefinition, AreaId},
-        dungeon::PortalMouth,
+        interaction::ReadableNotice,
         world::SurfaceKeyLight,
     };
     use bevy::platform::collections::HashMap;
@@ -408,14 +408,14 @@ mod tests {
 
             assert_eq!(sky_counts(app.world_mut()), expected, "{label}");
             if check_fixtures {
-                let has_portal = app
+                let has_fixture = app
                     .world_mut()
-                    .query::<&PortalMouth>()
+                    .query::<&ReadableNotice>()
                     .iter(app.world())
                     .next()
                     .is_some();
                 assert!(
-                    has_portal,
+                    has_fixture,
                     "{label}: non-sky Area fixtures still spawn without a backdrop"
                 );
             }

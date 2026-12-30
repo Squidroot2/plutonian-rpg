@@ -36,32 +36,8 @@ pub struct ClaraAbbeyPlugin;
 
 impl Plugin for ClaraAbbeyPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(spawn_surface_pass)
-            .add_observer(spawn_high_ice);
+        app.add_observer(spawn_high_ice);
     }
-}
-
-fn spawn_surface_pass(
-    event: On<SpawnAreaContent>,
-    assets: Res<GameAssets>,
-    mut commands: Commands,
-) {
-    if event.area != AreaId::NivalisBasin {
-        return;
-    }
-    if assets.area_scenes(AreaId::NivalisBasin).is_none() {
-        return;
-    }
-    commands.spawn((
-        SessionEntity,
-        crate::dungeon::PortalMouth::new(
-            crate::dungeon::ShippedMouth::CLARA_PASS_ENTRANCE,
-            crate::dialogue::NoticeId::ClaraPassObstructed,
-            "Take the high pass",
-        ),
-        Name::new("Clara pass"),
-        Transform::from_translation(PASS_MOUTH),
-    ));
 }
 
 fn spawn_high_ice(
@@ -76,20 +52,6 @@ fn spawn_high_ice(
     if assets.area_scenes(AreaId::ClaraAbbey).is_none() {
         return;
     }
-    commands.spawn((
-        SessionEntity,
-        crate::dungeon::PortalMouth::new(
-            crate::dungeon::ShippedMouth::CLARA_PASS_EXIT,
-            crate::dialogue::NoticeId::ClaraPassObstructed,
-            "Return to the Flats",
-        ),
-        Name::new("Clara pass return"),
-        Transform::from_translation(crate::content::world_point(
-            &areas,
-            AreaId::ClaraAbbey,
-            PASS_EXIT_LOCAL,
-        )),
-    ));
     commands.spawn((
         SessionEntity,
         Name::new("Clan hunting note"),

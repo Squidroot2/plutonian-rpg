@@ -4,11 +4,9 @@ use crate::{
     combat::{ActorDefeated, CombatSystems, Dead},
     content::{AreaId, Areas, LocationId, world_point},
     interaction::unobstructed,
-    loading::GameAssets,
     player::{PLAYER_GROUND_OFFSET, Player},
     quest::{self, QuestAction, QuestJournal},
     save::EncounterId,
-    world::{SessionEntity, SpawnAreaContent},
 };
 use avian3d::prelude::SpatialQuery;
 use bevy::prelude::*;
@@ -75,25 +73,11 @@ pub fn surface_return_probe() -> Vec3 {
     SURFACE_RETURN_LEDGE + Vec3::Y * SURFACE_RETURN_PROBE_HEIGHT
 }
 
-/// Spawn the surface descent target at the hidden cove burrow.
-pub(crate) fn spawn_surface_entrance(commands: &mut Commands) {
-    commands.spawn((
-        SessionEntity,
-        crate::dungeon::PortalMouth::new(
-            crate::dungeon::ShippedMouth::WORM_NEST_ENTRANCE,
-            crate::dialogue::NoticeId::WormNestBurrowObstructed,
-            "Descend into the Worm Nest",
-        ),
-        Name::new("Worm Nest entrance"),
-        Transform::from_translation(SURFACE_ENTRANCE),
-    ));
-}
-
 pub struct WormNestPlugin;
 
 impl Plugin for WormNestPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(spawn_interior).add_systems(
+        app.add_systems(
             Update,
             // Keep player-hit credit, sight, and defeat in their chain order inside React,
             // which runs after damage/death resolution and before ExperienceUpdates.
@@ -155,28 +139,4 @@ fn record_broodmother_defeat(
             journal.record(QuestAction::DefeatedBroodmother);
         }
     }
-}
-
-fn spawn_interior(
-    event: On<SpawnAreaContent>,
-    assets: Res<GameAssets>,
-    areas: Res<Areas>,
-    mut commands: Commands,
-) {
-    if event.area != crate::world::AreaId::WormNest {
-        return;
-    }
-    if assets.area_scenes(crate::world::AreaId::WormNest).is_none() {
-        return;
-    }
-    commands.spawn((
-        SessionEntity,
-        crate::dungeon::PortalMouth::new(
-            crate::dungeon::ShippedMouth::WORM_NEST_EXIT,
-            crate::dialogue::NoticeId::WormNestBurrowObstructed,
-            "Climb to the surface",
-        ),
-        Name::new("Worm Nest return shaft"),
-        Transform::from_translation(world_point(&areas, AreaId::WormNest, INTERIOR_EXIT_LOCAL)),
-    ));
 }

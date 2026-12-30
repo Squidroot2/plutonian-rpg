@@ -2,7 +2,7 @@ use super::{OutputDir, SETTLE_FRAMES, ShotStep, capture_to, place_player};
 use crate::{
     camera::Orbit,
     content::Areas,
-    dungeon::{PortalMouth, ShippedMouth, UseDungeonTarget},
+    dungeon::{PortalMouth, UseDungeonTarget},
     interaction::pointer_click,
     player::{Dodge, Player},
     player_menu::{MenuTab, PlayerMenu},
@@ -162,7 +162,7 @@ fn advance_after_room(drive: &mut WormNestShotDrive, filter: &SpatialQueryFilter
             .targets
             .iter()
             .find_map(|(entity, target)| {
-                (target.key.as_str() == ShippedMouth::WORM_NEST_ENTRANCE.key).then_some(entity)
+                (target.key.as_str() == "worm_nest_entrance").then_some(entity)
             })
             .expect("the Nivalis Basin cove has its entrance");
         drive.commands.trigger(UseDungeonTarget(entrance));

@@ -8,7 +8,7 @@ use super::{
 use crate::{
     camera::Orbit,
     content::Areas,
-    dungeon::{PortalMouth, ShippedMouth, UseDungeonTarget},
+    dungeon::{PortalMouth, UseDungeonTarget},
     experience::ExperienceNotice,
     player::{Dodge, Player},
     player_menu::{MenuTab, PlayerMenu},
@@ -49,7 +49,7 @@ impl Shot {
 /// Everything that differs between one outdoor Area's captures and another's.
 pub(super) struct Tour {
     pub(super) area: AreaId,
-    pub(super) entrance: ShippedMouth,
+    pub(super) entrance: &'static str,
     /// Views in Nivalis Basin before crossing, in that Area's local coordinates.
     pub(super) surface: &'static [Shot],
     pub(super) shots: &'static [Shot],
@@ -136,7 +136,7 @@ pub(super) fn drive(mut drive: OutdoorAreaDrive) {
                     .targets
                     .iter()
                     .find_map(|(entity, target)| {
-                        (target.key.as_str() == tour.entrance.key).then_some(entity)
+                        (target.key.as_str() == tour.entrance).then_some(entity)
                     })
                     .expect("Nivalis Basin has the mouth of this border");
                 drive.commands.trigger(UseDungeonTarget(pass));

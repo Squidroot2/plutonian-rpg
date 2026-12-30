@@ -81,6 +81,12 @@ Use `///` comments where callers need a contract, invariant, or lifecycle,
 and explain why an ordering or threshold matters when the code alone does not show it.
 Handle expected failures explicitly, and use `expect` to name the violated invariant.
 
+## Unfinished work must be tracked
+
+Any unused code, `todo!()`, or `TODO` comment must cite an open GitHub issue number in the `todo!` string or adjacent comment so follow-on work is tracked.
+
+# Test Standards
+
 ## Don't test exact values
 
 Tests must not assert that a tunable constant or catalog field equals a hardcoded value;
@@ -90,6 +96,11 @@ layout pixels, colors, prose sentences, animation clip names, frame numbers, ent
 
 - Bad: "Item requires strength 5" / `node.bottom == px(10)` / full dialogue sentence / "health is `58.0` at rank 50".
 - Good: "Background has enough strength to equip starting weapon" / stamina bar shows while spending and hides when full / reply or topic ID matches / damage scales by the catalog-defined amount.
+
+When refactoring, it may be helpful to write tests for exact values. 
+Use this only as a temporary check to know that a specific change did not change functionality. 
+Do not commit these temporary tests. 
+Remove or rework them before committing. 
 
 ## Prefer headless over smoke tests
 
@@ -119,11 +130,7 @@ keeping one representative row per distinct code path and parameterizing fixture
 Do not spend tests on guarantees already provided by construction, the type system, or one-line pure functions
 (getters, bool-to-enum mappings, arg-parser field reflection, constructor read-backs).
 Round-trip tests belong at the layer that owns the format: one kitchen-sink save round-trip plus focused edge cases (empty selection, unknown IDs, loaded chambers).
-Do not assert optimizations (idle frames doing nothing, unchanged ticks, skipped reformats) unless pinning a named regression mechanism such as [change-detection hygiene](#change-detection-hygiene-for-per-frame-systems) with a comment explaining it.
-When auditing or trimming tests, delete first:
-remove a test whose only claim repeats shipped data, implementation details, or another test,
-and drop any local setup it leaves unused.
-Reserve a typed negative fixture for an invariant that the type system and shipped-catalog validators cannot reject on their own.
+Do not assert optimizations (idle frames doing nothing, unchanged ticks, skipped reformats).
 
 ## Load shipped data at runtime in tests
 
@@ -144,6 +151,19 @@ never hardcoded frame counts tuned to current catalog numbers.
 Mutate parsed data in fixtures — never string-replace RON or TOML text, which fails silently if the text changes.
 Assert on state exposed by the seam (phase, selection, counts, saved fields), not internal indices or entity IDs.
 
-## Unfinished work must be tracked
+## Bad Tests are worse than no tests
 
-Any unused code, `todo!()`, or `TODO` comment must cite an open GitHub issue number in the `todo!` string or adjacent comment so follow-on work is tracked.
+Every single test we write needs to be compiled and executed during CI. 
+We also need to update tests when the invariants, or assumptions about invariants, change. 
+Because of this, be mindful when writing tests and do not write tests just for the sake of it. 
+
+Following the [testing guidance](#test-standards) will keep tests to a high quality. 
+If you can't write a high quality test, do not write a low quality test. 
+
+Do not write a test that is more likely to break from an intended change than catch an actual bug. 
+Not every function needs a test and its OK to lack coverage when the alternative is to write a fragile test. 
+
+Do not be afraid to delete tests that broke during your implementation. 
+Even its easy to fix, if it has to be changed frequently and never catches any bugs, its not worth keeping. 
+Always remove a test whose only claim repeats shipped data, implementation details, or another test.
+

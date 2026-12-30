@@ -6,9 +6,7 @@ use crate::{
     combat::{Dead, Health, Hit},
     content::ContentId,
     dialogue::{Dialogue, DialogueCatalog, NoticeId},
-    dungeon::{
-        ArchiveGate, DungeonProgress, DungeonTarget, HATCH, RELAY_LANDING_OFFSET, ShippedMouth,
-    },
+    dungeon::{ArchiveGate, DungeonProgress, DungeonTarget, HATCH, RELAY_LANDING_OFFSET},
     experience::{Experience, ExperienceNotice, ExperienceReward, test_support::earned},
     headless_harness::{
         LevelGains, click_allocation_control, open_allocation_at_bed, record_level_gains,
@@ -37,6 +35,7 @@ const HUSHCAP: EncounterId = EncounterId::Added(ContentId::new("relay_archive_hu
 #[test]
 pub(super) fn old_relay_hatch_gate_and_log_follow_quest_progression() {
     let mut app = playing_game();
+    assert_surface_relay_hatch(&mut app);
     place_player(&mut app, HATCH + Vec3::new(0.0, 0.1, 1.35));
     assert!(matches!(
         app.world().resource::<Nearby>().0,
@@ -84,6 +83,7 @@ pub(super) fn old_relay_hatch_gate_and_log_follow_quest_progression() {
     );
     let relay_origin = super::area_origin(app.world(), AreaId::OldRelay);
     assert!((relay_landing.y - (relay_origin.y + 0.9)).abs() < 0.1);
+    assert_interior_relay_hatch(&mut app, relay_origin);
     assert_eq!(
         gate_passage(&mut app),
         Some(
@@ -357,6 +357,60 @@ fn plain_sleep_through_the_tent_menu_completes_rest_before_the_relay_without_spe
 
 const TENT_BED_APPROACH: Vec3 = Vec3::new(9.45, 0.08, -3.55);
 
+fn assert_surface_relay_hatch(app: &mut App) {
+    let world = app.world_mut();
+    let (surface_hatch, children) = world
+        .query::<(Entity, &DungeonTarget, &Children)>()
+        .iter(world)
+        .find_map(|(entity, target, children)| {
+            (*target == DungeonTarget::Hatch).then_some((entity, children.len()))
+        })
+        .expect("surface Relay hatch spawns with lid, ring, and handle children");
+    assert_eq!(children, 3);
+    assert!(
+        world
+            .get::<crate::world::AreaMember>(surface_hatch)
+            .is_some()
+    );
+}
+
+fn assert_interior_relay_hatch(app: &mut App, relay_origin: Vec3) {
+    let world = app.world_mut();
+    let expected_label = world
+        .resource::<crate::content::Areas>()
+        .transition_ends_in(AreaId::OldRelay)
+        .find_map(|(end, _)| {
+            if end.portal.as_str() != "exit" {
+                return None;
+            }
+            match &end.mouth.interaction {
+                crate::content::MouthInteraction::Ordinary { label, .. } => Some(label.clone()),
+                crate::content::MouthInteraction::Hook(_) => None,
+            }
+        })
+        .expect("Old Relay exit mouth has an authored ordinary label");
+    let (return_hatch, children, label, transform) = world
+        .query::<(Entity, &crate::dungeon::PortalMouth, &Children, &Transform)>()
+        .iter(world)
+        .find_map(|(entity, mouth, children, transform)| {
+            (mouth.key.as_str() == "exit").then_some((
+                entity,
+                children.len(),
+                mouth.label.clone(),
+                *transform,
+            ))
+        })
+        .expect("interior Relay return hatch spawns with lid, ring, and handle children");
+    assert_eq!(children, 3);
+    assert_eq!(label, expected_label);
+    assert!(
+        world
+            .get::<crate::world::AreaMember>(return_hatch)
+            .is_some()
+    );
+    assert!((transform.translation.y - relay_origin.y).abs() < 0.25);
+}
+
 fn assert_notice(world: &World, id: crate::dialogue::NoticeId) {
     assert_eq!(
         world.resource::<Dialogue>().text(),
@@ -509,7 +563,7 @@ fn loot(app: &mut App, entity: Entity, offset: Vec3, item: ItemKind) {
 }
 
 fn leave_and_revisit_relay(app: &mut App) {
-    super::use_portal(app, ShippedMouth::EXIT);
+    super::use_portal(app, "exit");
     super::wait_for_transfer(app, AreaId::NivalisBasin);
     assert_eq!(
         app.world().actor_data::<Player>().area,

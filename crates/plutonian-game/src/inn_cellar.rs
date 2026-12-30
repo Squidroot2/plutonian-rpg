@@ -6,12 +6,6 @@
 //! Permanent infestation placements live in `data/world/catalog.placement.ron`;
 //! the inn hunt's defeat requirements name them in `data/quests/frontier.quest.ron`.
 
-use crate::{
-    content::{AreaId, Areas, world_point},
-    dungeon::DungeonTarget,
-    loading::GameAssets,
-    world::SpawnAreaContent,
-};
 use bevy::prelude::*;
 
 /// Visual scene for the Crossing Inn cellar interior.
@@ -56,47 +50,8 @@ pub const MIXED_SPITTER_ANCHOR_LOCAL: Vec3 = Vec3::new(4.5, LOWER_FLOOR_Y_LOCAL,
 #[cfg(any(test, feature = "test-support"))]
 pub const MIXED_ROACH_ANCHOR_LOCAL: Vec3 = Vec3::new(0.0, LOWER_FLOOR_Y_LOCAL, -33.5);
 
-/// Spawn the surface cellar hatch target inside the inn's east storeroom.
-pub(crate) fn spawn_surface_entrance(commands: &mut Commands) {
-    commands.spawn((
-        crate::world::SessionEntity,
-        DungeonTarget::InnCellarEntrance,
-        Name::new("Inn cellar hatch"),
-        Transform::from_translation(crate::crossing::INN_CELLAR_HATCH),
-    ));
-}
-
 pub struct InnCellarPlugin;
 
 impl Plugin for InnCellarPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_observer(spawn_interior);
-    }
-}
-
-fn spawn_interior(
-    event: On<SpawnAreaContent>,
-    assets: Res<GameAssets>,
-    areas: Res<Areas>,
-    mut commands: Commands,
-) {
-    if event.area != crate::world::AreaId::InnCellar {
-        return;
-    }
-    if assets
-        .area_scenes(crate::world::AreaId::InnCellar)
-        .is_none()
-    {
-        return;
-    }
-    commands.spawn((
-        crate::world::SessionEntity,
-        crate::dungeon::PortalMouth::new(
-            crate::dungeon::ShippedMouth::INN_CELLAR_EXIT,
-            crate::dialogue::NoticeId::InnCellarHatchObstructed,
-            "Climb to the storeroom",
-        ),
-        Name::new("Inn cellar return hatch"),
-        Transform::from_translation(world_point(&areas, AreaId::InnCellar, HATCH_EXIT_LOCAL)),
-    ));
+    fn build(&self, _app: &mut App) {}
 }

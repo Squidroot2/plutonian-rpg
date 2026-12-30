@@ -540,7 +540,7 @@ pub(super) fn failed_preparation_and_duplicate_requests_keep_the_resident_run_co
             .resource::<crate::world::transfer::Transfer>()
             .busy()
     );
-    use_portal(&mut app, ShippedMouth::EXIT);
+    use_portal(&mut app, "exit");
     let player = app.world().player_entity();
     let catalog = crate::content::test_statuses();
     let slow = catalog
@@ -595,7 +595,7 @@ fn a_wound_taken_after_a_checkpoint_first_visit_survives_a_failed_transfer_back(
     power_relay(app.world_mut());
     use_dungeon(&mut app, DungeonTarget::Hatch);
     wait_for_transfer(&mut app, AreaId::OldRelay);
-    use_portal(&mut app, ShippedMouth::EXIT);
+    use_portal(&mut app, "exit");
     wait_for_transfer(&mut app, AreaId::NivalisBasin);
     let bed = tent_bed(app.world_mut());
     app.world_mut().write_message(SaveAtBed::new(bed));
@@ -614,7 +614,7 @@ fn a_wound_taken_after_a_checkpoint_first_visit_survives_a_failed_transfer_back(
     assert_eq!(health.current(), health.maximum(), "seeded at full pools");
     let wounded = health.maximum() - 1.0;
     health.set_current(wounded);
-    use_portal(&mut app, ShippedMouth::EXIT);
+    use_portal(&mut app, "exit");
     wait_for_transfer(&mut app, AreaId::NivalisBasin);
 
     let departed = instance(app.world_mut(), AreaId::NivalisBasin);
@@ -1035,7 +1035,7 @@ fn transfer_rollback_preserves_statuses_and_success_discards_them() {
     );
     assert_meal_pools_checkpoint(app.world(), player, &seeded);
 
-    use_portal(&mut app, ShippedMouth::EXIT);
+    use_portal(&mut app, "exit");
     wait_for_transfer(&mut app, AreaId::NivalisBasin);
     let final_nemi = nemi_entity(app.world_mut());
     assert!(

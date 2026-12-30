@@ -6,8 +6,6 @@
 //! (`+X`), so the whole Area continues the way the player was already walking.
 
 use crate::{
-    dialogue::NoticeId,
-    dungeon::{PortalMouth, ShippedMouth},
     loading::GameAssets,
     world::{AreaId, SessionEntity, SpawnAreaContent, WorldLayout},
 };
@@ -64,30 +62,9 @@ pub struct TrapperRidgePlugin;
 
 impl Plugin for TrapperRidgePlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(spawn_surface_pass)
-            .add_observer(spawn_ridge)
+        app.add_observer(spawn_ridge)
             .add_systems(Update, (bind_rig_visuals, show_rig_state).chain());
     }
-}
-
-fn spawn_surface_pass(
-    event: On<SpawnAreaContent>,
-    assets: Res<GameAssets>,
-    mut commands: Commands,
-) {
-    if event.area != AreaId::NivalisBasin || assets.area_scenes(AreaId::NivalisBasin).is_none() {
-        return;
-    }
-    commands.spawn((
-        SessionEntity,
-        PortalMouth::new(
-            ShippedMouth::TRAPPER_PASS_ENTRANCE,
-            NoticeId::TrapperPassObstructed,
-            "Take the sled cutting",
-        ),
-        Name::new("Trapper pass"),
-        Transform::from_translation(PASS_MOUTH),
-    ));
 }
 
 fn spawn_ridge(
@@ -114,20 +91,6 @@ fn spawn_ridge(
             CAMP_BENCH_LOCAL,
         )],
     );
-    commands.spawn((
-        SessionEntity,
-        PortalMouth::new(
-            ShippedMouth::TRAPPER_PASS_EXIT,
-            NoticeId::TrapperPassObstructed,
-            "Return to the Flats",
-        ),
-        Name::new("Trapper pass return"),
-        Transform::from_translation(crate::content::world_point(
-            &areas,
-            AreaId::TrapperRidge,
-            PASS_EXIT_LOCAL,
-        )),
-    ));
     commands.spawn((
         SessionEntity,
         SnareRig::default(),
