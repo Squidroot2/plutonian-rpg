@@ -29,7 +29,7 @@ use crate::{
     equipment::{Equipment, bind_equipment_attachments},
     experience::ExperienceReward,
     guard::{StrikeState, advance_strike, choose_strike, gait_for},
-    hostility::{DefenseGroup, Faction, Hostility, RaiseAlarm},
+    hostility::{DefenseGroup, Hostility, RaiseAlarm},
     interaction::{CorpseLoot, InteractionSystems},
     inventory::Inventory,
     loading::{GameAssets, PendingScene, scene_ready},
@@ -49,26 +49,8 @@ use crate::{
 use avian3d::prelude::*;
 use bevy::{gltf::Gltf, prelude::*};
 
-/// The story hunting camp beyond Clara Abbey: consequential, so its
-/// alarm, deaths, and corpses persist for the rest of the run.
-pub const HUNTING_CAMP_GROUP: DefenseGroup = DefenseGroup::new(
-    ContentId::new("clan_hunting_camp"),
-    Faction::Clan,
-    AreaId::ClaraAbbey,
-    EncounterClass::Consequential,
-    false,
-);
-
-/// A disposable open-ice Clan patrol: its alarm is forgotten when its
-/// Area renews, exactly like its members' bodies.
-/// Patrols engage on sight, unlike the story camp's confrontation.
-pub const BASIN_PATROL_GROUP: DefenseGroup = DefenseGroup::new(
-    ContentId::new("clan_basin_patrol"),
-    Faction::Clan,
-    AreaId::NivalisBasin,
-    EncounterClass::Disposable,
-    true,
-);
+/// The story hunting camp beyond Clara Abbey and the disposable Basin patrol.
+pub use plutonian_content::{BASIN_PATROL_GROUP, HUNTING_CAMP_GROUP};
 
 const CRYSTAL_BOLT: ContentId = CLAN_CASTER_POWERS[0];
 const HEAL: ContentId = CLAN_CASTER_POWERS[1];

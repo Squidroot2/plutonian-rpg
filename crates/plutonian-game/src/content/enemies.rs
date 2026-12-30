@@ -1,7 +1,6 @@
 use super::{
-    Catalog, ContentId, GearEntry, Items, LoadoutPlan, StackPolicy,
-    loadout::{loadout_ranks, materialize_loadout},
-    npcs::Ranks,
+    ActorRanks, Catalog, ContentId, GearEntry, Items, LoadoutPlan, StackPolicy,
+    loadout::{attribute_ranks, materialize_loadout},
     plan_loadout, positive,
 };
 use crate::{
@@ -257,14 +256,14 @@ enum Behavior {
         leash_m: f32,
         heal_below_health_fraction: f32,
         recovery_seconds: f32,
-        attributes: Ranks,
+        attributes: ActorRanks,
         equipment: Vec<GearEntry>,
     },
     ClanHunter {
         speed_mps: f32,
         sight_m: f32,
         leash_m: f32,
-        attributes: Ranks,
+        attributes: ActorRanks,
         equipment: Vec<GearEntry>,
     },
 }
@@ -442,10 +441,10 @@ impl EnemyDefinition {
             } => (attributes, equipment),
             _ => unreachable!("only Clan fighters carry an authored loadout"),
         };
-        let ranks = attributes.build()?;
+        let ranks = attribute_ranks(attributes)?;
         let plan = plan_loadout(
             equipment,
-            loadout_ranks(&ranks),
+            attributes.loadout(),
             &[],
             items,
             "equipment",

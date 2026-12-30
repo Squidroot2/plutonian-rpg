@@ -1,5 +1,5 @@
 use super::read_shipped;
-use crate::{Backgrounds, Items, Powers, Recipes, Shops, Statuses};
+use crate::{Backgrounds, Items, Npcs, Powers, Recipes, Shops, Statuses};
 
 /// The shipped Power catalog.
 pub fn test_powers() -> &'static Powers {
@@ -69,6 +69,13 @@ pub fn test_backgrounds() -> &'static Backgrounds {
             .expect("bundled background catalog is valid");
         backgrounds
     })
+}
+
+/// The shipped NPC catalog, validated against the shipped items.
+pub fn test_npcs() -> Npcs {
+    let npcs: Npcs = read_shipped();
+    npcs.validate(test_items()).expect("NPC loadouts validate");
+    npcs
 }
 
 /// An authored item entry that no shipped catalog carries, for variant catalogs.

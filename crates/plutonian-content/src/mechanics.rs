@@ -5,6 +5,8 @@ use strum::VariantArray;
 
 /// Lowest permanent attribute rank an actor or requirement may name.
 pub const MIN_RANK: u8 = 1;
+/// Baseline permanent attribute rank when an entry omits a rank.
+pub const DEFAULT_RANK: u8 = 10;
 /// Highest permanent attribute rank an actor or requirement may name.
 pub const MAX_RANK: u8 = 100;
 

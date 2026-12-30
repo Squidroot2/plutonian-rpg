@@ -2533,24 +2533,12 @@ pub(crate) struct PlayerHitQuestActionSystems;
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct QuestActionOnPlayerHit(pub QuestAction);
 
-/// A quest fact an NPC catalog entry may record on a confirmed player hit.
-///
-/// This is a closed set, not a free choice of [`QuestAction`]: a variant is
-/// added only when a hit-triggered journal effect exists for catalogued
-/// actors to reuse, so authoring a hit reaction can never expose arbitrary
-/// journal mutation.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
-#[serde(rename_all = "snake_case")]
-pub enum HitQuestAction {
-    /// Attacking the actor fails the keeper quest, as attacking Nemi does.
-    AttackedNemi,
-}
+pub use plutonian_content::HitQuestAction;
 
-impl HitQuestAction {
-    pub(crate) const fn quest_action(self) -> QuestAction {
-        match self {
-            Self::AttackedNemi => QuestAction::AttackedNemi,
-        }
+/// Map a closed catalog hit-action identity to its runtime quest action.
+pub(crate) const fn hit_quest_action(action: HitQuestAction) -> QuestAction {
+    match action {
+        HitQuestAction::AttackedNemi => QuestAction::AttackedNemi,
     }
 }
 

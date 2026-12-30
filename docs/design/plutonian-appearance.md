@@ -131,10 +131,10 @@ with eye and nacre colours checked against every skin.
 ## Implementation
 
 The shared profile and its style registries live in
-[`crates/plutonian-game/src/content/plutonian_appearance.rs`](../../crates/plutonian-game/src/content/plutonian_appearance.rs),
+[`crates/plutonian-content/src/appearance.rs`](../../crates/plutonian-content/src/appearance.rs),
 and the player's choice in [`crates/plutonian-game/src/player/player.rs`](../../crates/plutonian-game/src/player/player.rs).
 Player heights and swatches live in
-[`crates/plutonian-game/src/content/appearance_swatches.rs`](../../crates/plutonian-game/src/content/appearance_swatches.rs).
+[`crates/plutonian-content/src/appearance_swatches.rs`](../../crates/plutonian-content/src/appearance_swatches.rs).
 The character creation screen lives in
 [`crates/plutonian-ui/src/title/creation.rs`](../../crates/plutonian-ui/src/title/creation.rs),
 with its preview in [`creation_preview.rs`](../../crates/plutonian-ui/src/title/creation_preview.rs).
