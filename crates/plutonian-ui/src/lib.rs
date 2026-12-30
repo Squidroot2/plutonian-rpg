@@ -11,6 +11,7 @@ pub mod lantern_tips;
 pub mod level_up;
 pub mod loot_ui;
 pub mod map_ui;
+mod menu_input;
 pub mod menu_ui;
 mod model_stage;
 pub mod orbit_ui;

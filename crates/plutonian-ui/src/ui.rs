@@ -1,6 +1,7 @@
 use super::{
-    consumable_hud, death_screen, dialogue_ui, menu_ui, power_hud, quest_hud, ranged_hud, sleep,
-    title,
+    consumable_hud, death_screen, dialogue_ui,
+    menu_input::{MenuOwner, MenuShortcuts, PlayerMenuAdapter, playing_owner},
+    menu_ui, power_hud, quest_hud, ranged_hud, sleep, title,
 };
 use strum::VariantArray;
 
@@ -715,13 +716,11 @@ pub(crate) fn pause(
     bindings: Res<Keybinds>,
     state: Res<State<GameState>>,
     mut next: ResMut<NextState<GameState>>,
-    mut dialogue: ResMut<Dialogue>,
+    dialogue: Res<Dialogue>,
     settings: Option<Res<SettingsMenu>>,
     picker: Option<Res<SavePicker>>,
     confirm: Option<Res<PauseConfirm>>,
-    log: Option<ResMut<PlayerMenu>>,
-    drop_prompt: Option<ResMut<crate::inventory_ui::InventoryUiState>>,
-    skill_tree: Option<ResMut<crate::character_ui::SkillTreeOpen>>,
+    mut player_menu: PlayerMenuAdapter,
 ) {
     if !matches!(*next, NextState::Unchanged)
         || settings.is_some_and(|menu| menu.is_open())
@@ -730,41 +729,25 @@ pub(crate) fn pause(
     {
         return;
     }
-    if *state.get() == GameState::Playing
-        && !dialogue.is_open()
-        && let Some(mut menu) = log
-    {
-        let tab = keys.just_pressed(KeyCode::Tab);
-        let inventory = bindings.just_pressed(Control::Inventory, &keys);
-        let quest_log = bindings.just_pressed(Control::QuestLog, &keys);
-        let map = bindings.just_pressed(Control::Map, &keys);
-        let equipment = bindings.just_pressed(Control::Equipment, &keys);
-        let character = bindings.just_pressed(Control::Character, &keys);
-        let powers = bindings.just_pressed(Control::Powers, &keys);
-        let escape = keys.just_pressed(KeyCode::Escape);
-        if escape
-            && menu.is_on(plutonian_game::player_menu::MenuTab::Inventory)
-            && drop_prompt.is_some_and(|mut ui| ui.cancel_modal())
-        {
+    if *state.get() == GameState::Playing {
+        let owner = playing_owner(dialogue.is_open(), player_menu.owner());
+        match owner {
+            MenuOwner::Dialogue | MenuOwner::Blocked => return,
+            MenuOwner::PlayerOverlay(_) => {
+                if keys.just_pressed(KeyCode::Escape) {
+                    player_menu.back(owner);
+                }
+                return;
+            }
+            MenuOwner::PlayerPage(_) | MenuOwner::World => (),
+        }
+
+        let shortcuts = MenuShortcuts::read(&keys, &bindings);
+        if !shortcuts.escape() && shortcuts.tab() && player_menu.cycle_tab(&keys) {
             return;
         }
-        if escape
-            && let Some(mut tree) = skill_tree
-            && tree.0
-        {
-            tree.0 = false;
-            return;
-        }
-        // Avoid marking the menu changed on frames without a shortcut.
-        let shortcut_pressed =
-            tab || inventory || quest_log || map || equipment || character || powers || escape;
-        if (!escape && tab && menu.cycle_tab(&keys))
-            || (shortcut_pressed
-                && menu.shortcuts(
-                    tab, inventory, quest_log, map, equipment, character, powers, escape,
-                ))
-            || menu.is_open()
-        {
+        let page_is_open = matches!(owner, MenuOwner::PlayerPage(_));
+        if (shortcuts.any_pressed() && player_menu.shortcuts(shortcuts)) || page_is_open {
             return;
         }
     }
@@ -776,7 +759,6 @@ pub(crate) fn pause(
             ))
     {
         match state.get() {
-            GameState::Playing if dialogue.is_open() => dialogue.request_close(),
             GameState::Playing => next.set(GameState::Paused),
             GameState::Paused
             | GameState::Looting
@@ -1342,6 +1324,7 @@ mod tests {
     use super::*;
     use bevy::{state::app::StatesPlugin, time::TimeUpdateStrategy};
     use plutonian_game::combat::{CombatPlugin, Hit};
+    use plutonian_game::player_menu::MenuTab;
     use std::time::Duration;
 
     /// Owns a unique temporary save directory for one pause-menu test.
@@ -1831,8 +1814,6 @@ mod tests {
 
     #[test]
     fn keyboard_cycles_to_and_from_map_and_reopens_it_after_escape() {
-        use plutonian_game::player_menu::MenuTab;
-
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatesPlugin))
             .insert_state(GameState::Playing)
@@ -1847,17 +1828,33 @@ mod tests {
         app.update();
         assert!(app.world().resource::<PlayerMenu>().is_on(MenuTab::Quest));
 
-        for (reverse, tab) in [
-            (true, MenuTab::Map),
-            (false, MenuTab::Quest),
-            (true, MenuTab::Map),
+        for tab in [
+            MenuTab::Inventory,
+            MenuTab::Equipment,
+            MenuTab::Character,
+            MenuTab::Powers,
+            MenuTab::Map,
+            MenuTab::Quest,
         ] {
             press_pause_key(&mut app, KeyCode::Tab);
             let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
             keys.press(KeyCode::ControlLeft);
-            if reverse {
-                keys.press(KeyCode::ShiftLeft);
-            }
+            app.update();
+            assert!(app.world().resource::<PlayerMenu>().is_on(tab));
+        }
+
+        for tab in [
+            MenuTab::Map,
+            MenuTab::Powers,
+            MenuTab::Character,
+            MenuTab::Equipment,
+            MenuTab::Inventory,
+            MenuTab::Quest,
+        ] {
+            press_pause_key(&mut app, KeyCode::Tab);
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.press(KeyCode::ControlLeft);
+            keys.press(KeyCode::ShiftLeft);
             app.update();
             assert!(app.world().resource::<PlayerMenu>().is_on(tab));
         }
@@ -1870,13 +1867,63 @@ mod tests {
         );
         press_pause_key(&mut app, KeyCode::Tab);
         app.update();
-        assert!(app.world().resource::<PlayerMenu>().is_on(MenuTab::Map));
+        assert!(app.world().resource::<PlayerMenu>().is_on(MenuTab::Quest));
+    }
+
+    #[test]
+    fn player_overlay_consumes_shortcuts_and_escape_dismisses_one_layer() {
+        use crate::character_ui::SkillTreeOpen;
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin))
+            .insert_state(GameState::Playing)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Keybinds>()
+            .init_resource::<Dialogue>()
+            .init_resource::<PlayerMenu>()
+            .init_resource::<SkillTreeOpen>()
+            .add_systems(PreUpdate, pause.in_set(PauseInputSystems))
+            .add_systems(Last, menu_ui::close);
+        app.world_mut()
+            .resource_mut::<PlayerMenu>()
+            .show(MenuTab::Character);
+        app.world_mut().resource_mut::<SkillTreeOpen>().0 = true;
+
+        press_pause_key(&mut app, KeyCode::Tab);
+        app.update();
+        press_pause_key(&mut app, KeyCode::KeyM);
+        app.update();
+        assert!(
+            app.world()
+                .resource::<PlayerMenu>()
+                .is_on(MenuTab::Character)
+        );
+        assert!(app.world().resource::<SkillTreeOpen>().0);
+
+        press_pause_key(&mut app, KeyCode::Escape);
+        app.update();
+        assert!(
+            app.world()
+                .resource::<PlayerMenu>()
+                .is_on(MenuTab::Character)
+        );
+        assert!(!app.world().resource::<SkillTreeOpen>().0);
+        assert_eq!(
+            app.world().resource::<State<GameState>>().get(),
+            &GameState::Playing
+        );
+
+        press_pause_key(&mut app, KeyCode::Escape);
+        app.update();
+        assert!(!app.world().resource::<PlayerMenu>().is_open());
+        assert_eq!(
+            app.world().resource::<State<GameState>>().get(),
+            &GameState::Playing
+        );
     }
 
     #[test]
     fn menu_shortcuts_open_switch_and_close_their_tabs() {
-        use plutonian_game::player_menu::MenuTab;
-
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatesPlugin))
             .insert_state(GameState::Playing)

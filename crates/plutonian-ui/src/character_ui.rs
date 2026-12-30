@@ -116,6 +116,20 @@ pub struct CharacterPane(pub CharacterSubtab);
 #[derive(Resource, Default, Debug, PartialEq, Eq)]
 pub struct SkillTreeOpen(pub bool);
 
+impl SkillTreeOpen {
+    pub(crate) fn active_overlay(&self) -> bool {
+        self.0
+    }
+
+    pub(crate) fn cancel_modal(&mut self) -> bool {
+        if !self.0 {
+            return false;
+        }
+        self.0 = false;
+        true
+    }
+}
+
 /// Root of the full-screen skill tree overlay.
 #[derive(Component)]
 struct SkillTreeScreen;
