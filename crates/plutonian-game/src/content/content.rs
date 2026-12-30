@@ -1,7 +1,7 @@
 use super::{
     appearance_swatches, backgrounds,
     composition::{ModularCatalog, compose_from_root},
-    enemies, items, locations, npcs, placements, plutonian_appearance, recipes, shops,
+    enemies, locations, npcs, placements, plutonian_appearance, recipes, shops,
     validation::{
         CatalogKey, CatalogSelection, ValidationCatalogs, validate_catalogs, validate_selected,
     },
@@ -23,15 +23,12 @@ use bevy::{
 };
 pub(crate) use enemies::CLAN_CASTER_POWERS;
 pub use enemies::{ClanCasterConfig, ClanHunterConfig, Enemies, EnemyArchetype, EnemyDefinition};
-pub use items::ConsumableEffect;
-pub use items::{ItemKind, Items};
-pub(crate) use items::{RangedDetails, WeaponStats};
 pub use locations::RegionCache;
 #[cfg(any(test, feature = "test-support"))]
 pub use locations::test_locations;
 #[cfg(any(test, feature = "test-support"))]
 pub use npcs::test_npcs;
-pub use npcs::{FlightProfile, NpcId, NpcRole, Npcs};
+pub use npcs::{FlightProfile, NpcRole, Npcs};
 pub(crate) use placements::GuardPostPlacement;
 #[cfg(test)]
 pub(crate) use placements::PlacedEncounter;
@@ -58,9 +55,11 @@ pub use plutonian_content::{
     StatusRecipient, StatusStrength, StatusTriggerEvent, StatusUnit, Statuses, TransitionEnd,
     catalog_relative_path, is_model_path, positive, read_ron, validate_transition_portals,
 };
+pub use plutonian_content::{ConsumableEffect, ItemKind, Items, NpcId};
 pub(crate) use plutonian_content::{
     MIN_MODIFIER_PERCENT, ModifierGroupDefinition, weapon_attack_kind,
 };
+pub(crate) use plutonian_content::{RangedDetails, WeaponStats};
 use plutonian_content::{parse_ron, read_catalog};
 pub use recipes::RecipeStack;
 pub use recipes::{Recipe, RecipeStation, Recipes};
@@ -507,14 +506,12 @@ pub fn add_test_worm_nest_bed(areas: &mut Areas) {
 pub use backgrounds::test_backgrounds;
 #[cfg(any(test, feature = "test-support"))]
 pub use enemies::test_enemies;
-#[cfg(any(test, feature = "test-support"))]
-pub use items::test_items;
 
 #[cfg(any(test, feature = "test-support"))]
 pub use placements::{test_consequential_placements, test_placements, test_relocated_guard_post};
 #[cfg(any(test, feature = "test-support"))]
 pub use plutonian_content::test_support::{
-    SkillBuilder, SkillsBuilder, test_conditional_modifier, test_modifier, test_powers,
+    SkillBuilder, SkillsBuilder, test_conditional_modifier, test_items, test_modifier, test_powers,
     test_requirement, test_skill_mut, test_skills, test_statuses,
 };
 #[cfg(any(test, feature = "test-support"))]
