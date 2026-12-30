@@ -239,10 +239,9 @@ impl CommonCatalogs<'_> {
             backgrounds,
         } = self;
         owned_by::<Areas>(areas.validate())?;
-        owned_by::<Areas>(crate::dungeon::validate_transition_portals(
-            areas,
-            &crate::dungeon::ShippedMouth::ALL,
-        ))?;
+        owned_by::<Areas>(
+            areas.validate_transition_portals(&plutonian_content::ShippedMouth::ALL),
+        )?;
         owned_by::<Items>(items.validate())?;
         owned_by::<Shops>(shops.validate(items))?;
         owned_by::<Enemies>(enemies.validate(items))?;

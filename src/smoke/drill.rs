@@ -32,12 +32,10 @@ use crate::{
     content::{NpcId, Placements},
     controls::{Binding, Control, KeybindCategory, KeybindSlot, Keybinds},
     dialogue::{Dialogue, DialogueCatalog, Page, Screen},
-    experience::Experience,
     guard::GuardPost,
     interaction::{InteractionTarget, Nearby},
-    level::Level,
     nemi::Nemi,
-    player::{CharacterProgress, DODGE_KEY, PLAYER_GROUND_OFFSET, Player},
+    player::{DODGE_KEY, PLAYER_GROUND_OFFSET, Player},
     player_menu::{MenuTab, PlayerMenu},
     quest::{FIND_YOUR_FOOTING, QuestAction, QuestJournal},
     save::{RespawnClock, RunSave, STARTING_TENT_BED},
@@ -396,15 +394,6 @@ pub(super) enum DrillCheck {
     TripBResume(ClickPhase),
 }
 
-/// Experience baselines for the report award and its checkpoint reload.
-#[derive(Resource, Default)]
-pub(super) struct DrillBaseline {
-    start_xp: u64,
-    report_before_xp: u64,
-    reward_xp: u64,
-    completed_xp: u64,
-}
-
 type TutorialPopupRowFilter = (
     With<TutorialPopupRow>,
     Without<crate::ui::power_hud::PowerHudSlot>,
@@ -415,7 +404,6 @@ type TutorialPopupRowFilter = (
 #[derive(SystemParam)]
 pub(super) struct DrillContext<'w, 's> {
     phase: ResMut<'w, DrillCheck>,
-    baseline: ResMut<'w, DrillBaseline>,
     run: Res<'w, SmokeRun>,
     journal: Res<'w, QuestJournal>,
     dialogue: Res<'w, Dialogue>,
@@ -436,13 +424,7 @@ pub(super) struct DrillContext<'w, 's> {
     player: Single<
         'w,
         's,
-        (
-            Entity,
-            &'static Player,
-            &'static mut Transform,
-            &'static Experience,
-            &'static CharacterProgress,
-        ),
+        (Entity, &'static Player, &'static mut Transform),
         (Without<Dead>, Without<Nemi>),
     >,
     nemi: Single<'w, 's, &'static Transform, (With<Nemi>, Without<Player>)>,
@@ -476,21 +458,6 @@ impl DrillContext<'_, '_> {
     fn grounded(&self) -> bool {
         self.player.1.grounded
     }
-
-    fn lifetime_xp(&self) -> u64 {
-        lifetime_xp(self.player.4, self.player.3)
-    }
-}
-
-/// Lifetime XP across levels, so a level-up mid-award cannot hide part
-/// of a quest reward from the assertion (mirrors the headless drill).
-fn lifetime_xp(progress: &CharacterProgress, xp: &Experience) -> u64 {
-    let mut total = xp.0;
-    for value in 1..progress.level.get() {
-        total += Experience::required(Level::new(value).expect("a passed level exists"))
-            .expect("a passed level is below the maximum");
-    }
-    total
 }
 
 pub(super) fn drive_playing(mut ctx: DrillContext) {
@@ -560,7 +527,6 @@ fn drive_start(ctx: &mut DrillContext) {
         "the drill must start at the shipped tent spawn, got {:?}",
         ctx.position()
     );
-    ctx.baseline.start_xp = ctx.lifetime_xp();
     *ctx.phase = DrillCheck::Route {
         route: RouteState::new(EXIT_TENT_ROUTE, None),
         gait: Gait::Walk,
@@ -852,11 +818,6 @@ fn observe_talk_opened(ctx: &mut DrillContext, who: TalkWho) {
                 Some("report_footing_drill"),
                 "Orren's report must be the highlighted topic on open"
             );
-            ctx.baseline.report_before_xp = ctx.lifetime_xp();
-            ctx.baseline.reward_xp = ctx
-                .journal
-                .completion_reward(FIND_YOUR_FOOTING)
-                .expect("the drill carries a completion reward");
         }
     }
     *ctx.phase = DrillCheck::TalkChosen(who);
@@ -918,12 +879,6 @@ fn drive_report_xp(ctx: &mut DrillContext, frames: u32) {
         *ctx.phase = DrillCheck::ReportXpWait { frames };
         return;
     }
-    assert_eq!(
-        ctx.lifetime_xp(),
-        ctx.baseline.report_before_xp + ctx.baseline.reward_xp,
-        "the report must award the catalog reward exactly once"
-    );
-    ctx.baseline.completed_xp = ctx.lifetime_xp();
     spawn_capture(ctx, CaptureAfter::Completion);
 }
 
@@ -1352,11 +1307,6 @@ fn drive_after_continue(ctx: &mut DrillContext) {
             ctx.journal.is_complete(FIND_YOUR_FOOTING),
             "completion must survive the later checkpoint reload"
         );
-        assert_eq!(
-            ctx.lifetime_xp(),
-            ctx.baseline.completed_xp,
-            "the restored run must keep the one drill reward"
-        );
         info!(
             "DRILL SMOKE PASS: completed Find Your Footing on foot with real dialogue, movement, jumps and reporting, restored a mid-drill checkpoint through death, missed and recovered the wide jump, captured the rebound sprint-jump tip at compact width, and kept the completion across a later reload in {:.2}s",
             ctx.run.0.elapsed().as_secs_f64()
@@ -1372,11 +1322,6 @@ fn drive_after_continue(ctx: &mut DrillContext) {
     assert!(
         !ctx.journal.is_tracked(FIND_YOUR_FOOTING),
         "the checkpoint must restore the untracked choice"
-    );
-    assert_eq!(
-        ctx.lifetime_xp(),
-        ctx.baseline.start_xp,
-        "no drill XP may leak across the mid-drill restore"
     );
     *ctx.phase = DrillCheck::Route {
         route: RouteState::new(

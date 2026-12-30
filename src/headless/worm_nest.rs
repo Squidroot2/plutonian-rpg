@@ -601,7 +601,7 @@ fn assert_transfer_snaps_before_reveal(
     profile: crate::world::lighting::LightingProfileId,
     outdoors: bool,
 ) {
-    let entity = match mouth.hook {
+    let entity = match DungeonTarget::for_mouth(mouth) {
         Some(hook) => dungeon_entity(app.world_mut(), hook),
         None => portal_entity(app.world_mut(), mouth),
     };
@@ -2960,7 +2960,11 @@ fn assert_surface_burrow_and_ledge(
         .expect("surface return ledge must sit on solid walkable ground");
     let ledge_feet_y = ledge.y - ledge_ground.distance;
     assert_eq!(
-        locations.hud_label(&areas, AreaId::NivalisBasin, SURFACE_RETURN_LEDGE),
+        locations.hud_label(
+            &areas,
+            AreaId::NivalisBasin,
+            SURFACE_RETURN_LEDGE.to_array()
+        ),
         "WORM NEST",
         "surface return ledge must belong to the WORM NEST region"
     );

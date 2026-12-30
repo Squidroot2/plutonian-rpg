@@ -32,7 +32,7 @@ pub(super) fn use_portal(app: &mut App, mouth: ShippedMouth) {
 /// Activate a shipped mouth by its table entry: hook fixtures keep their
 /// `DungeonTarget` path, ordinary mouths go through `PortalMouth`.
 pub(super) fn use_mouth(app: &mut App, mouth: ShippedMouth) {
-    match mouth.hook {
+    match DungeonTarget::for_mouth(mouth) {
         Some(target) => use_dungeon(app, target),
         None => use_portal(app, mouth),
     }

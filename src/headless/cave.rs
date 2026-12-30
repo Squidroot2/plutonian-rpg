@@ -208,7 +208,7 @@ fn assert_region(world: &World, expected: &str) {
         world.resource::<Locations>().hud_label(
             world.resource::<crate::content::Areas>(),
             area,
-            position
+            position.to_array()
         ),
         expected,
         "region at {position}"

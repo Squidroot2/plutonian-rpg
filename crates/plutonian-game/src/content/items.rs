@@ -1,4 +1,4 @@
-use super::{Catalog, ContentId, NpcId};
+use super::{Catalog, ContentId, NpcId, is_model_path};
 use crate::{
     attributes::MAX_RANK,
     equipment::{EquipmentSlot, Handedness, WeaponKind},
@@ -694,13 +694,6 @@ impl ItemDefinition {
         }
         Ok(())
     }
-}
-
-pub fn is_model_path(path: &str) -> bool {
-    path.starts_with("models/")
-        && path.ends_with(".glb")
-        && path.split('/').all(|part| !matches!(part, "" | "." | ".."))
-        && !path.contains(['\\', '#', ':'])
 }
 
 #[cfg(any(test, feature = "test-support"))]
