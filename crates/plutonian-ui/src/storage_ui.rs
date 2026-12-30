@@ -23,10 +23,11 @@ use plutonian_game::{
     interaction::{ActiveChest, ActiveRack, INTERACT_HEIGHT, INTERACT_RANGE, unobstructed},
     inventory::format_weight_kg,
     inventory::{Inventory, InventoryKey, ItemKind},
-    player::{Player, PlayerRead, PlayerWrite},
+    player::{Player, PlayerRead},
     storage::{
-        ChestId, ChestMove, ChestStorage, RACK_NAME, RackMove, StorageError, WeaponRack,
-        WeaponRackStorage, transfer_chest, transfer_rack,
+        ChestId, ChestMove, ChestStorage, RackMove, StorageDestination, StorageError,
+        StorageTransfer, StorageTransferResolved, WeaponRack, WeaponRackStorage,
+        resolve_active_destination,
     },
     world::AreaId,
 };
@@ -44,16 +45,6 @@ pub enum StorageSide {
 pub enum StorageAction {
     Transfer(StorageRow, TransferAmount),
     Close,
-}
-
-/// Request moving `amount` of one row between the backpack and the
-/// destination container. Pointer clicks and keyboard activation both
-/// send it; `apply_storage_transfer` is the only writer of the
-/// backpack and container inventories.
-#[derive(Event)]
-pub(crate) struct StorageTransfer {
-    pub(crate) row: StorageRow,
-    pub(crate) amount: TransferAmount,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -85,6 +76,7 @@ impl StorageRow {
 /// jumping back to the start of the list.
 #[derive(Resource, Default)]
 pub(crate) struct StorageUiState {
+    destination: Option<StorageDestination>,
     active_side: StorageSide,
     selected: Option<StorageRow>,
     selected_index: usize,
@@ -228,21 +220,20 @@ struct EmptyPane(StorageSide);
 #[derive(Component)]
 struct StorageLabel;
 
-#[derive(Component)]
-struct StorageNotice;
+#[derive(Component, Clone, Copy)]
+struct StorageNotice(StorageDestination);
+
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+struct StorageOffer {
+    destination: StorageDestination,
+    loaded: bool,
+}
 
 impl Plugin for StorageUiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<StorageUiState>()
-            .add_observer(apply_storage_transfer)
+            .add_observer(show_storage_transfer_result)
             .add_systems(OnEnter(GameState::Storage), (reset_selection, open).chain())
-            .add_systems(
-                OnExit(GameState::Storage),
-                |mut chest: ResMut<ActiveChest>, mut rack: ResMut<ActiveRack>| {
-                    chest.0 = None;
-                    rack.0 = None;
-                },
-            )
             .add_systems(
                 Update,
                 (
@@ -262,58 +253,28 @@ impl Plugin for StorageUiPlugin {
     }
 }
 
-/// Which container the storage screen is transferring with.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Destination {
-    Chest(ChestId),
-    Rack,
-}
-
-impl Destination {
-    fn title(self) -> &'static str {
-        match self {
-            Self::Chest(chest) => chest.name(),
-            Self::Rack => RACK_NAME,
-        }
-    }
-}
-
-fn current_destination(
-    active: &Res<ActiveChest>,
-    active_rack: &Res<ActiveRack>,
-    chests: &Query<&ChestId>,
-    racks: &Query<(), With<WeaponRack>>,
-) -> Option<Destination> {
-    active
-        .0
-        .and_then(|entity| chests.get(entity).ok().copied().map(Destination::Chest))
-        .or_else(|| {
-            active_rack
-                .0
-                .and_then(|entity| racks.get(entity).ok().map(|()| Destination::Rack))
-        })
-}
-
 /// The one side-to-entries mapping shared by `refresh` (which needs
 /// the quantity/stack/loaded details) and the selection systems
 /// (which only need the row identities).
 fn side_entries(
     side: StorageSide,
-    destination: Destination,
+    destination: StorageDestination,
     storage: &ChestStorage,
     rack_storage: &WeaponRackStorage,
     backpack: &Inventory,
 ) -> Vec<RowEntry> {
     match (side, destination) {
         (StorageSide::Backpack, _) => inventory_rows(backpack, side),
-        (StorageSide::Chest, Destination::Chest(chest)) => inventory_rows(storage.get(chest), side),
-        (StorageSide::Chest, Destination::Rack) => rack_rows(rack_storage),
+        (StorageSide::Chest, StorageDestination::Chest { id, .. }) => {
+            inventory_rows(storage.get(id), side)
+        }
+        (StorageSide::Chest, StorageDestination::Rack { .. }) => rack_rows(rack_storage),
     }
 }
 
 fn side_rows(
     side: StorageSide,
-    destination: Destination,
+    destination: StorageDestination,
     storage: &ChestStorage,
     rack_storage: &WeaponRackStorage,
     backpack: &Inventory,
@@ -322,6 +283,17 @@ fn side_rows(
         .into_iter()
         .map(|entry| entry.row)
         .collect()
+}
+
+fn bound_destination(
+    expected: Option<StorageDestination>,
+    active: &Res<ActiveChest>,
+    active_rack: &Res<ActiveRack>,
+    chests: &Query<&ChestId>,
+    racks: &Query<(), With<WeaponRack>>,
+) -> Option<StorageDestination> {
+    let actual = resolve_active_destination(active.0, active_rack.0, chests, racks)?;
+    (expected == Some(actual)).then_some(actual)
 }
 
 fn reset_selection(
@@ -335,9 +307,11 @@ fn reset_selection(
     mut ui: ResMut<StorageUiState>,
 ) {
     *ui = StorageUiState::default();
-    let Some(destination) = current_destination(&active, &active_rack, &chests, &racks) else {
+    let Some(destination) = resolve_active_destination(active.0, active_rack.0, &chests, &racks)
+    else {
         return;
     };
+    ui.destination = Some(destination);
     let chest_rows = side_rows(
         StorageSide::Chest,
         destination,
@@ -363,7 +337,9 @@ fn open(
     bindings: Res<Keybinds>,
     players: Query<(Entity, &Player, &Transform)>,
     chests: Query<(&ChestId, &Transform)>,
+    chest_markers: Query<&ChestId>,
     racks: Query<&Transform, With<WeaponRack>>,
+    rack_markers: Query<(), With<WeaponRack>>,
     spatial: SpatialQuery,
     mut next: ResMut<NextState<GameState>>,
     mut commands: Commands,
@@ -378,17 +354,17 @@ fn open(
             && unobstructed(&spatial, origin, delta, distance, player_entity, entity))
         .then_some(())
     };
-    let destination = active
-        .0
-        .and_then(|entity| {
-            let (id, position) = chests.get(entity).ok()?;
-            in_reach(entity, position).map(|()| Destination::Chest(*id))
-        })
-        .or_else(|| {
-            active_rack.0.and_then(|entity| {
-                in_reach(entity, racks.get(entity).ok()?).map(|()| Destination::Rack)
-            })
-        });
+    let destination =
+        resolve_active_destination(active.0, active_rack.0, &chest_markers, &rack_markers).filter(
+            |destination| match *destination {
+                StorageDestination::Chest { entity, .. } => chests
+                    .get(entity)
+                    .is_ok_and(|(_, position)| in_reach(entity, position).is_some()),
+                StorageDestination::Rack { entity } => racks
+                    .get(entity)
+                    .is_ok_and(|position| in_reach(entity, position).is_some()),
+            },
+        );
     let Some(destination) = destination else {
         next.set(GameState::Playing);
         return;
@@ -404,7 +380,7 @@ fn open(
                         ..default()
                     })
                     .with_children(|header| {
-                        action_button(header, StorageAction::Close, "Close [Esc]");
+                        action_button(header, StorageAction::Close, "Close [Esc]", None);
                     });
                 panel
                     .spawn(Node {
@@ -418,7 +394,7 @@ fn open(
                         spawn_pane(lists, StorageSide::Chest, destination.title());
                     });
                 panel.spawn((
-                    StorageNotice,
+                    StorageNotice(destination),
                     Text::default(),
                     text_style(14.0),
                     Pickable::IGNORE,
@@ -466,10 +442,11 @@ fn spawn_pane(parent: &mut ChildSpawnerCommands, side: StorageSide, title: &'sta
 
 fn spawn_row(
     commands: &mut Commands,
-    row: StorageRow,
+    entry: &RowEntry,
+    destination: StorageDestination,
     text: Text,
-    stack: bool,
 ) -> (Entity, Entity) {
+    let row = entry.row;
     let label = commands
         .spawn((StorageLabel, text, text_style(16.0), Pickable::IGNORE))
         .id();
@@ -499,12 +476,20 @@ fn spawn_row(
                         actions,
                         StorageAction::Transfer(row, TransferAmount::One),
                         one,
+                        Some(StorageOffer {
+                            destination,
+                            loaded: entry.loaded,
+                        }),
                     );
-                    if stack {
+                    if entry.stack {
                         action_button(
                             actions,
                             StorageAction::Transfer(row, TransferAmount::Stack),
                             all,
+                            Some(StorageOffer {
+                                destination,
+                                loaded: entry.loaded,
+                            }),
                         );
                     }
                 });
@@ -513,23 +498,30 @@ fn spawn_row(
     (entity, label)
 }
 
-fn action_button(parent: &mut ChildSpawnerCommands, action: StorageAction, label: &'static str) {
-    parent
-        .spawn((action, button(), BorderColor::all(MENU_IDLE_BORDER)))
-        .insert(Node {
-            min_height: px(34),
-            padding: UiRect::axes(px(12), px(8)),
-            border: UiRect::all(px(1)),
-            flex_shrink: 0.0,
-            ..default()
-        })
-        .observe(click)
-        .with_child((Text::new(label), text_style(14.0), Pickable::IGNORE));
+fn action_button(
+    parent: &mut ChildSpawnerCommands,
+    action: StorageAction,
+    label: &'static str,
+    offer: Option<StorageOffer>,
+) {
+    let mut action_button = parent.spawn((action, button(), BorderColor::all(MENU_IDLE_BORDER)));
+    action_button.insert(Node {
+        min_height: px(34),
+        padding: UiRect::axes(px(12), px(8)),
+        border: UiRect::all(px(1)),
+        flex_shrink: 0.0,
+        ..default()
+    });
+    action_button.observe(click);
+    action_button.with_child((Text::new(label), text_style(14.0), Pickable::IGNORE));
+    if let Some(offer) = offer {
+        action_button.insert(offer);
+    }
 }
 
 fn click(
     event: On<PointerClick>,
-    actions: Query<&StorageAction>,
+    actions: Query<(&StorageAction, Option<&StorageOffer>)>,
     state: Res<State<GameState>>,
     mut next: ResMut<NextState<GameState>>,
     active: Res<ActiveChest>,
@@ -548,10 +540,12 @@ fn click(
     {
         return;
     }
-    let Ok(&action) = actions.get(event.entity) else {
+    let Ok((&action, offer)) = actions.get(event.entity) else {
         return;
     };
-    let Some(destination) = current_destination(&active, &active_rack, &chests, &racks) else {
+    let Some(destination) =
+        bound_destination(ui.destination, &active, &active_rack, &chests, &racks)
+    else {
         next.set(GameState::Playing);
         return;
     };
@@ -580,91 +574,79 @@ fn click(
         .position(|&current| current == row)
         .unwrap_or(0);
     ui.select(row, index);
-    commands.trigger(StorageTransfer { row, amount });
-}
-
-fn apply_storage_transfer(
-    event: On<StorageTransfer>,
-    state: Res<State<GameState>>,
-    mut next: ResMut<NextState<GameState>>,
-    active: Res<ActiveChest>,
-    active_rack: Res<ActiveRack>,
-    chests: Query<&ChestId>,
-    racks: Query<(), With<WeaponRack>>,
-    items: Res<Items>,
-    mut storage: ResMut<ChestStorage>,
-    mut rack_storage: ResMut<WeaponRackStorage>,
-    mut backpack: PlayerWrite<Inventory>,
-    mut notice: Query<&mut Text, With<StorageNotice>>,
-) {
-    if *state.get() != GameState::Storage || !matches!(*next, NextState::Unchanged) {
+    let Some(offer) = offer else { return };
+    if offer.destination != destination {
         return;
     }
-    let Some(destination) = current_destination(&active, &active_rack, &chests, &racks) else {
-        next.set(GameState::Playing);
-        return;
-    };
-    let Some(message) = apply_transfer(
-        destination,
-        event.row,
-        event.amount,
-        &items,
-        &mut storage,
-        &mut rack_storage,
-        &mut backpack,
-    ) else {
-        return;
-    };
-    if let Ok(mut notice) = notice.single_mut() {
-        **notice = message;
+    if let Some(request) = build_storage_transfer(destination, row, amount, offer.loaded) {
+        commands.trigger(request);
     }
 }
 
-/// Move one row between the backpack and the destination container,
-/// returning the notice to show. `None` is a transfer the destination
-/// cannot perform at all (a whole stack onto the weapon rack).
-fn apply_transfer(
-    destination: Destination,
+fn build_storage_transfer(
+    destination: StorageDestination,
     row: StorageRow,
     amount: TransferAmount,
-    items: &Items,
-    storage: &mut ChestStorage,
-    rack_storage: &mut WeaponRackStorage,
-    backpack: &mut Inventory,
-) -> Option<String> {
+    loaded: bool,
+) -> Option<StorageTransfer> {
     match (destination, row, amount) {
-        (Destination::Chest(chest), StorageRow::Entry(side, item, key), amount) => {
-            let movement = match side {
-                StorageSide::Backpack => ChestMove::Deposit { key, item, amount },
-                StorageSide::Chest => ChestMove::Withdraw { key, item, amount },
-            };
-            Some(chest_transfer_notice(
-                movement,
-                transfer_chest(movement, storage.get_mut(chest), backpack),
-            ))
-        }
         (
-            Destination::Rack,
+            StorageDestination::Chest { entity, id },
+            StorageRow::Entry(StorageSide::Backpack, item, key),
+            amount,
+        ) => Some(StorageTransfer::Chest {
+            entity,
+            id,
+            operation: ChestMove::Deposit { key, item, amount },
+        }),
+        (
+            StorageDestination::Chest { entity, id },
+            StorageRow::Entry(StorageSide::Chest, item, key),
+            amount,
+        ) => Some(StorageTransfer::Chest {
+            entity,
+            id,
+            operation: ChestMove::Withdraw { key, item, amount },
+        }),
+        (
+            StorageDestination::Rack { entity },
             StorageRow::Entry(StorageSide::Backpack, item, key),
             TransferAmount::One,
-        ) => {
-            let movement = RackMove::Deposit { key, item };
-            Some(rack_transfer_notice(
-                movement,
-                transfer_rack(movement, items, rack_storage, backpack),
-            ))
-        }
-        (Destination::Rack, StorageRow::Rack(slot, item), TransferAmount::One) => {
-            let Some((_, loaded)) = rack_storage.get(slot) else {
-                return Some("That rack slot no longer holds this weapon.".into());
-            };
-            let movement = RackMove::Withdraw { slot, item, loaded };
-            Some(rack_transfer_notice(
-                movement,
-                transfer_rack(movement, items, rack_storage, backpack),
-            ))
-        }
+        ) => Some(StorageTransfer::Rack {
+            entity,
+            operation: RackMove::Deposit { key, item },
+        }),
+        (
+            StorageDestination::Rack { entity },
+            StorageRow::Rack(slot, item),
+            TransferAmount::One,
+        ) => Some(StorageTransfer::Rack {
+            entity,
+            operation: RackMove::Withdraw { slot, item, loaded },
+        }),
         _ => None,
+    }
+}
+
+fn show_storage_transfer_result(
+    event: On<StorageTransferResolved>,
+    state: Res<State<GameState>>,
+    mut notices: Query<(&StorageNotice, &mut Text)>,
+) {
+    if *state.get() != GameState::Storage {
+        return;
+    }
+    for (screen, mut notice) in &mut notices {
+        if screen.0 == event.request.destination() {
+            **notice = transfer_notice(event.request, event.result);
+        }
+    }
+}
+
+fn transfer_notice(request: StorageTransfer, result: Result<(), StorageError>) -> String {
+    match request {
+        StorageTransfer::Chest { operation, .. } => chest_transfer_notice(operation, result),
+        StorageTransfer::Rack { operation, .. } => rack_transfer_notice(operation, result),
     }
 }
 
@@ -718,7 +700,9 @@ fn reconcile_selection(
     mut ui: ResMut<StorageUiState>,
     mut next: ResMut<NextState<GameState>>,
 ) {
-    let Some(destination) = current_destination(&active, &active_rack, &chests, &racks) else {
+    let Some(destination) =
+        bound_destination(ui.destination, &active, &active_rack, &chests, &racks)
+    else {
         next.set(GameState::Playing);
         return;
     };
@@ -778,7 +762,9 @@ fn navigate(
     if direction == 0 && !left && !right && !action {
         return;
     }
-    let Some(destination) = current_destination(&active, &active_rack, &chests, &racks) else {
+    let Some(destination) =
+        bound_destination(ui.destination, &active, &active_rack, &chests, &racks)
+    else {
         next.set(GameState::Playing);
         return;
     };
@@ -811,10 +797,16 @@ fn navigate(
     // Menu Action is the focused row's one-at-a-time transfer button:
     // Take 1 from the container, Store 1 from the backpack.
     if action && let Some(row) = ui.selected {
-        commands.trigger(StorageTransfer {
-            row,
-            amount: TransferAmount::One,
-        });
+        let loaded = side_entries(row.side(), destination, &storage, &rack_storage, &backpack)
+            .into_iter()
+            .find(|entry| entry.row == row)
+            .map(|entry| entry.loaded);
+        if let Some(loaded) = loaded
+            && let Some(request) =
+                build_storage_transfer(destination, row, TransferAmount::One, loaded)
+        {
+            commands.trigger(request);
+        }
     }
 }
 
@@ -903,6 +895,7 @@ fn scroll_selected_into_view(
 
 fn refresh(
     items: Res<Items>,
+    ui: Res<StorageUiState>,
     active: Res<ActiveChest>,
     active_rack: Res<ActiveRack>,
     chests: Query<&ChestId>,
@@ -912,11 +905,14 @@ fn refresh(
     backpack: PlayerRead<Inventory>,
     mut lists: Query<(Entity, &mut StorageList)>,
     mut labels: Query<&mut Text, With<StorageLabel>>,
+    mut offers: Query<(&StorageAction, &mut StorageOffer)>,
     mut empty: Query<(&EmptyPane, &mut Node)>,
     mut next: ResMut<NextState<GameState>>,
     mut commands: Commands,
 ) {
-    let Some(destination) = current_destination(&active, &active_rack, &chests, &racks) else {
+    let Some(destination) =
+        bound_destination(ui.destination, &active, &active_rack, &chests, &racks)
+    else {
         next.set(GameState::Playing);
         return;
     };
@@ -942,6 +938,7 @@ fn refresh(
             destination,
             &items,
             &mut labels,
+            &mut offers,
             &mut commands,
         );
     }
@@ -1001,9 +998,10 @@ fn sync_rows(
     entity: Entity,
     list: &mut StorageList,
     entries: Vec<RowEntry>,
-    destination: Destination,
+    destination: StorageDestination,
     items: &Items,
     labels: &mut Query<&mut Text, With<StorageLabel>>,
+    offers: &mut Query<(&StorageAction, &mut StorageOffer)>,
     commands: &mut Commands,
 ) {
     if entries
@@ -1015,6 +1013,7 @@ fn sync_rows(
             if let Ok(mut text) = labels.get_mut(label) {
                 text.set_if_neq(row_label(entry, items));
             }
+            update_row_offer(entry, destination, offers);
         }
         return;
     }
@@ -1034,13 +1033,9 @@ fn sync_rows(
                 }
                 (entity, label)
             } else {
-                spawn_row(
-                    commands,
-                    row,
-                    text,
-                    entry.stack && destination != Destination::Rack,
-                )
+                spawn_row(commands, entry, destination, text)
             };
+            update_row_offer(entry, destination, offers);
             (row, entity, label)
         })
         .collect();
@@ -1048,6 +1043,21 @@ fn sync_rows(
     commands.entity(entity).replace_children(&children);
     for (removed, _) in old.into_values() {
         commands.entity(removed).despawn();
+    }
+}
+
+fn update_row_offer(
+    entry: &RowEntry,
+    destination: StorageDestination,
+    offers: &mut Query<(&StorageAction, &mut StorageOffer)>,
+) {
+    for (action, mut offer) in offers.iter_mut() {
+        if matches!(action, StorageAction::Transfer(row, _) if *row == entry.row) {
+            offer.set_if_neq(StorageOffer {
+                destination,
+                loaded: entry.loaded,
+            });
+        }
     }
 }
 
@@ -1368,6 +1378,79 @@ mod tests {
         click(&mut app, StorageAction::Close);
         app.update();
         assert_eq!(app.world().resource::<ActiveRack>().0, None);
+    }
+
+    #[test]
+    fn rack_offer_keeps_its_displayed_loaded_state_until_row_refresh() {
+        let mut app = storage_test_app();
+        app.world_mut()
+            .spawn((WeaponRack, Transform::from_xyz(0.0, 0.0, -1.0)));
+        let item = ItemKind::MethaneMusket;
+        assert!(
+            app.world_mut()
+                .resource_mut::<WeaponRackStorage>()
+                .deposit(item, true)
+        );
+        plutonian_game::interaction::test_support::press_interact(&mut app);
+
+        let row = StorageRow::Rack(0, item);
+        let (button, loaded) = {
+            let world = app.world_mut();
+            world
+                .query::<(Entity, &StorageAction, &StorageOffer)>()
+                .iter(world)
+                .find_map(|(entity, action, offer)| {
+                    (*action == StorageAction::Transfer(row, TransferAmount::One))
+                        .then_some((entity, offer.loaded))
+                })
+                .expect("racked weapon control")
+        };
+        assert!(loaded);
+
+        app.world_mut().resource_mut::<WeaponRackStorage>().loaded[0] = false;
+        app.world_mut().trigger(pointer_click(button));
+        app.world_mut().flush();
+        assert_eq!(
+            app.world().resource::<WeaponRackStorage>().get(0),
+            Some((item, false))
+        );
+        let notice = {
+            let world = app.world_mut();
+            world
+                .query_filtered::<&Text, With<StorageNotice>>()
+                .iter(world)
+                .next()
+                .expect("storage notice")
+                .0
+                .clone()
+        };
+        assert!(!notice.is_empty());
+
+        app.update();
+        let refreshed = app
+            .world()
+            .get::<StorageOffer>(button)
+            .expect("reused rack control");
+        assert!(!refreshed.loaded);
+        let carried_before = app.world().actor_data::<Inventory>().count(item);
+        app.world_mut().trigger(pointer_click(button));
+        app.world_mut().flush();
+        assert_eq!(app.world().resource::<WeaponRackStorage>().get(0), None);
+        assert_eq!(
+            app.world().actor_data::<Inventory>().count(item),
+            carried_before + 1
+        );
+        let notice = {
+            let world = app.world_mut();
+            world
+                .query_filtered::<&Text, With<StorageNotice>>()
+                .iter(world)
+                .next()
+                .expect("storage notice")
+                .0
+                .clone()
+        };
+        assert!(notice.is_empty());
     }
 
     #[test]

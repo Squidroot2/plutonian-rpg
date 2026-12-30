@@ -3,10 +3,15 @@ use std::collections::BTreeMap;
 use bevy::{gltf::Gltf, prelude::*};
 use strum::VariantArray;
 
+use super::transfer::{transfer_chest, transfer_rack};
+use crate::GameState;
 use crate::{
     content::Items,
+    interaction::{ActiveChest, ActiveRack},
     inventory::{Inventory, ItemKind},
     loading::{GameAssets, PendingScene, scene_ready},
+    player::PlayerWrite,
+    storage::{StorageDestination, StorageTransfer, StorageTransferResolved},
     world::{SessionEntity, SpawnAreaContent, WorldLayout},
 };
 
@@ -17,8 +22,89 @@ impl Plugin for StoragePlugin {
         app.init_resource::<ChestStorage>()
             .init_resource::<WeaponRackStorage>()
             .add_observer(spawn_chests)
+            .add_observer(apply_storage_transfer)
+            .add_systems(OnEnter(GameState::Storage), validate_storage_destination)
+            .add_systems(OnExit(GameState::Storage), clear_storage_destination)
             .add_systems(Update, sync_rack_display);
     }
+}
+
+/// Resolve the unique live target selected by the interaction system.
+pub fn resolve_active_destination(
+    active_chest: Option<Entity>,
+    active_rack: Option<Entity>,
+    chests: &Query<&ChestId>,
+    racks: &Query<(), With<WeaponRack>>,
+) -> Option<StorageDestination> {
+    match (active_chest, active_rack) {
+        (Some(entity), None) => Some(StorageDestination::Chest {
+            entity,
+            id: *chests.get(entity).ok()?,
+        }),
+        (None, Some(entity)) => {
+            racks.get(entity).ok()?;
+            Some(StorageDestination::Rack { entity })
+        }
+        (None, None) | (Some(_), Some(_)) => None,
+    }
+}
+
+fn validate_storage_destination(
+    active_chest: Res<ActiveChest>,
+    active_rack: Res<ActiveRack>,
+    chests: Query<&ChestId>,
+    racks: Query<(), With<WeaponRack>>,
+    mut next: ResMut<NextState<GameState>>,
+) {
+    if resolve_active_destination(active_chest.0, active_rack.0, &chests, &racks).is_none() {
+        next.set(GameState::Playing);
+    }
+}
+
+fn clear_storage_destination(
+    mut active_chest: ResMut<ActiveChest>,
+    mut active_rack: ResMut<ActiveRack>,
+) {
+    active_chest.0 = None;
+    active_rack.0 = None;
+}
+
+fn apply_storage_transfer(
+    event: On<StorageTransfer>,
+    state: Res<State<GameState>>,
+    mut next: ResMut<NextState<GameState>>,
+    active_chest: Res<ActiveChest>,
+    active_rack: Res<ActiveRack>,
+    chests: Query<&ChestId>,
+    racks: Query<(), With<WeaponRack>>,
+    items: Res<Items>,
+    mut chests_storage: ResMut<ChestStorage>,
+    mut rack_storage: ResMut<WeaponRackStorage>,
+    mut backpack: PlayerWrite<Inventory>,
+    mut commands: Commands,
+) {
+    if *state.get() != GameState::Storage || !matches!(*next, NextState::Unchanged) {
+        return;
+    }
+    let Some(destination) =
+        resolve_active_destination(active_chest.0, active_rack.0, &chests, &racks)
+    else {
+        next.set(GameState::Playing);
+        return;
+    };
+    let request = *event;
+    if request.destination() != destination {
+        return;
+    }
+    let result = match request {
+        StorageTransfer::Chest { id, operation, .. } => {
+            transfer_chest(operation, chests_storage.get_mut(id), &mut backpack)
+        }
+        StorageTransfer::Rack { operation, .. } => {
+            transfer_rack(operation, &items, &mut rack_storage, &mut backpack)
+        }
+    };
+    commands.trigger(StorageTransferResolved { request, result });
 }
 
 #[derive(
@@ -280,6 +366,325 @@ fn spawn_chests(event: On<SpawnAreaContent>, layout: Res<WorldLayout>, mut comma
 mod tests {
     use super::*;
     use crate::content::test_items;
+
+    use crate::{
+        GameState,
+        interaction::{InteractionTarget, Nearby},
+        inventory::InventoryKey,
+        player::PlayerWorldExt as _,
+        storage::{ChestMove, RackMove, StorageError, TransferAmount},
+    };
+
+    #[derive(Resource, Default)]
+    struct ResolvedTransfers(Vec<StorageTransferResolved>);
+
+    fn record_resolved_transfer(
+        event: On<StorageTransferResolved>,
+        mut results: ResMut<ResolvedTransfers>,
+    ) {
+        results.0.push(*event);
+    }
+
+    fn storage_app() -> App {
+        let mut app = crate::interaction::test_support::interaction_app_with(|_| {});
+        app.init_resource::<ResolvedTransfers>()
+            .add_observer(record_resolved_transfer);
+        crate::test_app::finish_app(&mut app, 3);
+        app
+    }
+
+    fn open_target(app: &mut App, entity: Entity, target: InteractionTarget) {
+        let position = app
+            .world()
+            .get::<Transform>(entity)
+            .expect("target transform")
+            .translation;
+        let player = app.world().player_entity();
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player transform")
+            .translation = position + Vec3::Z;
+        app.world_mut().resource_mut::<Nearby>().0 = Some((entity, target));
+        crate::interaction::test_support::press_interact(app);
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Storage
+        );
+    }
+
+    fn request(app: &mut App, request: StorageTransfer) {
+        let world = app.world_mut();
+        world.trigger(request);
+        world.flush();
+    }
+
+    fn exit_storage(app: &mut App) {
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        app.update();
+        assert!(app.world().resource::<ActiveChest>().0.is_none());
+        assert!(app.world().resource::<ActiveRack>().0.is_none());
+    }
+
+    #[test]
+    fn storage_plugin_routes_active_transfers_and_owns_target_lifecycle() {
+        let mut app = storage_app();
+        let lamp = app
+            .world_mut()
+            .spawn((ChestId::Lamp, Transform::from_xyz(0.0, 0.0, -1.0)))
+            .id();
+        let gear = app
+            .world_mut()
+            .spawn((ChestId::Gear, Transform::from_xyz(10.0, 0.0, -1.0)))
+            .id();
+        let rack = app
+            .world_mut()
+            .spawn((WeaponRack, Transform::from_xyz(20.0, 0.0, -1.0)))
+            .id();
+        {
+            let mut storage = app.world_mut().resource_mut::<ChestStorage>();
+            *storage.get_mut(ChestId::Lamp) = Inventory::default();
+            *storage.get_mut(ChestId::Gear) = Inventory::default();
+        }
+        {
+            let items = test_items();
+            let mut backpack = app.world_mut().actor_data_mut::<Inventory>();
+            assert!(backpack.add(ItemKind::Battery, 1, items));
+            assert!(backpack.add(ItemKind::FieldSpear, 1, items));
+        }
+
+        open_target(&mut app, lamp, InteractionTarget::Chest(ChestId::Lamp));
+        assert!(app.world().resource::<ActiveChest>().0.is_some());
+        assert!(app.world().resource::<ActiveRack>().0.is_none());
+
+        let battery_key = app
+            .world()
+            .actor_data::<Inventory>()
+            .entries_of(ItemKind::Battery)
+            .next()
+            .expect("backpack battery")
+            .key;
+        let deposit_battery = StorageTransfer::Chest {
+            entity: lamp,
+            id: ChestId::Lamp,
+            operation: ChestMove::Deposit {
+                key: battery_key,
+                item: ItemKind::Battery,
+                amount: TransferAmount::One,
+            },
+        };
+
+        request(
+            &mut app,
+            StorageTransfer::Chest {
+                entity: gear,
+                id: ChestId::Gear,
+                operation: ChestMove::Deposit {
+                    key: battery_key,
+                    item: ItemKind::Battery,
+                    amount: TransferAmount::One,
+                },
+            },
+        );
+        request(
+            &mut app,
+            StorageTransfer::Chest {
+                entity: lamp,
+                id: ChestId::Gear,
+                operation: ChestMove::Deposit {
+                    key: battery_key,
+                    item: ItemKind::Battery,
+                    amount: TransferAmount::One,
+                },
+            },
+        );
+        assert!(app.world().resource::<ResolvedTransfers>().0.is_empty());
+        assert_eq!(
+            app.world()
+                .actor_data::<Inventory>()
+                .count(ItemKind::Battery),
+            1
+        );
+
+        request(
+            &mut app,
+            StorageTransfer::Chest {
+                entity: lamp,
+                id: ChestId::Lamp,
+                operation: ChestMove::Deposit {
+                    key: InventoryKey(u32::MAX),
+                    item: ItemKind::Battery,
+                    amount: TransferAmount::One,
+                },
+            },
+        );
+        assert_eq!(
+            app.world()
+                .resource::<ResolvedTransfers>()
+                .0
+                .last()
+                .map(|result| result.result),
+            Some(Err(StorageError::StaleSource))
+        );
+        request(&mut app, deposit_battery);
+        assert_eq!(
+            app.world()
+                .resource::<ResolvedTransfers>()
+                .0
+                .last()
+                .map(|result| result.result),
+            Some(Ok(()))
+        );
+        assert_eq!(
+            app.world()
+                .resource::<ChestStorage>()
+                .get(ChestId::Lamp)
+                .count(ItemKind::Battery),
+            1
+        );
+
+        let spear_key = app
+            .world()
+            .actor_data::<Inventory>()
+            .entries_of(ItemKind::FieldSpear)
+            .next()
+            .expect("backpack spear")
+            .key;
+        let resolved_count = app.world().resource::<ResolvedTransfers>().0.len();
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Playing);
+        request(
+            &mut app,
+            StorageTransfer::Chest {
+                entity: lamp,
+                id: ChestId::Lamp,
+                operation: ChestMove::Deposit {
+                    key: spear_key,
+                    item: ItemKind::FieldSpear,
+                    amount: TransferAmount::One,
+                },
+            },
+        );
+        assert_eq!(
+            app.world().resource::<ResolvedTransfers>().0.len(),
+            resolved_count
+        );
+        assert_eq!(
+            app.world()
+                .actor_data::<Inventory>()
+                .count(ItemKind::FieldSpear),
+            1
+        );
+        exit_storage(&mut app);
+
+        open_target(&mut app, gear, InteractionTarget::Chest(ChestId::Gear));
+        assert_eq!(
+            app.world()
+                .resource::<ChestStorage>()
+                .get(ChestId::Gear)
+                .count(ItemKind::Battery),
+            0
+        );
+        assert_eq!(
+            app.world()
+                .resource::<ChestStorage>()
+                .get(ChestId::Lamp)
+                .count(ItemKind::Battery),
+            1
+        );
+        let resolved_count = app.world().resource::<ResolvedTransfers>().0.len();
+        app.world_mut().despawn(gear);
+        request(
+            &mut app,
+            StorageTransfer::Chest {
+                entity: gear,
+                id: ChestId::Gear,
+                operation: ChestMove::Deposit {
+                    key: InventoryKey(u32::MAX),
+                    item: ItemKind::Battery,
+                    amount: TransferAmount::One,
+                },
+            },
+        );
+        assert!(matches!(
+            app.world().resource::<NextState<GameState>>(),
+            NextState::Pending(GameState::Playing)
+        ));
+        assert_eq!(
+            app.world().resource::<ResolvedTransfers>().0.len(),
+            resolved_count
+        );
+        exit_storage(&mut app);
+
+        open_target(&mut app, rack, InteractionTarget::WeaponRack);
+        let rack_deposit = StorageTransfer::Rack {
+            entity: rack,
+            operation: RackMove::Deposit {
+                key: spear_key,
+                item: ItemKind::FieldSpear,
+            },
+        };
+        request(&mut app, rack_deposit);
+        assert_eq!(
+            app.world().resource::<WeaponRackStorage>().get(0),
+            Some((ItemKind::FieldSpear, false))
+        );
+        request(
+            &mut app,
+            StorageTransfer::Rack {
+                entity: rack,
+                operation: RackMove::Withdraw {
+                    slot: 0,
+                    item: ItemKind::FieldSpear,
+                    loaded: false,
+                },
+            },
+        );
+        assert_eq!(app.world().resource::<WeaponRackStorage>().get(0), None);
+        assert_eq!(
+            app.world()
+                .actor_data::<Inventory>()
+                .count(ItemKind::FieldSpear),
+            1
+        );
+
+        app.world_mut().resource_mut::<ActiveChest>().0 = Some(lamp);
+        let resolved_count = app.world().resource::<ResolvedTransfers>().0.len();
+        request(
+            &mut app,
+            StorageTransfer::Rack {
+                entity: rack,
+                operation: RackMove::Deposit {
+                    key: spear_key,
+                    item: ItemKind::FieldSpear,
+                },
+            },
+        );
+        assert!(matches!(
+            app.world().resource::<NextState<GameState>>(),
+            NextState::Pending(GameState::Playing)
+        ));
+        assert_eq!(
+            app.world().resource::<ResolvedTransfers>().0.len(),
+            resolved_count
+        );
+        assert_eq!(app.world().resource::<WeaponRackStorage>().get(0), None);
+        exit_storage(&mut app);
+
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Storage);
+        app.update();
+        app.update();
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Playing
+        );
+        assert!(app.world().resource::<ActiveChest>().0.is_none());
+        assert!(app.world().resource::<ActiveRack>().0.is_none());
+    }
 
     #[test]
     fn rack_holds_two_weapons_in_any_combination_and_no_more() {
