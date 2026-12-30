@@ -1,4 +1,8 @@
-use super::{Catalog, ContentId, Items, Powers, Recipes};
+use super::{
+    Catalog, ContentId, GearEntry, Items, LoadoutPlan, Powers, Recipes, StackPolicy,
+    loadout::{loadout_ranks, materialize_loadout},
+    plan_loadout,
+};
 use crate::{
     attributes::{AttributeId, AttributeRanks, MAX_RANK},
     crafting::KnownRecipes,
@@ -9,7 +13,7 @@ use crate::{
 };
 use bevy::prelude::*;
 use serde::Deserialize;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use strum::VariantArray;
 
 /// The eight starting professions a new character picks from after name entry.
@@ -118,7 +122,7 @@ struct BackgroundDefinition {
     theme: String,
     ranks: Ranks,
     #[serde(default)]
-    gear: Vec<Gear>,
+    gear: Vec<GearEntry>,
     #[serde(default)]
     powers: Vec<ContentId>,
     #[serde(default)]
@@ -161,81 +165,17 @@ impl Ranks {
     }
 }
 
-#[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Gear {
-    slot: EquipmentSlot,
-    item: ItemKind,
-}
-
-impl Gear {
-    /// Equip each listed piece in slot order so the main hand precedes the off
-    /// hand and two-handed reservations reject an occupied off hand.
-    fn equip(
-        gear: &[Self],
-        ranks: &AttributeRanks,
-        items: &Items,
-    ) -> Result<(Inventory, Equipment), String> {
-        let mut bag = Inventory::default();
-        let mut slots = BTreeMap::new();
-        for (index, piece) in gear.iter().enumerate() {
-            items
-                .require(piece.item)
-                .map_err(|error| format!("field gear[{index}].item: {error}"))?;
-            if slots.insert(piece.slot, piece.item).is_some() {
-                return Err(format!(
-                    "field gear[{index}].slot: Duplicate slot {:?}",
-                    piece.slot
-                ));
-            }
-        }
-        let mut equipment = Equipment::default();
-        for (slot, item) in slots {
-            assert!(
-                bag.add(item, 1, items),
-                "each authored gear copy is equipped in the same pass"
-            );
-            equipment
-                .equip_in(
-                    &mut bag,
-                    slot,
-                    item,
-                    ranks.rank(AttributeId::Strength),
-                    ranks.rank(AttributeId::Marksmanship),
-                    items,
-                )
-                .map_err(|reason| format!("field gear: {item} in {slot:?}: {reason}"))?;
-        }
-        Ok((bag, equipment))
-    }
-}
-
 impl BackgroundDefinition {
-    fn build(
+    fn validate_fields(
         &self,
-        amounts: ScripAmounts,
-        items: &Items,
         powers: &Powers,
         recipes: &Recipes,
-    ) -> Result<StartingState, String> {
+    ) -> Result<(BTreeSet<ContentId>, BTreeSet<ContentId>), String> {
         if self.name.trim().is_empty()
             || self.description.trim().is_empty()
             || self.theme.trim().is_empty()
         {
             return Err("Name, description, and theme are required".into());
-        }
-        let ranks = self.ranks.build()?;
-        let (mut inventory, equipment) = Gear::equip(&self.gear, &ranks, items)?;
-        for (index, &stack) in self.inventory.iter().enumerate() {
-            items
-                .validate_stack(stack)
-                .map_err(|error| format!("field inventory[{index}].item: {error}"))?;
-            if !inventory.add(stack.item, stack.quantity, items) {
-                return Err(format!(
-                    "field inventory[{index}].quantity: Invalid inventory quantity for {}",
-                    stack.item
-                ));
-            }
         }
         let mut known = BTreeSet::new();
         for (index, &id) in self.powers.iter().enumerate() {
@@ -251,6 +191,39 @@ impl BackgroundDefinition {
                 .ok_or_else(|| format!("field recipes[{index}]: Missing recipe definition {id}"))?;
             known_recipes.insert(id);
         }
+        Ok((known, known_recipes))
+    }
+
+    fn plan_loadout(&self, items: &Items) -> Result<(AttributeRanks, LoadoutPlan), String> {
+        let ranks = self.ranks.build()?;
+        let plan = plan_loadout(
+            &self.gear,
+            loadout_ranks(&ranks),
+            &self.inventory,
+            items,
+            "gear",
+            "inventory",
+            StackPolicy::Ordinary,
+        )?;
+        Ok((ranks, plan))
+    }
+
+    fn validate(&self, items: &Items, powers: &Powers, recipes: &Recipes) -> Result<(), String> {
+        self.validate_fields(powers, recipes)?;
+        self.plan_loadout(items)?;
+        Ok(())
+    }
+
+    fn build(
+        &self,
+        amounts: ScripAmounts,
+        items: &Items,
+        powers: &Powers,
+        recipes: &Recipes,
+    ) -> Result<StartingState, String> {
+        let (known, known_recipes) = self.validate_fields(powers, recipes)?;
+        let (ranks, plan) = self.plan_loadout(items)?;
+        let (inventory, equipment) = materialize_loadout(&plan, &ranks, items);
         Ok(StartingState {
             ranks,
             inventory,
@@ -329,7 +302,7 @@ impl Backgrounds {
                 return Err(format!("{}: duplicate background {key}", Self::PATH));
             }
             background
-                .build(self.scrip, items, powers, recipes)
+                .validate(items, powers, recipes)
                 .map_err(|error| format!("{} entry {key}: {error}", Self::PATH))?;
         }
         for id in BackgroundId::VARIANTS {
@@ -364,6 +337,26 @@ impl Backgrounds {
         Ok(())
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_test_loadout(
+        &mut self,
+        id: BackgroundId,
+        strength: u8,
+        marksmanship: u8,
+        gear: Vec<GearEntry>,
+        inventory: Vec<Pickup>,
+    ) {
+        let entry = self
+            .backgrounds
+            .iter_mut()
+            .find(|entry| entry.id == id)
+            .expect("every background ships in the catalog");
+        entry.ranks.strength = strength;
+        entry.ranks.marksmanship = marksmanship;
+        entry.gear = gear;
+        entry.inventory = inventory;
+    }
+
     /// Build the full starting state a new character with this background spawns with.
     pub fn starting_state(
         &self,
@@ -395,6 +388,7 @@ pub fn test_backgrounds() -> Backgrounds {
 mod tests {
     use super::*;
     use crate::content::{test_items, test_powers, test_recipes};
+    use std::collections::BTreeMap;
 
     fn catalog() -> Backgrounds {
         test_backgrounds()
@@ -455,7 +449,7 @@ mod tests {
         use BackgroundId::{Mystic, Rogue, Soldier};
 
         let error = invalid("unknown gear must be rejected", |catalog| {
-            entry(catalog, Soldier).gear.push(Gear {
+            entry(catalog, Soldier).gear.push(GearEntry {
                 slot: EquipmentSlot::Helmet,
                 item: ItemKind::parse("missing_blade").expect("a valid key"),
             });
@@ -484,7 +478,7 @@ mod tests {
         let error = invalid(
             "two-handed main hands must leave the off hand empty",
             |catalog| {
-                entry(catalog, Mystic).gear.push(Gear {
+                entry(catalog, Mystic).gear.push(GearEntry {
                     slot: EquipmentSlot::OffHand,
                     item: ItemKind::CarapaceShield,
                 });

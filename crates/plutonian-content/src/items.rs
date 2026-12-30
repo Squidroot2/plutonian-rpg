@@ -232,6 +232,22 @@ impl Items {
         items
     }
 
+    /// A copy of this catalog with one ranged weapon's Marksmanship requirement
+    /// replaced, for fixtures that gate ranged gear above rank 1.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_test_minimum_marksmanship(&self, id: ItemKind, marksmanship: u8) -> Self {
+        let mut items = self.clone();
+        let Some(ItemType::Weapon {
+            ranged: Some(details),
+            ..
+        }) = items.definitions.get_mut(&id).map(|entry| &mut entry.kind)
+        else {
+            panic!("{id} is not a ranged weapon");
+        };
+        details.minimum_marksmanship = marksmanship;
+        items
+    }
+
     /// A copy of this catalog with `id` priced for trade fixtures.
     #[cfg(any(test, feature = "test-support"))]
     pub fn with_test_base_value(&self, id: ItemKind, base_value: u32) -> Self {

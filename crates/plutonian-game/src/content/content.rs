@@ -56,6 +56,9 @@ pub use plutonian_content::{
     catalog_relative_path, is_model_path, positive, read_ron, validate_transition_portals,
 };
 pub use plutonian_content::{ConsumableEffect, ItemKind, Items, NpcId};
+pub use plutonian_content::{
+    GearEntry, LoadoutPlan, LoadoutRanks, StackPolicy, plan_loadout, plan_stock_stacks,
+};
 pub(crate) use plutonian_content::{
     MIN_MODIFIER_PERCENT, ModifierGroupDefinition, weapon_attack_kind,
 };

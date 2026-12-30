@@ -1,7 +1,8 @@
 use super::{
-    Catalog, ContentId, Items,
-    npcs::{Gear, Ranks, build_equipment},
-    positive,
+    Catalog, ContentId, GearEntry, Items, LoadoutPlan, StackPolicy,
+    loadout::{loadout_ranks, materialize_loadout},
+    npcs::Ranks,
+    plan_loadout, positive,
 };
 use crate::{
     attributes::AttributeRanks,
@@ -107,6 +108,50 @@ impl Enemies {
         Ok(())
     }
 
+    #[cfg(test)]
+    pub(crate) fn clan_ids(&self) -> impl Iterator<Item = ContentId> + '_ {
+        self.0
+            .iter()
+            .filter(|(_, entry)| entry.archetype().is_clan())
+            .map(|(&id, _)| id)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn authored_clan_gear(&self, id: ContentId) -> &[GearEntry] {
+        match &self.0[&id].behavior {
+            Behavior::ClanCaster { equipment, .. } | Behavior::ClanHunter { equipment, .. } => {
+                equipment
+            }
+            _ => unreachable!("only Clan fighters carry an authored loadout"),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_test_clan_loadout(
+        &mut self,
+        id: ContentId,
+        strength: u8,
+        marksmanship: u8,
+        gear: Vec<GearEntry>,
+    ) {
+        let entry = self.0.get_mut(&id).expect("shipped clan fighter");
+        let (attributes, equipment) = match &mut entry.behavior {
+            Behavior::ClanCaster {
+                attributes,
+                equipment,
+                ..
+            }
+            | Behavior::ClanHunter {
+                attributes,
+                equipment,
+                ..
+            } => (attributes, equipment),
+            _ => unreachable!("only Clan fighters carry an authored loadout"),
+        };
+        attributes.set_loadout_ranks(strength, marksmanship);
+        *equipment = gear;
+    }
+
     /// Every Power a Clan Caster is authored to cast must exist, and
     /// its starting Focus must meet each Power's minimum, so a catalog
     /// rename or Focus retune fails boot instead of stranding the
@@ -120,8 +165,8 @@ impl Enemies {
             if entry.archetype() != EnemyArchetype::ClanCaster {
                 continue;
             }
-            let (ranks, ..) = entry
-                .clan_loadout(items)
+            let (ranks, _) = entry
+                .plan_clan_loadout(items)
                 .map_err(|error| format!("{} entry {id}: {error}", Self::PATH))?;
             let focus = ranks.rank(crate::attributes::AttributeId::Focus);
             for power_id in CLAN_CASTER_POWERS {
@@ -213,14 +258,14 @@ enum Behavior {
         heal_below_health_fraction: f32,
         recovery_seconds: f32,
         attributes: Ranks,
-        equipment: Vec<Gear>,
+        equipment: Vec<GearEntry>,
     },
     ClanHunter {
         speed_mps: f32,
         sight_m: f32,
         leash_m: f32,
         attributes: Ranks,
-        equipment: Vec<Gear>,
+        equipment: Vec<GearEntry>,
     },
 }
 
@@ -381,12 +426,9 @@ impl EnemyDefinition {
         }
     }
 
-    /// The starting attributes and worn equipment of a Clan fighter,
-    /// built under the same equip rules as an NPC loadout.
-    pub fn clan_loadout(
-        &self,
-        items: &Items,
-    ) -> Result<(AttributeRanks, Inventory, Equipment), String> {
+    /// Validate a Clan fighter's starting attributes and equipment without
+    /// constructing live containers.
+    fn plan_clan_loadout(&self, items: &Items) -> Result<(AttributeRanks, LoadoutPlan), String> {
         let (attributes, equipment) = match &self.behavior {
             Behavior::ClanCaster {
                 attributes,
@@ -401,7 +443,26 @@ impl EnemyDefinition {
             _ => unreachable!("only Clan fighters carry an authored loadout"),
         };
         let ranks = attributes.build()?;
-        let (bag, worn) = build_equipment(&ranks, equipment, items)?;
+        let plan = plan_loadout(
+            equipment,
+            loadout_ranks(&ranks),
+            &[],
+            items,
+            "equipment",
+            "inventory",
+            StackPolicy::Ordinary,
+        )?;
+        Ok((ranks, plan))
+    }
+
+    /// The starting attributes and worn equipment of a Clan fighter,
+    /// built under the same equip rules as an NPC loadout.
+    pub fn clan_loadout(
+        &self,
+        items: &Items,
+    ) -> Result<(AttributeRanks, Inventory, Equipment), String> {
+        let (ranks, plan) = self.plan_clan_loadout(items)?;
+        let (bag, worn) = materialize_loadout(&plan, &ranks, items);
         Ok((ranks, bag, worn))
     }
 
@@ -520,6 +581,7 @@ impl EnemyDefinition {
                 recovery_seconds,
                 ..
             } => {
+                let (_, plan) = self.plan_clan_loadout(items)?;
                 positive(*speed_mps)
                     && positive(*preferred_range_m)
                     && positive(*sight_m)
@@ -529,9 +591,7 @@ impl EnemyDefinition {
                     && *heal_below_health_fraction > 0.0
                     && *heal_below_health_fraction <= 1.0
                     && positive(*recovery_seconds)
-                    && self
-                        .clan_loadout(items)
-                        .is_ok_and(|(_, _, worn)| worn.get(EquipmentSlot::Body).is_some())
+                    && plan.get(EquipmentSlot::Body).is_some()
             }
             Behavior::ClanHunter {
                 speed_mps,
@@ -539,14 +599,14 @@ impl EnemyDefinition {
                 leash_m,
                 ..
             } => {
+                let (_, plan) = self.plan_clan_loadout(items)?;
                 positive(*speed_mps)
                     && positive(*sight_m)
                     && positive(*leash_m)
                     && sight_m <= leash_m
-                    && self.clan_loadout(items).is_ok_and(|(_, _, worn)| {
-                        worn.get(EquipmentSlot::MainHand)
-                            .is_some_and(|item| items[item].attack().is_some())
-                    })
+                    && plan
+                        .get(EquipmentSlot::MainHand)
+                        .is_some_and(|item| items[item].attack().is_some())
             }
         };
         valid
