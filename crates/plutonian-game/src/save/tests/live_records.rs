@@ -1,3 +1,4 @@
+use super::super::sections::ActorRecord;
 use super::common::*;
 
 #[test]
@@ -794,7 +795,10 @@ fn apply_sleep_renews_absent_records_and_pickups_without_touching_consequential(
         }
     );
     let npc_record = state.npcs.get(&NpcId::Isera).expect("NPC record healed");
-    assert_eq!(npc_record.actor.health, npc_record.actor.maximum);
+    let ActorRecord::Captured(healed) = &npc_record.actor else {
+        panic!("a captured NPC stays captured across sleep");
+    };
+    assert_eq!(healed.health, healed.maximum);
     let merchant_record = state
         .merchants
         .get(&ShopId::new("tovan"))
@@ -842,5 +846,121 @@ fn failed_transfer_recovery_keeps_the_remaining_health_recovery_delay() {
             .expect("guard recovery")
             .wait(),
         wait
+    );
+}
+
+#[test]
+fn checkpoint_actors_rebuild_alike_on_startup_and_first_visit_until_recaptured() {
+    let dir = TestDirectory::new();
+    let (mut startup, bed, _, _) = bed_world(dir.path());
+    interact_with(&mut startup, bed);
+    let mut checkpoint = read_save(&dir.path()).expect("tent checkpoint");
+    let guard_id = EncounterId::Guard(GuardPost::West);
+    let roach_id = EncounterId::Added(ContentId::new("inn_storeroom_roach"));
+    let saved_pose = Vec3::new(1.0, 2.0, 3.0);
+    for id in [guard_id, roach_id] {
+        checkpoint.actors.encounters.insert(
+            id,
+            SavedEncounter {
+                actor: SavedActor {
+                    position: saved_pose.to_array(),
+                    rotation: Quat::IDENTITY.to_array(),
+                    dead: false,
+                },
+            },
+        );
+    }
+    let spawned_loot = vec![Pickup {
+        item: ItemKind::Scrap,
+        quantity: 1,
+    }];
+    let post = Transform::from_xyz(8.0, 0.0, 8.0);
+    let spawn = |world: &mut World, id: EncounterId| {
+        let stale: Vec<Entity> = world
+            .query::<(Entity, &EncounterId)>()
+            .iter(world)
+            .filter_map(|(entity, &found)| (found == id).then_some(entity))
+            .collect();
+        for entity in stale {
+            world.despawn(entity);
+        }
+        let entity = fresh_encounter(
+            world,
+            id,
+            EncounterClass::Consequential,
+            post,
+            140.0,
+            AreaId::NivalisBasin,
+        );
+        world
+            .get_mut::<CorpseLoot>(entity)
+            .expect("spawned loot")
+            .stacks
+            .clone_from(&spawned_loot);
+        world
+            .get_mut::<Health>(entity)
+            .expect("spawned health")
+            .set_current(10.0);
+        entity
+    };
+    let check = |world: &World, entity: Entity, position: Vec3, label: &str| {
+        let health = world.get::<Health>(entity).expect("health");
+        assert_eq!(health.current(), health.maximum(), "{label}: full pools");
+        assert_eq!(
+            world.get::<Transform>(entity).expect("pose").translation,
+            position,
+            "{label}: pose"
+        );
+        assert_eq!(
+            world.get::<CorpseLoot>(entity).expect("loot").stacks,
+            spawned_loot,
+            "{label}: a living actor keeps its spawned loot"
+        );
+    };
+
+    let guard = spawn(&mut startup, guard_id);
+    let roach = spawn(&mut startup, roach_id);
+    startup
+        .resource_mut::<RunSave>()
+        .set_checkpoint(checkpoint.clone());
+    startup
+        .run_system_once(restore_actors)
+        .expect("startup restore");
+    check(&startup, guard, post.translation, "startup guard");
+    check(&startup, roach, saved_pose, "startup roach");
+
+    let mut world = live_world();
+    let records = LiveAreaRecords::for_new_session(
+        Some(&checkpoint),
+        &crate::content::test_npcs(),
+        test_placements(),
+        &crate::content::test_areas().ids().collect::<Vec<_>>(),
+        &[],
+        AreaId::WormNest,
+    );
+    world.insert_resource(records);
+    let guard = spawn(&mut world, guard_id);
+    let roach = spawn(&mut world, roach_id);
+    restore_area_records(&mut world, AreaId::NivalisBasin, LiveRestoreMode::Reentry);
+    check(&world, guard, post.translation, "first visit guard");
+    check(&world, roach, saved_pose, "first visit roach");
+
+    // A capture replaces the seed, so no checkpoint rule outlives it.
+    world
+        .get_mut::<Health>(roach)
+        .expect("health")
+        .set_current(9.0);
+    capture_area_records(&mut world, AreaId::NivalisBasin);
+    let rebuilt = spawn(&mut world, roach_id);
+    restore_area_records(&mut world, AreaId::NivalisBasin, LiveRestoreMode::Reentry);
+    assert_eq!(
+        world.get::<Health>(rebuilt).expect("health").current(),
+        9.0,
+        "the captured wound survives re-entry"
+    );
+    assert_eq!(
+        world.get::<Transform>(rebuilt).expect("pose").translation,
+        post.translation,
+        "re-entry keeps the fresh post"
     );
 }

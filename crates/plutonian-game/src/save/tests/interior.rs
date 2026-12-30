@@ -180,7 +180,7 @@ fn assert_unloaded_disposable_renews_apart_from_pickup(
             .state(AreaId::OldRelay)
             .encounters
             .get(&victim)
-            .map(|record| (record.actor.dead, record.corpse_loot.is_empty()))
+            .map(|record| (record.actor.dead(), record.corpse_loot.is_empty()))
     };
 
     let relay_due = world

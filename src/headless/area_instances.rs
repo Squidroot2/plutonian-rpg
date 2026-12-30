@@ -4,7 +4,7 @@ use crate::{
     inventory::{Pickup, PickupArea, pickup_scene, spawn_pickup_with_scene},
     loading::{GameAssets, PendingScene},
     quest::Beacon,
-    save::{LiveRestoreMode, capture_area_records},
+    save::{EncounterId, LiveRestoreMode, capture_area_records},
     storage::{RackDisplay, WeaponRackStorage},
     world::{
         AreaInstance, AreaMember, AreaMembers, SessionEntity, build_area, own_in_area, remove_area,
@@ -417,6 +417,74 @@ pub(super) fn failed_preparation_and_duplicate_requests_keep_the_resident_run_co
             .expect("player statuses")
             .is_empty(),
         "lethal departure frame clears statuses before GameOver"
+    );
+}
+
+fn encounter_entity(world: &mut World, id: EncounterId) -> Entity {
+    world
+        .query::<(Entity, &EncounterId)>()
+        .iter(world)
+        .find_map(|(entity, found)| (*found == id).then_some(entity))
+        .expect("the encounter is resident")
+}
+
+/// A checkpoint seed applies to the first visit only: once the Area is
+/// captured, its wounds follow the live rules through a failed transfer.
+#[test]
+fn a_wound_taken_after_a_checkpoint_first_visit_survives_a_failed_transfer_back() {
+    let mut app = playing_campaign();
+    power_relay(app.world_mut());
+    use_dungeon(&mut app, DungeonTarget::Hatch);
+    wait_for_transfer(&mut app, AreaId::OldRelay);
+    use_portal(&mut app, ShippedMouth::EXIT);
+    wait_for_transfer(&mut app, AreaId::NivalisBasin);
+    let bed = tent_bed(app.world_mut());
+    app.world_mut().write_message(SaveAtBed::new(bed));
+    app.update();
+    load_session(&mut app);
+    assert_resident(app.world_mut(), AreaId::NivalisBasin);
+
+    let roach_id = EncounterId::Added(crate::content::ContentId::new("relay_roach"));
+    use_dungeon(&mut app, DungeonTarget::Hatch);
+    wait_for_transfer(&mut app, AreaId::OldRelay);
+    let world = app.world_mut();
+    let roach = encounter_entity(world, roach_id);
+    let mut health = world
+        .get_mut::<crate::combat::Health>(roach)
+        .expect("roach health");
+    assert_eq!(health.current(), health.maximum(), "seeded at full pools");
+    let wounded = health.maximum() - 1.0;
+    health.set_current(wounded);
+    use_portal(&mut app, ShippedMouth::EXIT);
+    wait_for_transfer(&mut app, AreaId::NivalisBasin);
+
+    let departed = instance(app.world_mut(), AreaId::NivalisBasin);
+    app.world_mut()
+        .resource_mut::<crate::world::transfer::Transfer>()
+        .request(crate::world::transfer::Arrival {
+            area: AreaId::OldRelay,
+            probe: Vec3::new(999.0, 999.0, 999.0),
+            yaw: None,
+            notice: crate::dialogue::NoticeId::OldRelayHatchObstructed,
+            portal: crate::content::ContentId::new("hatch"),
+        });
+    wait_for_transfer(&mut app, AreaId::NivalisBasin);
+    assert_ne!(
+        instance(app.world_mut(), AreaId::NivalisBasin),
+        departed,
+        "the failure came after teardown"
+    );
+
+    use_dungeon(&mut app, DungeonTarget::Hatch);
+    wait_for_transfer(&mut app, AreaId::OldRelay);
+    let world = app.world_mut();
+    let roach = encounter_entity(world, roach_id);
+    assert_eq!(
+        world
+            .get::<crate::combat::Health>(roach)
+            .expect("roach health")
+            .current(),
+        wounded
     );
 }
 

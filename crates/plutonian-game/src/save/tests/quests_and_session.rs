@@ -89,7 +89,6 @@ fn new_session_records_seed_the_absent_surface_from_the_checkpoint() {
         Some(&snapshot),
         &crate::content::test_npcs(),
         crate::content::test_placements(),
-        None,
         &crate::content::test_areas().ids().collect::<Vec<_>>(),
         &[],
         AreaId::WormNest,
@@ -97,7 +96,7 @@ fn new_session_records_seed_the_absent_surface_from_the_checkpoint() {
     assert!(records.is_absent(AreaId::NivalisBasin));
     assert!(!records.is_absent(AreaId::WormNest));
     let surface = records.state(AreaId::NivalisBasin);
-    assert!(surface.npcs[&NpcId::Nemi].actor.dead);
+    assert!(surface.npcs[&NpcId::Nemi].actor.dead());
     let merchant = surface.merchants[&merchant_id].clone();
     assert_eq!(merchant.purse(), 77);
     assert_eq!(merchant.stock_of(ItemKind::Scrap), 3);

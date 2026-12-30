@@ -23,6 +23,7 @@ use capture::{collected_pickups_after_renewal, project_resident_actors};
 use clock::next_sleep_clock;
 use header::FileHeader;
 pub use live::LiveAreaRecords;
+use live::restore_checkpoint_actors;
 pub use live::{LiveRestoreMode, capture_area_records, restore_area_records};
 use save_io::{SaveFile, invalid_save, next_save_path, write_save};
 use sections::{ActorCheckpoint, ActorCheckpointBuilder, EncounterInput, LootRef, NpcInput};
