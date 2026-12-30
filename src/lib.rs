@@ -1,6 +1,8 @@
 #[cfg(any(test, feature = "headless"))]
 pub(crate) use plutonian_game::broodmother;
 #[cfg(feature = "smoke")]
+pub(crate) use plutonian_game::config;
+#[cfg(feature = "smoke")]
 pub(crate) use plutonian_game::outward_pulse;
 #[cfg(feature = "smoke")]
 pub(crate) use plutonian_game::pause;
@@ -10,8 +12,8 @@ pub(crate) use plutonian_game::test_app;
 pub use plutonian_game::travel;
 pub(crate) use plutonian_game::{
     GameState, allied, appearance, attributes, audio_mix, blocking, camera, clan, clara_abbey,
-    combat, combat_audio, combat_feedback, config, consumables, content, crafting, crossing,
-    dialogue, dungeon, enemy, equipment, experience, footing_drill, guard, hostility, inn_cellar,
+    combat, combat_audio, combat_feedback, consumables, content, crafting, crossing, dialogue,
+    dungeon, enemy, equipment, experience, footing_drill, guard, hostility, inn_cellar,
     interaction, inventory, lantern, level, loading, music, navigation, nemi, npc_flight,
     npc_route, paths, player, powers, practice_dummy, quest, ranged, save, simulation_level,
     skills, statuses, storage, trading, trapper_ridge, weapon, world, world_rules, worm, worm_nest,
@@ -351,7 +353,7 @@ enum CombatAudio {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::CONFIG_FILE_NAME;
+    use plutonian_game::config::CONFIG_FILE_NAME;
     use std::fs;
 
     struct TestDirectory(std::path::PathBuf);
@@ -414,7 +416,7 @@ mod tests {
         use crate::controls::{Binding, Control, KeybindSlot, Keybinds};
 
         let dir = TestDirectory::new();
-        let file = config::ConfigFile(Some(dir.path().join(CONFIG_FILE_NAME)));
+        let file = plutonian_game::config::ConfigFile(Some(dir.path().join(CONFIG_FILE_NAME)));
         file.save_vsync(true);
         let mut original_bindings = Keybinds::default();
         original_bindings
