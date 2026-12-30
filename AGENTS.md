@@ -22,7 +22,6 @@ Architect code to scale, and do not be afraid to break old saves or configs.
 
 Git LFS (`git-lfs`) is required for binary assets; set `lfs: true` on every GitHub Actions checkout (see `README.md` for clone/repair setup).
 - See [verification.md](docs/contributing/verification.md) for all verification commands.
-- Builds and tests in this workspace take a long time (often minutes) and consume significant resources; do not run them unless explicitly asked or required by the task. Prefer targeted checks and trust the CI for full validation.
 - Agents run smoke scenarios as `pwsh scripts/smoke.ps1 <scenario>`, unsandboxed: the agent sandbox hides GPU devices, so a missing-GPU failure inside it is a sandbox artifact, not a host property.
 - Before committing, check `git branch --show-current`; never commit directly to `master`.
 - Avoid creating new worktrees unless specifically asked for
