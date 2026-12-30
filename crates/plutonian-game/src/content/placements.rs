@@ -805,14 +805,9 @@ impl Placements {
                             group.area, entry.area
                         ));
                     }
-                    let expected = DefenseGroup::new(
-                        group.id,
-                        group.faction,
-                        entry.area,
-                        entry.class(),
-                        group.engage_on_sight,
-                    );
-                    if expected.lifetime != group.lifetime {
+                    let expected_lifetime =
+                        crate::hostility::alarm_lifetime(entry.area, entry.class());
+                    if expected_lifetime != group.lifetime {
                         return Err(format!(
                             "Encounter {id} field defense_group {group_id}: its alarm lifetime \
                              {:?} does not match this placement's {:?} classification in {:?}",

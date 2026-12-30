@@ -462,9 +462,11 @@ fn guards_spawn_at_authored_posts_and_return_after_the_shared_alarm() {
                 speaker.point(pose),
                 pose.translation + Vec3::Y * entry.interaction_height_m
             );
-            let (_, _, authored_gear) = world
-                .resource::<Npcs>()
-                .loadout(entry.npc(), world.resource::<Items>());
+            let (_, _, authored_gear) = plutonian_game::content::npc_loadout(
+                world.resource::<Npcs>(),
+                entry.npc(),
+                world.resource::<Items>(),
+            );
             assert_eq!(
                 equipment.get(EquipmentSlot::MainHand),
                 authored_gear.get(EquipmentSlot::MainHand)

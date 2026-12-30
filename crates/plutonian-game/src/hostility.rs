@@ -8,101 +8,52 @@ use std::collections::BTreeMap;
 
 use crate::{
     GameState,
-    clan::{BASIN_PATROL_GROUP, HUNTING_CAMP_GROUP},
     combat::{CombatSystems, ConfirmedHit},
     content::ContentId,
     enemy::EncounterClass,
-    guard::OUTPOST_GROUP,
     player::Player,
     world::AreaId,
 };
 use bevy::prelude::*;
+pub use plutonian_content::{AlarmLifetime, DefenseGroup, Faction};
 
-/// Who a group belongs to.
-/// Affiliation alone never spreads an alarm from one group to another.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Faction {
-    Nivalis,
-    Clan,
-}
-
-/// How long a provoked group stays hostile.
-#[derive(
-    Clone,
-    Copy,
-    Debug,
-    PartialEq,
-    Eq,
-    bitcode::Encode,
-    bitcode::Decode,
-    serde::Serialize,
-    serde::Deserialize,
-    schemars::JsonSchema,
-)]
-pub enum AlarmLifetime {
-    /// For the rest of the run.
-    Permanent,
-    /// Until this Area renews its disposable population.
-    UntilRenewal(AreaId),
-}
-
-/// The actors that answer one alarm together.
-/// A confirmed player hit on an actor carrying this raises the group's alarm;
-/// named NPCs opt in through the catalog's `protection` field.
-/// A group whose members engage on sight also raises its alarm when one of
-/// them sights the player; story camps that open with a confrontation do not.
-#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DefenseGroup {
-    /// Stable across sessions and saves, so never derived from an entity.
-    pub id: ContentId,
-    pub faction: Faction,
-    /// The Area this group is stationed in.
-    pub area: AreaId,
-    pub engage_on_sight: bool,
-    pub lifetime: AlarmLifetime,
-}
-
-impl DefenseGroup {
-    /// The registered group named `id`, if a save or catalog may refer to it.
-    pub(crate) fn by_id(id: ContentId) -> Option<Self> {
-        KNOWN_GROUPS.iter().copied().find(|group| group.id == id)
-    }
-
-    /// A group stationed in `area`, whose alarm lasts as long as its members'
-    /// deaths do under the renewal rules for `class`.
-    pub const fn new(
-        id: ContentId,
-        faction: Faction,
-        area: AreaId,
-        class: EncounterClass,
-        engage_on_sight: bool,
-    ) -> Self {
-        let lifetime = if class.is_disposable() {
-            AlarmLifetime::UntilRenewal(area)
-        } else {
-            AlarmLifetime::Permanent
-        };
-        Self {
-            id,
-            faction,
-            area,
-            engage_on_sight,
-            lifetime,
-        }
+/// The alarm lifetime matching an encounter's renewal rules in `area`.
+pub const fn alarm_lifetime(area: AreaId, class: EncounterClass) -> AlarmLifetime {
+    if class.is_disposable() {
+        AlarmLifetime::UntilRenewal(area)
+    } else {
+        AlarmLifetime::Permanent
     }
 }
 
-/// Every group a save may record.
-/// A new camp is added here, or a checkpoint with its alarm is refused.
-const KNOWN_GROUPS: &[DefenseGroup] = &[
-    OUTPOST_GROUP,
-    HUNTING_CAMP_GROUP,
-    BASIN_PATROL_GROUP,
+/// Build a defending group whose alarm lasts as long as its members'
+/// deaths do under the renewal rules for `class`.
+pub const fn defense_group(
+    id: ContentId,
+    faction: Faction,
+    area: AreaId,
+    class: EncounterClass,
+    engage_on_sight: bool,
+) -> DefenseGroup {
+    DefenseGroup {
+        id,
+        faction,
+        area,
+        engage_on_sight,
+        lifetime: alarm_lifetime(area, class),
+    }
+}
+
+fn known_groups() -> impl Iterator<Item = DefenseGroup> {
     #[cfg(test)]
-    tests::STORY_CAMP,
-    #[cfg(test)]
-    tests::PATROL_CAMP,
-];
+    let extra: &[DefenseGroup] = &[tests::STORY_CAMP, tests::PATROL_CAMP];
+    #[cfg(not(test))]
+    let extra: &[DefenseGroup] = &[];
+    plutonian_content::DEFENSE_GROUPS
+        .iter()
+        .chain(extra.iter())
+        .copied()
+}
 
 /// The groups currently hostile to the player, keyed by group ID.
 /// Saves store this as it is, so IDs stay strings as they do on the wire.
@@ -134,9 +85,7 @@ impl Hostility {
     /// Whether every recorded alarm names a known group with its own lifetime.
     pub(crate) fn is_valid(&self) -> bool {
         self.0.iter().all(|(id, &lifetime)| {
-            KNOWN_GROUPS
-                .iter()
-                .any(|group| group.id.as_str() == id && group.lifetime == lifetime)
+            known_groups().any(|group| group.id.as_str() == id && group.lifetime == lifetime)
         })
     }
 
@@ -199,11 +148,12 @@ pub(crate) mod tests {
     use crate::{
         combat::{CombatPlugin, Health, Hit},
         dialogue::Dialogue,
+        guard::OUTPOST_GROUP,
     };
     use bevy::state::app::StatesPlugin;
 
     const fn camp(id: &str, class: EncounterClass) -> DefenseGroup {
-        DefenseGroup::new(
+        defense_group(
             ContentId::new(id),
             Faction::Clan,
             AreaId::NivalisBasin,
@@ -274,7 +224,7 @@ pub(crate) mod tests {
         let consequential = camp("story_camp", EncounterClass::Consequential);
         let basin_patrol = camp("patrol", EncounterClass::Disposable);
         let area = AreaId::ClaraAbbey;
-        let disposable = DefenseGroup::new(
+        let disposable = defense_group(
             ContentId::new("high_ice_patrol"),
             Faction::Clan,
             area,

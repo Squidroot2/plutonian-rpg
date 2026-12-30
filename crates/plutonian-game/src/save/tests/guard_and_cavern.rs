@@ -25,7 +25,8 @@ fn guard_checkpoint_restores_hostility_full_health_and_the_unlooted_corpse() {
         .get_mut::<Health>(east)
         .expect("east health")
         .set_current(0.0);
-    let (_, _, equipment) = crate::content::test_npcs().loadout(NpcId::Orren, test_items());
+    let (_, _, equipment) =
+        crate::content::npc_loadout(&crate::content::test_npcs(), NpcId::Orren, test_items());
     let weapon = equipment
         .get(EquipmentSlot::MainHand)
         .expect("guard weapon");
