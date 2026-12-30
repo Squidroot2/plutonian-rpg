@@ -142,7 +142,7 @@ fn chosen_background_spawns_its_cataloged_starting_state() {
     let powers = world.resource::<Powers>().clone();
     let recipes = world.resource::<crate::content::Recipes>().clone();
     let starting = crate::content::build_starting_state(
-        &catalog,
+        catalog,
         BackgroundId::Guard,
         &items,
         &powers,

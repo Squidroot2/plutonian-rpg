@@ -2153,7 +2153,7 @@ mod tests {
         use crate::content::{test_backgrounds, test_items, test_powers, test_recipes};
 
         crate::content::build_starting_state(
-            &test_backgrounds(),
+            test_backgrounds(),
             BackgroundId::Mystic,
             test_items(),
             test_powers(),
