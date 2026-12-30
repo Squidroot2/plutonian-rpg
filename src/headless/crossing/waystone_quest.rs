@@ -1,4 +1,6 @@
-use super::{super::playing_game, FLATS_FLOOR, ILO_CAMP_BED, crossing::defeat, waystones};
+use super::{
+    super::playing_game, FLATS_FLOOR, crossing::defeat, ilo_camp::ILO_CAMP_BED, waystones,
+};
 use crate::{
     GameState,
     combat::{CombatState, Dead, Hit},

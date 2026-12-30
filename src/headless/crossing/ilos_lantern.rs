@@ -1,6 +1,6 @@
 //! Headless integration checks for Ilo's belt lantern (#1075).
 
-use super::{super::playing_game, FLATS_FLOOR, ILO_CAMP_BED, crossing::defeat};
+use super::{super::playing_game, FLATS_FLOOR, crossing::defeat, ilo_camp::ILO_CAMP_BED};
 use crate::{
     GameState,
     attributes::PriceMultiplier,

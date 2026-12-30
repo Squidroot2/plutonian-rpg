@@ -744,6 +744,27 @@ fn trigger_waystone_repair(commands: &mut Commands, entity: Entity, from: Waysto
     });
 }
 
+fn interact_with_bed(
+    entity: Entity,
+    checkpoint: Option<&CheckpointBed>,
+    catalog: &DialogueCatalog,
+    quest: &QuestJournal,
+    dialogue: &mut Dialogue,
+    bed_requests: &mut MessageWriter<BedRequest>,
+) {
+    // The inn guest room refuses both choices until the infestation hand-in
+    // completes; recheck the live journal so a stale prompt cannot override it.
+    let refusal = checkpoint
+        .is_some_and(|bed| bed.0 == CROSSING_INN_BED)
+        .then(|| catalog.inn_bed_refusal(quest))
+        .flatten();
+    if let Some(notice) = refusal {
+        dialogue.show_notice(catalog, notice);
+    } else {
+        bed_requests.write(BedRequest(entity));
+    }
+}
+
 fn interact(
     (keys, mouse): (Res<ButtonInput<KeyCode>>, Res<ButtonInput<MouseButton>>),
     (bindings, nearby): (Res<Keybinds>, Res<Nearby>),
@@ -908,23 +929,14 @@ fn interact(
                 next.set(GameState::Crafting);
             }
             InteractionTarget::Bed if interact_pressed && matches!(*next, NextState::Unchanged) => {
-                // The inn guest room refuses both choices until the
-                // infestation hand-in completes; the notice says what
-                // stands in the way instead of opening the menu.
-                // Recheck the authored decision at use, from the live
-                // journal: a change since the prompt was offered is
-                // honored here rather than forcing the stale outcome.
-                let refusal = candidate
-                    .checkpoint
-                    .is_some_and(|bed| bed.0 == CROSSING_INN_BED)
-                    .then(|| catalog.inn_bed_refusal(&quest))
-                    .flatten();
-                match refusal {
-                    Some(notice) => dialogue.show_notice(&catalog, notice),
-                    None => {
-                        bed_requests.write(BedRequest(entity));
-                    }
-                }
+                interact_with_bed(
+                    entity,
+                    candidate.checkpoint,
+                    &catalog,
+                    &quest,
+                    &mut dialogue,
+                    &mut bed_requests,
+                );
             }
             InteractionTarget::PetVellik
                 if interact_pressed && matches!(*next, NextState::Unchanged) =>

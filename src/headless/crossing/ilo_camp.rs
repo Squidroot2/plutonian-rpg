@@ -3,7 +3,7 @@ use super::{
         playing_game,
         transfer::{power_relay, use_dungeon, use_portal, wait_for_transfer},
     },
-    ILO_CAMP_BED, assert_profile_pieces,
+    assert_profile_pieces,
     crossing::defeat,
 };
 use crate::{
@@ -32,6 +32,7 @@ use avian3d::prelude::Collider;
 use bevy::prelude::*;
 
 const ILO_CAMP_LOCATION_ID: ContentId = ContentId::new("ilos_camp");
+pub(super) const ILO_CAMP_BED: ContentId = ContentId::new("ilo_camp_bed");
 const FLATS_FLOOR_Y: f32 = -1.46;
 
 fn cot_approach() -> Vec3 {

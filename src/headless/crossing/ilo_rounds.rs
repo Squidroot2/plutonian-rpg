@@ -2,8 +2,9 @@
 
 use super::{
     super::{playing_game, power_relay, use_dungeon, use_portal, wait_for_transfer},
-    FLATS_FLOOR, ILO_CAMP_BED,
+    FLATS_FLOOR,
     crossing::defeat,
+    ilo_camp::ILO_CAMP_BED,
 };
 use crate::dungeon::ShippedMouth;
 use crate::{
