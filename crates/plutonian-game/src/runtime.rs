@@ -21,7 +21,7 @@ pub mod content {
         AreaId, Areas, BARE_MARKING_FIT, BodyBuild, Catalog, CatalogDiagnostic, CatalogSelection,
         DiagnosticSeverity, GROWTH_FACET_MATERIAL, GrowthStyle, ItemKind, Items, LoadedCatalogs,
         MARKING_MATERIAL, MarkingStyle, SurfaceRole, is_model_path, load_catalogs_with_report,
-        marking_fit, positive, read_ron,
+        marking_fit, positive, read_catalog, read_ron,
     };
 }
 pub mod crossing {
@@ -77,8 +77,8 @@ pub mod weapon {
 }
 pub mod world {
     pub use crate::world::{
-        AreaMember, AreaMembers, FixtureLightBound, WorldLayout, configure_scene_lighting,
-        filter_relief_maps, sky::SKY_NODE_NAMES, spawn_lights, spawn_outpost_lights,
+        AreaMember, AreaMembers, FixtureLightBound, configure_scene_lighting, filter_relief_maps,
+        sky::SKY_NODE_NAMES, spawn_outpost_preview_lights, spawn_sky_lights,
     };
 }
 pub mod save {

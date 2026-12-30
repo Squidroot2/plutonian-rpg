@@ -240,25 +240,6 @@ fn spawn_crossing(
             gate.spawn((PendingScene, WorldAssetRoot(model.scenes[0].clone())))
                 .observe(scene_ready);
         });
-
-    for (at, tint) in [
-        (Vec3::new(-30.0, 4.2, 34.0), Color::srgb(0.65, 0.44, 0.28)),
-        (Vec3::new(-58.0, 4.3, 58.0), Color::srgb(0.29, 0.61, 0.85)),
-        (Vec3::new(-101.0, 5.2, 84.0), Color::srgb(0.35, 0.57, 0.82)),
-        (Vec3::new(-116.0, 6.0, 76.0), Color::srgb(0.50, 0.57, 0.82)),
-    ] {
-        commands.spawn((
-            SessionEntity,
-            Name::new("Crossing waylight"),
-            Transform::from_translation(at),
-            PointLight {
-                color: tint,
-                range: 29.0,
-                intensity: 62_000.0,
-                ..default()
-            },
-        ));
-    }
 }
 
 /// The auditor-room door's closed position. World rules reconcile the
@@ -336,17 +317,6 @@ fn spawn_inn_fixtures(
         Name::new("Inn auditor station"),
         Transform::from_translation(INN_AUDITOR_POST)
             .with_rotation(crate::terrain::ground_heading(Vec3::NEG_Z)),
-    ));
-    commands.spawn((
-        SessionEntity,
-        Name::new("Inn lamp"),
-        Transform::from_xyz(-109.0, 1.8, 504.0),
-        PointLight {
-            color: Color::srgb(1.0, 0.57, 0.28),
-            range: 9.5,
-            intensity: 28_000.0,
-            ..default()
-        },
     ));
 }
 
