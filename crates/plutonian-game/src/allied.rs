@@ -561,7 +561,7 @@ mod tests {
         let items = test_items().clone();
         let npcs = test_npcs();
         let (mut ranks, mut bag, mut equipment) =
-            npcs.loadout(crate::content::NpcId::Sella, &items);
+            crate::content::npc_loadout(&npcs, crate::content::NpcId::Sella, &items);
         if equipment
             .weapon(crate::equipment::EquipmentSlot::MainHand, &items)
             .is_none()

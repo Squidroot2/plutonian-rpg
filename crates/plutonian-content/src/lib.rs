@@ -10,11 +10,14 @@
 )]
 extern crate self as plutonian_content;
 
+mod appearance;
+mod appearance_swatches;
 mod areas;
 mod backgrounds;
 mod catalog;
 mod composition;
 mod constraints;
+mod defense_groups;
 mod diagnostic;
 mod id;
 mod items;
@@ -23,6 +26,7 @@ mod locations;
 mod meals;
 mod mechanics;
 mod npc_id;
+mod npcs;
 mod pickup;
 mod powers;
 mod recipes;
@@ -32,6 +36,12 @@ mod statuses;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 
+pub use appearance::{
+    AppearanceChoices, AppearancePiece, BARE_MARKING_FIT, BodyBuild, GROWTH_FACET_MATERIAL,
+    GrowthStyle, MARKING_MATERIAL, MarkingStyle, PlutonianAppearance, ROBE_WEAVE_MATERIAL,
+    SurfaceRole, marking_fit,
+};
+pub use appearance_swatches::{Height, PLAYER_HEIGHTS, Swatch};
 pub use areas::{
     AreaDefinition, AreaId, AreaKind, AreaScene, AreaTransition, Areas, BedDefinition,
     CROSSING_INN_BED, LightingProfileId, REQUIRED_STORY_BINDINGS, RequiredStoryBinding,
@@ -50,6 +60,10 @@ pub use constraints::{
     EquipRefusal, allows_copies, check_equip, checked_total, kind_limit, new_entry_count,
     next_key_after_add,
 };
+pub use defense_groups::{
+    AlarmLifetime, BASIN_PATROL_GROUP, DEFENSE_GROUPS, DefenseGroup, Faction, HUNTING_CAMP_GROUP,
+    OUTPOST_GROUP,
+};
 pub use diagnostic::{CatalogDiagnostic, DiagnosticSeverity};
 pub use id::ContentId;
 pub use items::{
@@ -57,15 +71,18 @@ pub use items::{
     WeaponStats,
 };
 pub use loadout::{
-    GearEntry, LoadoutPlan, LoadoutRanks, StackPolicy, plan_loadout, plan_stock_stacks,
+    ActorRanks, GearEntry, LoadoutPlan, LoadoutRanks, StackPolicy, plan_loadout, plan_stock_stacks,
 };
 pub use locations::{
     Landmark, LandmarkKind, LocationDefinition, LocationId, LocationKind, Locations, RegionBounds,
     RegionDefinition,
 };
 pub use meals::{MealEffects, PoolBonus};
-pub use mechanics::{AttributeId, EquipmentSlot, Handedness, MAX_RANK, MIN_RANK, WeaponKind};
+pub use mechanics::{
+    AttributeId, DEFAULT_RANK, EquipmentSlot, Handedness, MAX_RANK, MIN_RANK, WeaponKind,
+};
 pub use npc_id::NpcId;
+pub use npcs::{FlightProfile, HitQuestAction, NpcRole, Npcs};
 pub use pickup::Pickup;
 pub use powers::{PowerDefinition, PowerTargeting, Powers};
 pub use recipes::{Recipe, RecipeStack, RecipeStation, Recipes};

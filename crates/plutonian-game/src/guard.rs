@@ -11,10 +11,10 @@ use crate::{
         ActorCapability, ActorKind, ContentId, Enemies, EnemyArchetype, Items, Npcs, Placements,
     },
     dialogue::{Dialogue, Speaker},
-    enemy::{self, EncounterClass, Enemy, GroundMovement},
+    enemy::{self, Enemy, GroundMovement},
     equipment::{Equipment, EquipmentSlot, bind_equipment_attachments},
     experience::ExperienceReward,
-    hostility::{DefenseGroup, Faction, Hostility},
+    hostility::Hostility,
     interaction::{CorpseLoot, InteractionSystems},
     inventory::{Inventory, Pickup},
     loading::{GameAssets, PendingScene, scene_ready},
@@ -56,13 +56,7 @@ impl GuardPost {
 }
 
 /// The outpost's guards and residents answer one alarm.
-pub const OUTPOST_GROUP: DefenseGroup = DefenseGroup::new(
-    ContentId::new("nivalis_outpost"),
-    Faction::Nivalis,
-    AreaId::NivalisBasin,
-    EncounterClass::Consequential,
-    false,
-);
+pub use plutonian_content::OUTPOST_GROUP;
 
 /// Whether the outpost's guards defend the ground at `target`.
 pub(crate) fn outpost_defends(hostility: &Hostility, target: Vec3) -> bool {
@@ -182,7 +176,7 @@ fn spawn_guard_post(
         .guard_role();
     let post = entry.post();
     let npc = entry.npc();
-    let (ranks, inventory, equipment) = npcs.loadout(npc, items);
+    let (ranks, inventory, equipment) = crate::content::npc_loadout(npcs, npc, items);
     let item = equipment
         .get(EquipmentSlot::MainHand)
         .expect("a validated guard must have a main-hand weapon");
@@ -236,7 +230,7 @@ fn spawn_guard_post(
             Speaker::new(npc, AreaId::NivalisBasin, entry.interaction_height_m),
         ),
     ));
-    npcs.hit_behaviors(npc).insert_into(&mut guard);
+    crate::content::npc_hit_behaviors(npcs, npc).insert_into(&mut guard);
     guard.with_children(|parent| {
         parent
             .spawn((
@@ -545,7 +539,8 @@ mod tests {
         app.finish();
         app.cleanup();
         let items = test_items();
-        let (ranks, mut bag, mut equipment) = test_npcs().loadout(NpcId::Sella, items);
+        let (ranks, mut bag, mut equipment) =
+            crate::content::npc_loadout(&test_npcs(), NpcId::Sella, items);
         if dual_wield {
             assert!(bag.add(
                 crate::inventory::ItemKind::Shortsword,
@@ -672,8 +667,11 @@ mod tests {
                 .insert_resource(test_placements().clone())
                 .insert_resource(crate::content::test_npcs());
         });
-        let (ranks, bag, equipment) = crate::content::test_npcs()
-            .loadout(crate::content::NpcId::Sella, crate::content::test_items());
+        let (ranks, bag, equipment) = crate::content::npc_loadout(
+            &crate::content::test_npcs(),
+            crate::content::NpcId::Sella,
+            crate::content::test_items(),
+        );
         let player = app
             .world_mut()
             .spawn((

@@ -14,11 +14,10 @@ use crate::{
 };
 use az::CheckedAs;
 use bevy::{ecs::query::QueryData, prelude::*};
-pub use plutonian_content::{AttributeId, MAX_RANK, MIN_RANK};
+pub use plutonian_content::{AttributeId, DEFAULT_RANK, MAX_RANK, MIN_RANK};
 use std::collections::BTreeMap;
 use strum::VariantArray;
 
-pub const DEFAULT_RANK: u8 = 10;
 const WEAPON_SPEED_PER_AGILITY_RANK: f32 = 0.01;
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]

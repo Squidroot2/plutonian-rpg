@@ -341,7 +341,7 @@ pub fn spawn_stationed_speaker(
     facing: Vec3,
     journal: &QuestJournal,
 ) -> Entity {
-    let (ranks, mut inventory, equipment) = npcs.loadout(id, items);
+    let (ranks, mut inventory, equipment) = crate::content::npc_loadout(npcs, id, items);
     let appearance = npcs.appearance(id);
     // An issued unique item lives with the player; a fresh spawn
     // must not duplicate the catalog copy its holder starts with.
@@ -361,8 +361,8 @@ pub fn spawn_stationed_speaker(
         Transform::from_translation(post).with_rotation(ground_heading(facing)),
         Visibility::default(),
     ));
-    npcs.hit_behaviors(id).insert_into(&mut speaker);
-    if let Some(merchant) = npcs.merchant(id, shops) {
+    crate::content::npc_hit_behaviors(npcs, id).insert_into(&mut speaker);
+    if let Some(merchant) = crate::content::npc_merchant(npcs, id, shops) {
         speaker.insert(merchant);
     }
     if post != OFFSTAGE {
@@ -875,7 +875,7 @@ fn spawn_villager(
         size: VILLAGER_BODY_SIZE,
         npc: Some(villager.id),
     };
-    let (ranks, inventory, equipment) = npcs.loadout(villager.id, items);
+    let (ranks, inventory, equipment) = crate::content::npc_loadout(npcs, villager.id, items);
     let mut entity = unit.spawn((
         villager.id,
         ranks.actor_components(),
@@ -1032,7 +1032,7 @@ pub(super) fn settle_villagers(
         };
         let mut pose = wagon.mul_transform(*local);
         let residence = village::residence(id);
-        let mut behaviors = npcs.hit_behaviors(id);
+        let mut behaviors = crate::content::npc_hit_behaviors(&npcs, id);
         let mut flee = behaviors
             .flee
             .take()
@@ -1056,7 +1056,7 @@ pub(super) fn settle_villagers(
         } else {
             entity.insert((village::Homebound::new(id), village::travel()));
         }
-        if let Some(mut merchant) = npcs.merchant(id, &shops) {
+        if let Some(mut merchant) = crate::content::npc_merchant(&npcs, id, &shops) {
             if let Some(saved) = checkpoint.and_then(|save| save.merchant(merchant.id())) {
                 merchant.apply_saved(saved);
             }
@@ -1340,9 +1340,12 @@ mod tests {
         let keeper = world
             .spawn((
                 NpcId::Innkeeper,
-                crate::content::test_npcs()
-                    .loadout(NpcId::Innkeeper, crate::content::test_items())
-                    .1,
+                crate::content::npc_loadout(
+                    &crate::content::test_npcs(),
+                    NpcId::Innkeeper,
+                    crate::content::test_items(),
+                )
+                .1,
             ))
             .id();
         let mut keeper_inventory =
@@ -1398,7 +1401,8 @@ mod tests {
         app.finish();
         app.cleanup();
         let items = crate::content::test_items();
-        let (_, mut inventory, _) = crate::content::test_npcs().loadout(NpcId::Innkeeper, items);
+        let (_, mut inventory, _) =
+            crate::content::npc_loadout(&crate::content::test_npcs(), NpcId::Innkeeper, items);
         if keep_scrap {
             assert!(inventory.add(ItemKind::Scrap, 2, items));
         }
