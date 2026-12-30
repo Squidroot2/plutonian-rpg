@@ -492,6 +492,8 @@ fn reload_checkpoint_from_disk(app: &mut App) {
                 powers: test_powers(),
                 recipes: test_recipes(),
                 skills: test_skills(),
+                quests: crate::content::test_quests(),
+                facts: crate::content::test_facts(),
             },
         ),
         "the bypassed checkpoint must load: {:?}",

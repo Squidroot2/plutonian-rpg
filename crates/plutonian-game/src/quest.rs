@@ -681,7 +681,7 @@ impl QuestDefinition {
     }
 }
 
-#[derive(Asset, TypePath, Clone, Default, Deserialize)]
+#[derive(Asset, TypePath, Resource, Clone, Default, Deserialize)]
 #[serde(transparent)]
 pub struct QuestCatalog(Vec<QuestDefinition>);
 
@@ -1142,6 +1142,163 @@ pub struct SavedJournal {
     pub tracked: Vec<String>,
 }
 
+/// Defeat credit by quest, objective ID and placement.
+type DefeatCredit = BTreeMap<QuestId, BTreeMap<String, BTreeSet<ContentId>>>;
+
+/// A saved journal decoded against the catalogs, before any reconstruction.
+struct ResolvedJournal {
+    progress: BTreeMap<QuestId, QuestProgress>,
+    remembered: BTreeSet<QuestEvent>,
+    facts: BTreeSet<FactId>,
+    issued_unique_items: BTreeSet<ItemKind>,
+    tracked: Vec<QuestId>,
+    defeat_credit: DefeatCredit,
+}
+
+impl SavedJournal {
+    /// Reject any reference the catalogs cannot resolve,
+    /// without building a journal, settling quests or queuing rewards.
+    pub(crate) fn check_references(
+        &self,
+        catalog: &QuestCatalog,
+        npcs: &Npcs,
+        facts: &FactCatalog,
+    ) -> Result<(), String> {
+        self.resolve(catalog, npcs, facts).map(|_| ())
+    }
+
+    fn resolve(
+        &self,
+        catalog: &QuestCatalog,
+        npcs: &Npcs,
+        facts: &FactCatalog,
+    ) -> Result<ResolvedJournal, String> {
+        let remembered = self
+            .remembered
+            .iter()
+            .map(|event| event.resolve(npcs))
+            .collect::<Result<_, _>>()
+            .map_err(|error| format!("Saved quest event: {error}"))?;
+        let known_facts = self
+            .facts
+            .iter()
+            .map(|key| {
+                let id = FactId::parse(key).map_err(|error| format!("Fact {key:?}: {error}"))?;
+                facts.require(id)?;
+                Ok::<_, String>(id)
+            })
+            .collect::<Result<_, _>>()
+            .map_err(|error| format!("Saved quest fact: {error}"))?;
+        let issued_unique_items = self
+            .issued_unique_items
+            .iter()
+            .map(|key| {
+                ItemKind::parse(key).map_err(|error| format!("Saved issued unique item: {error}"))
+            })
+            .collect::<Result<_, _>>()?;
+        let mut progress = BTreeMap::new();
+        for (id, saved) in &self.progress {
+            let quest = catalog
+                .0
+                .iter()
+                .find(|quest| quest.id.key() == id)
+                .ok_or_else(|| format!("Unknown saved quest {id}"))?;
+            let objective = |name: &str| {
+                quest
+                    .objective_index(name)
+                    .ok_or_else(|| format!("Unknown saved objective {name} in {id}"))
+            };
+            let outcome = match &saved.outcome {
+                SavedOutcome::Active(name) => QuestOutcome::Active(objective(name)?),
+                SavedOutcome::Completed => QuestOutcome::Completed,
+                SavedOutcome::Failed(reason) => QuestOutcome::Failed(reason.clone()),
+            };
+            let completed = saved
+                .completed
+                .iter()
+                .map(|name| objective(name))
+                .collect::<Result<_, _>>()?;
+            if saved.crafted > 0
+                && !matches!(outcome, QuestOutcome::Active(index) if quest.objectives[index].craft_goal().is_some())
+            {
+                return Err(format!(
+                    "Quest {id} has craft progress without an active craft goal"
+                ));
+            }
+            progress.insert(
+                quest.id,
+                QuestProgress {
+                    outcome,
+                    completed,
+                    crafted: saved.crafted,
+                },
+            );
+        }
+        let tracked = QuestJournal::validate_saved_tracked(catalog, &progress, &self.tracked)?;
+        let mut defeat_credit: DefeatCredit = BTreeMap::new();
+        for (quest_key, objectives) in &self.defeat_credit {
+            let quest = catalog
+                .0
+                .iter()
+                .find(|quest| quest.id.key() == quest_key)
+                .ok_or_else(|| format!("Unknown saved quest {quest_key}"))?;
+            for (objective_name, credited) in objectives {
+                let requirement = catalog
+                    .defeat_requirement(quest.id, objective_name)
+                    .ok_or_else(|| {
+                        format!(
+                            "Saved defeat credit for {quest_key} objective {objective_name} \
+                                 without a defeat requirement"
+                        )
+                    })?;
+                let mut placements = BTreeSet::new();
+                for key in credited {
+                    let id = ContentId::parse(key)
+                        .map_err(|error| format!("Saved defeat credit: {error}"))?;
+                    if !requirement.placements.contains(&id) {
+                        return Err(format!(
+                            "Saved defeat credit {id} is not a placement of quest {quest_key} \
+                             objective {objective_name}"
+                        ));
+                    }
+                    placements.insert(id);
+                }
+                if !placements.is_empty() {
+                    defeat_credit
+                        .entry(quest.id)
+                        .or_default()
+                        .insert(objective_name.clone(), placements);
+                }
+            }
+        }
+        Ok(ResolvedJournal {
+            progress,
+            remembered,
+            facts: known_facts,
+            issued_unique_items,
+            tracked,
+            defeat_credit,
+        })
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn insert_fact_key(&mut self, key: &str) {
+        self.facts.insert(key.to_owned());
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn insert_objective_key(&mut self, quest: QuestId, objective: &str) {
+        self.progress.insert(
+            quest.key().to_owned(),
+            SavedQuest {
+                outcome: SavedOutcome::Active(objective.to_owned()),
+                completed: Vec::new(),
+                crafted: 0,
+            },
+        );
+    }
+}
+
 impl SavedJournal {
     pub fn has_occurred(&self, action: QuestAction) -> bool {
         self.occurred.contains(&action)
@@ -1323,105 +1480,14 @@ impl QuestJournal {
         npcs: &Npcs,
         facts: &FactCatalog,
     ) -> Result<Self, String> {
-        let remembered = snapshot
-            .remembered
-            .iter()
-            .map(|event| event.resolve(npcs))
-            .collect::<Result<_, _>>()
-            .map_err(|error| format!("Saved quest event: {error}"))?;
-        let known_facts = snapshot
-            .facts
-            .iter()
-            .map(|key| {
-                let id = FactId::parse(key).map_err(|error| format!("Fact {key:?}: {error}"))?;
-                facts.require(id)?;
-                Ok::<_, String>(id)
-            })
-            .collect::<Result<_, _>>()
-            .map_err(|error| format!("Saved quest fact: {error}"))?;
-        let issued_unique_items = snapshot
-            .issued_unique_items
-            .iter()
-            .map(|key| {
-                ItemKind::parse(key).map_err(|error| format!("Saved issued unique item: {error}"))
-            })
-            .collect::<Result<_, _>>()?;
-        let mut progress = BTreeMap::new();
-        for (id, saved) in &snapshot.progress {
-            let quest = catalog
-                .0
-                .iter()
-                .find(|quest| quest.id.key() == id)
-                .ok_or_else(|| format!("Unknown saved quest {id}"))?;
-            let objective = |name: &str| {
-                quest
-                    .objective_index(name)
-                    .ok_or_else(|| format!("Unknown saved objective {name} in {id}"))
-            };
-            let outcome = match &saved.outcome {
-                SavedOutcome::Active(name) => QuestOutcome::Active(objective(name)?),
-                SavedOutcome::Completed => QuestOutcome::Completed,
-                SavedOutcome::Failed(reason) => QuestOutcome::Failed(reason.clone()),
-            };
-            let completed = saved
-                .completed
-                .iter()
-                .map(|name| objective(name))
-                .collect::<Result<_, _>>()?;
-            if saved.crafted > 0
-                && !matches!(outcome, QuestOutcome::Active(index) if quest.objectives[index].craft_goal().is_some())
-            {
-                return Err(format!(
-                    "Quest {id} has craft progress without an active craft goal"
-                ));
-            }
-            progress.insert(
-                quest.id,
-                QuestProgress {
-                    outcome,
-                    completed,
-                    crafted: saved.crafted,
-                },
-            );
-        }
-        let tracked = Self::validate_saved_tracked(&catalog, &progress, &snapshot.tracked)?;
-        let mut defeat_credit: BTreeMap<QuestId, BTreeMap<String, BTreeSet<ContentId>>> =
-            BTreeMap::new();
-        for (quest_key, objectives) in &snapshot.defeat_credit {
-            let quest = catalog
-                .0
-                .iter()
-                .find(|quest| quest.id.key() == quest_key)
-                .ok_or_else(|| format!("Unknown saved quest {quest_key}"))?;
-            for (objective_name, credited) in objectives {
-                let requirement = catalog
-                    .defeat_requirement(quest.id, objective_name)
-                    .ok_or_else(|| {
-                        format!(
-                            "Saved defeat credit for {quest_key} objective {objective_name} \
-                                 without a defeat requirement"
-                        )
-                    })?;
-                let mut placements = BTreeSet::new();
-                for key in credited {
-                    let id = ContentId::parse(key)
-                        .map_err(|error| format!("Saved defeat credit: {error}"))?;
-                    if !requirement.placements.contains(&id) {
-                        return Err(format!(
-                            "Saved defeat credit {id} is not a placement of quest {quest_key} \
-                             objective {objective_name}"
-                        ));
-                    }
-                    placements.insert(id);
-                }
-                if !placements.is_empty() {
-                    defeat_credit
-                        .entry(quest.id)
-                        .or_default()
-                        .insert(objective_name.clone(), placements);
-                }
-            }
-        }
+        let ResolvedJournal {
+            progress,
+            remembered,
+            facts: known_facts,
+            issued_unique_items,
+            tracked,
+            defeat_credit,
+        } = snapshot.resolve(&catalog, npcs, facts)?;
         let mut journal = Self {
             catalog,
             layout,

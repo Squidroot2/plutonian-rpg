@@ -303,21 +303,21 @@ impl StatusStage<'_> {
     }
 }
 
-/// Inputs of the story stage. Its diagnostics name the defining module
+/// Inputs of the story stage, which boot runs with the save catalogs. Its diagnostics name the defining module
 /// themselves, so no entry path is attached; the same holds for the stages
 /// built on it.
 #[derive(Clone, Copy)]
-struct StoryStage<'a> {
-    quests: &'a QuestCatalog,
-    facts: &'a FactCatalog,
-    npcs: &'a Npcs,
-    items: &'a Items,
-    placements: &'a Placements,
-    locations: &'a Locations,
-    powers: &'a Powers,
+pub(crate) struct StoryCatalogs<'a> {
+    pub quests: &'a QuestCatalog,
+    pub facts: &'a FactCatalog,
+    pub npcs: &'a Npcs,
+    pub items: &'a Items,
+    pub placements: &'a Placements,
+    pub locations: &'a Locations,
+    pub powers: &'a Powers,
 }
 
-impl StoryStage<'_> {
+impl StoryCatalogs<'_> {
     fn validate(self) -> Result<(), CatalogDiagnostic> {
         self.quests
             .validate_references(
@@ -434,7 +434,14 @@ pub(crate) struct SessionCatalogs<'a> {
     pub references: DialogueReferences<'a>,
 }
 
-/// Run the story, dialogue and world rule stages over a session's catalogs.
+/// Check every ID quests borrow from the other boot catalogs.
+pub(crate) fn validate_story_catalogs(
+    catalogs: StoryCatalogs<'_>,
+) -> Result<(), CatalogDiagnostic> {
+    catalogs.validate()
+}
+
+/// Run the dialogue and world rule stages over a session's catalogs.
 pub(crate) fn validate_session_catalogs(
     catalogs: SessionCatalogs<'_>,
 ) -> Result<(), CatalogDiagnostic> {
@@ -445,24 +452,12 @@ pub(crate) fn validate_session_catalogs(
     } = catalogs;
     let DialogueReferences {
         npcs,
-        items,
-        powers,
         quests,
         facts,
         locations,
         placements,
         ..
     } = references;
-    StoryStage {
-        quests,
-        facts,
-        npcs,
-        items,
-        placements,
-        locations,
-        powers,
-    }
-    .validate()?;
     DialogueStage {
         dialogue,
         references,
@@ -527,7 +522,7 @@ pub(super) fn validate_selected(
                 items,
             }
             .validate()?,
-            Stage::Story => StoryStage {
+            Stage::Story => StoryCatalogs {
                 quests: quests(),
                 facts: facts(),
                 npcs,

@@ -153,6 +153,8 @@ fn checkpoint_preserves_the_keys_and_chambers_of_identical_muskets() {
             powers: test_powers(),
             recipes: test_recipes(),
             skills: crate::content::test_skills(),
+            quests: crate::content::test_quests(),
+            facts: crate::content::test_facts(),
         },
     ));
     let saved = run.checkpoint().expect("loaded checkpoint");
@@ -222,6 +224,8 @@ fn loading_a_checkpoint_rejects_counted_weapons_and_loaded_armor() {
                 powers: test_powers(),
                 recipes: test_recipes(),
                 skills: crate::content::test_skills(),
+                quests: crate::content::test_quests(),
+                facts: crate::content::test_facts(),
             },
         ));
         assert!(slot.error().is_some_and(|message| message.contains(error)));

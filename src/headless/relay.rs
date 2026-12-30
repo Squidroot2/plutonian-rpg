@@ -1228,6 +1228,8 @@ fn confirmed_perk_ranks_survive_checkpoint_load_and_combat_death_without_duplica
             powers: crate::content::test_powers(),
             recipes: crate::content::test_recipes(),
             skills: &skills,
+            quests: crate::content::test_quests(),
+            facts: crate::content::test_facts(),
         },
     ));
     *app.world_mut().resource_mut::<RunSave>() = run;

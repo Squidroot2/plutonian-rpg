@@ -1134,6 +1134,8 @@ fn verify_full_clear_renewal_and_disk_reload(
             powers: crate::content::test_powers(),
             recipes: crate::content::test_recipes(),
             skills: crate::content::test_skills(),
+            quests: crate::content::test_quests(),
+            facts: crate::content::test_facts(),
         },
     ));
     *app.world_mut().resource_mut::<RunSave>() = run;

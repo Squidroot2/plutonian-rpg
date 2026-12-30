@@ -225,6 +225,8 @@ fn read_save_file(directory: &Path, path: &Path) -> (RunSave, Option<u32>) {
                 powers: crate::content::test_powers(),
                 recipes: crate::content::test_recipes(),
                 skills: crate::content::test_skills(),
+                quests: crate::content::test_quests(),
+                facts: crate::content::test_facts(),
             },
         ),
         "saved file loads through the slot"
@@ -615,6 +617,8 @@ fn tent_checkpoint_restores_the_innkeepers_defeated_state() {
             powers: crate::content::test_powers(),
             recipes: crate::content::test_recipes(),
             skills: crate::content::test_skills(),
+            quests: crate::content::test_quests(),
+            facts: crate::content::test_facts(),
         },
     ));
     reload_checkpoint(&mut app);
@@ -1119,6 +1123,8 @@ fn checkpoint_at_bed(app: &mut App, bed: ContentId) {
                 powers: crate::content::test_powers(),
                 recipes: crate::content::test_recipes(),
                 skills: crate::content::test_skills(),
+                quests: crate::content::test_quests(),
+                facts: crate::content::test_facts(),
             },
         ),
         "fabricated checkpoint loads through the slot"
@@ -1643,6 +1649,8 @@ fn inn_cellar_key_corpse_loot_survives_partial_travel_sleep_and_checkpoint() {
             powers: crate::content::test_powers(),
             recipes: crate::content::test_recipes(),
             skills: crate::content::test_skills(),
+            quests: crate::content::test_quests(),
+            facts: crate::content::test_facts(),
         },
     ));
     reload_checkpoint(&mut app);

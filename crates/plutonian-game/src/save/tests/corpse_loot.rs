@@ -93,9 +93,14 @@ fn corpse_loot_validation_distinguishes_structural_errors_from_pruned_records() 
         snapshot.is_valid(),
         "structural decoding accepts catalog-disposable records"
     );
-    let error = validate_fixture_placements(&snapshot, crate::content::test_placements())
+    let error = snapshot
+        .check_fixture(test_save_catalogs(
+            &crate::content::test_areas(),
+            &crate::content::test_npcs(),
+            crate::content::test_skills(),
+        ))
         .expect_err("the authoring tool rejects disposable persistence");
-    assert!(error.to_string().contains("non-consequential"));
+    assert!(error.contains("non-consequential"));
 
     // Catalog-aware loading prunes disposable, unknown, and live corpse loot
     // while keeping consequential corpses intact.
@@ -111,6 +116,8 @@ fn corpse_loot_validation_distinguishes_structural_errors_from_pruned_records() 
             powers: crate::content::test_powers(),
             recipes: crate::content::test_recipes(),
             skills: crate::content::test_skills(),
+            quests: crate::content::test_quests(),
+            facts: crate::content::test_facts(),
         })
         .expect("loading prunes invalid corpse records");
 
@@ -134,6 +141,8 @@ fn corpse_loot_validation_distinguishes_structural_errors_from_pruned_records() 
             powers: crate::content::test_powers(),
             recipes: crate::content::test_recipes(),
             skills: crate::content::test_skills(),
+            quests: crate::content::test_quests(),
+            facts: crate::content::test_facts(),
         })
         .expect_err("an unknown NPC cannot be restored");
     assert!(error.contains("retired_person"), "{error}");

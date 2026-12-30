@@ -26,6 +26,8 @@ fn authored_ids_round_trip_and_removed_placements_do_not_revive_loot() {
             powers: crate::content::test_powers(),
             recipes: crate::content::test_recipes(),
             skills: crate::content::test_skills(),
+            quests: crate::content::test_quests(),
+            facts: crate::content::test_facts(),
         })
         .expect("new placements permit old saves");
     assert!(
@@ -44,6 +46,9 @@ fn authored_ids_round_trip_and_removed_placements_do_not_revive_loot() {
             .equip(&mut bag, pickup.stack.item, 10, 5, &items),
         Ok(true)
     );
+    // The bed write preflights against the catalogs the session runs on.
+    world.insert_resource(items.clone());
+    world.insert_resource(placements.clone());
     world.resource_mut::<CollectedPickups>().0.insert(pickup.id);
     let dropped = world
         .spawn((
@@ -97,6 +102,8 @@ fn authored_ids_round_trip_and_removed_placements_do_not_revive_loot() {
                 powers: crate::content::test_powers(),
                 recipes: crate::content::test_recipes(),
                 skills: crate::content::test_skills(),
+                quests: crate::content::test_quests(),
+                facts: crate::content::test_facts(),
             },)
             .expect_err("dropped variants need their item definition")
             .contains("relay_pike")
@@ -116,6 +123,8 @@ fn authored_ids_round_trip_and_removed_placements_do_not_revive_loot() {
             powers: crate::content::test_powers(),
             recipes: crate::content::test_recipes(),
             skills: crate::content::test_skills(),
+            quests: crate::content::test_quests(),
+            facts: crate::content::test_facts(),
         })
         .expect("removed placements do not invalidate the checkpoint");
     assert!(!saved.actors.encounters.contains_key(&encounter));

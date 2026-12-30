@@ -11,6 +11,7 @@ mod placements_and_balance;
 mod player_checkpoint;
 mod quests_and_session;
 mod renewal_placements;
+mod resolution;
 mod session_reset;
 mod skills;
 mod sleep_and_clock;

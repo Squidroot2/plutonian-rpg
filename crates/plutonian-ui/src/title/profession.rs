@@ -763,7 +763,7 @@ mod tests {
         assert_choice(&mut app, 5);
         app.world_mut()
             .resource_mut::<SaveSlot>()
-            .reject("stale picker state must not survive a fresh run");
+            .stage_error("stale picker state must not survive a fresh run");
 
         let row = confirm_row(&mut app, 0);
         click_row(&mut app, row);

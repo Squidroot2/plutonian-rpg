@@ -224,6 +224,8 @@ fn loading_rejects_unknown_recipes_without_replacing_checkpoint() {
             powers: crate::content::test_powers(),
             recipes: crate::content::test_recipes(),
             skills: crate::content::test_skills(),
+            quests: crate::content::test_quests(),
+            facts: crate::content::test_facts(),
         },
     ));
     assert!(slot.error().expect("load error").contains("removed_recipe"));
@@ -294,6 +296,8 @@ fn checkpoint_keeps_an_empty_consumable_selection_and_rejects_invalid_kinds() {
                 powers: crate::content::test_powers(),
                 recipes: crate::content::test_recipes(),
                 skills: crate::content::test_skills(),
+                quests: crate::content::test_quests(),
+                facts: crate::content::test_facts(),
             },
         );
         (loaded, slot)

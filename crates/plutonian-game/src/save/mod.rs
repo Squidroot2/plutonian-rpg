@@ -33,7 +33,7 @@ use systems::{record_disposable_deaths, restore_actors, sleep_without_saving};
 use types::{SavedActor, SavedEncounter, SavedWorld};
 
 #[cfg(test)]
-use save_io::{read_save, validate_fixture_placements};
+use save_io::read_save;
 
 #[cfg(test)]
 use crate::player::PlayerWorldExt as _;
@@ -48,7 +48,7 @@ use crate::{
     },
     content::{
         BackgroundId, CollectedPickups, ContentId, Items, NpcId, Npcs, PlacedPickup, Placements,
-        SaveCatalogs, ShopId, Skills,
+        SaveCatalogResources, SaveCatalogs, ShopId, Skills,
     },
     crossing::WaystoneRepairs,
     dialogue::{Dialogue, DialogueClick},
