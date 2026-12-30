@@ -160,4 +160,5 @@ Not every function needs a test and its OK to lack coverage when the alternative
 
 Do not be afraid to delete tests that broke during your implementation. 
 Even its easy to fix, if it has to be changed frequently and never catches any bugs, its not worth keeping. 
+Always remove a test whose only claim repeats shipped data, implementation details, or another test.
 
