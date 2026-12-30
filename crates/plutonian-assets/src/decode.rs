@@ -44,6 +44,14 @@ pub fn parse(bytes: &[u8]) -> Result<Model, String> {
                 .collect()
         })
         .collect();
+    let mesh_primitive_materials = gltf
+        .meshes()
+        .map(|mesh| {
+            mesh.primitives()
+                .map(|primitive| primitive.material().index())
+                .collect()
+        })
+        .collect();
     let morph_targets = gltf
         .meshes()
         .map(|mesh| {
@@ -124,6 +132,7 @@ pub fn parse(bytes: &[u8]) -> Result<Model, String> {
             .map(|material| material.name().unwrap_or_default().to_owned())
             .collect(),
         meshes,
+        mesh_primitive_materials,
         morph_targets,
         nodes,
         has_skin: gltf.skins().next().is_some(),

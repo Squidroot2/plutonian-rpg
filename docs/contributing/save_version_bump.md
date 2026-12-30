@@ -18,3 +18,6 @@ or perform the steps directly:
 
 The version-rejection tests generate a current-version save
 and change its header to the previous version.
+
+For field ownership, lifecycle traces, and where to add a new persisted field,
+see [persistence.md](persistence.md).

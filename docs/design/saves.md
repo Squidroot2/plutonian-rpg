@@ -133,3 +133,5 @@ and offline inspection/creation tools in [`crates/plutonian-save/`](../../crates
 For schema updates and test fixtures, see
 [save_version_bump.md](../contributing/save_version_bump.md) and
 [golden_saves.md](../contributing/golden_saves.md).
+For the implementation map and field ownership table, see
+[persistence.md](../contributing/persistence.md).

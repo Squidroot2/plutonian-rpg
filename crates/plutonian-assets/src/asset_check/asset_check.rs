@@ -76,6 +76,8 @@ pub struct Animation {
 pub struct Model {
     pub scenes: Vec<Vec<usize>>,
     pub meshes: Vec<Vec<Bounds>>,
+    /// Per-primitive glTF material indices, parallel to `meshes`.
+    pub mesh_primitive_materials: Vec<Vec<Option<usize>>>,
     /// Morph targets by mesh index; empty for a mesh without any.
     pub morph_targets: Vec<Vec<MorphTarget>>,
     /// Exported material names, in glTF order (empty for unnamed).
@@ -607,6 +609,7 @@ mod tests {
             world_triangles: Vec::new(),
             scenes: vec![vec![]],
             meshes: vec![],
+            mesh_primitive_materials: vec![],
             morph_targets: vec![],
             materials: vec![],
             nodes: vec![],
@@ -660,6 +663,7 @@ mod tests {
             world_triangles: Vec::new(),
             scenes: vec![vec![0]],
             meshes: vec![],
+            mesh_primitive_materials: vec![],
             morph_targets: vec![],
             materials: vec![],
             nodes: vec![Node {
@@ -724,6 +728,7 @@ mod tests {
                 world_triangles: Vec::new(),
                 scenes: vec![vec![]],
                 meshes: vec![],
+                mesh_primitive_materials: vec![],
                 morph_targets: vec![],
                 materials,
                 nodes: vec![],
@@ -779,6 +784,7 @@ mod tests {
             world_triangles: Vec::new(),
             scenes: vec![vec![0]],
             meshes: vec![],
+            mesh_primitive_materials: vec![],
             morph_targets: vec![],
             materials: vec![],
             nodes: vec![Node {
@@ -801,6 +807,7 @@ mod tests {
             world_triangles: Vec::new(),
             scenes: vec![vec![0]],
             meshes: vec![vec![Bounds { min, max }]],
+            mesh_primitive_materials: vec![vec![Some(0)]],
             morph_targets: vec![],
             materials,
             nodes: vec![Node {
