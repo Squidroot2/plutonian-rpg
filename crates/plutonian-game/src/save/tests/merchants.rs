@@ -113,7 +113,7 @@ fn bed_save_preserves_scrip_and_merchant_state_and_restocks_after_six_sleeps() {
     // Sleep 6th day without saving first to verify sleep_without_saving also restocks.
     world.write_message(SleepWithoutSaving::new(bed));
     world
-        .run_system_once(sleep_without_saving)
+        .run_system_once(coordinate_rest)
         .expect("sleep without saving");
     let live_merchant = world
         .get::<Merchant>(merchant_entity)
@@ -761,7 +761,7 @@ fn data_only_merchant_quest_and_world_change_lifecycle() {
     world.resource_mut::<RespawnClock>().day = RESTOCK_DAYS - 1;
     world.write_message(SleepWithoutSaving::new(bed));
     world
-        .run_system_once(sleep_without_saving)
+        .run_system_once(coordinate_rest)
         .expect("restock sleep");
     let restocked = world
         .get::<Merchant>(qm_reload)

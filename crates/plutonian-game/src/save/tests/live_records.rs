@@ -1187,7 +1187,7 @@ fn assert_second_sleep_does_not_renew_twice(
         .get_cursor_current();
     fresh.write_message(SleepWithoutSaving::new(fresh_bed));
     fresh
-        .run_system_once(sleep_without_saving)
+        .run_system_once(coordinate_rest)
         .expect("following night plain sleep");
     assert!(
         area_cursor

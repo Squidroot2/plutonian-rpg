@@ -59,6 +59,7 @@ impl Plugin for SavePlugin {
             .init_resource::<LiveAreaRecords>()
             .init_resource::<RunSave>()
             .init_resource::<RespawnClock>()
+            .add_message::<RestRequest>()
             .add_message::<SaveAtBed>()
             .add_message::<RenewArea>()
             .add_message::<RenewPickup>()
@@ -87,22 +88,15 @@ impl Plugin for SavePlugin {
             )
             .add_systems(
                 Update,
-                save_at_bed
+                coordinate_rest
                     .in_set(BedSaveSet)
+                    .in_set(SleepEffectsSet)
                     .after(CombatSystems::Engagement)
                     .after(InteractionSystems)
                     .after(ExperienceUpdates)
                     .after(request_game_over)
                     .after(SleepFadeSet)
                     .run_if(playing_or_sleeping),
-            )
-            .add_systems(
-                Update,
-                sleep_without_saving
-                    .in_set(SleepEffectsSet)
-                    .after(CombatSystems::Engagement)
-                    .after(SleepFadeSet)
-                    .run_if(in_state(GameState::Sleeping)),
             )
             .add_systems(
                 Update,

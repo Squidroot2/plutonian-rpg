@@ -19,8 +19,8 @@ use plutonian_game::{
     player::{CharacterProgress, Player},
     quest::{QuestJournal, REST_BEFORE_THE_RELAY, REST_BEFORE_THE_RELAY_OBJECTIVE},
     save::{
-        ActiveBed, Bed, BedSaveSet, CheckpointBed, SaveAtBed, SleepCommitted, SleepFadeSet,
-        SleepWithoutSaving, bed_area, inn_bed_refuses_sleep, project_rest,
+        ActiveBed, Bed, BedSaveSet, CheckpointBed, RestMode, SaveAtBed, SleepCommitted,
+        SleepFadeSet, SleepWithoutSaving, preview_rest,
     },
     skills::SkillRanks,
     world::{AreaInstance, AreaMember},
@@ -485,17 +485,22 @@ fn allocation_draft(
     let catalog = catalog?;
     let bed = bed?;
     let choice = action.to_choice()?;
-    let (checkpoint, _) = beds.get(bed).ok()?;
-    if checkpoint.is_some_and(|checkpoint| inn_bed_refuses_sleep(checkpoint.0, journal, dialogue)) {
-        return None;
-    }
-    if bed_area(bed, areas, beds, instances) != Some(player.area) {
-        return None;
-    }
-    if choice == SleepChoice::SleepAndSave && checkpoint.is_none() {
-        return None;
-    }
-    let projected = project_rest(journal, experience, progress);
+    let mode = match choice {
+        SleepChoice::Sleep => RestMode::Sleep,
+        SleepChoice::SleepAndSave => RestMode::SleepAndSave,
+    };
+    let projected = preview_rest(
+        bed,
+        mode,
+        player.area,
+        journal,
+        experience,
+        progress,
+        areas,
+        beds,
+        instances,
+        dialogue,
+    )?;
     // The projected pool already includes any skill points this rest earn.
     let projected_skill_balance = projected.progress.skill_unspent;
     if projected.progress.unspent == 0 && projected_skill_balance == 0 {

@@ -199,7 +199,20 @@ fn death_takes_priority_over_a_bed_request() {
             .actor_data_mut::<Inventory>()
             .add(ItemKind::Battery, 2, test_items())
     );
+    let prev_day = world.resource::<RespawnClock>().day;
+    attach_rest_observers(&mut world);
+    // Simultaneous lethal hit and bed request before `request_game_over`
+    // transitions state: `Without<Dead>` rejects both plain and save requests.
     world.entity_mut(player).insert(Dead);
+    world.write_message(RestRequest::sleep(bed));
+    world.write_message(SaveAtBed::new(bed));
+    world
+        .run_system_once(coordinate_rest)
+        .expect("dead bed request");
+    assert_eq!(world.resource::<RespawnClock>().day, prev_day);
+    assert!(world.resource::<TestRestEvents>().committed.is_empty());
+    assert!(world.resource::<TestRestEvents>().leveled.is_empty());
+
     world
         .run_system_once(request_game_over)
         .expect("death recovery");
@@ -209,11 +222,169 @@ fn death_takes_priority_over_a_bed_request() {
         NextState::Pending(GameState::GameOver)
     ));
     assert_eq!(fs::read(dir.path()).expect("retained save"), previous);
+    assert_eq!(world.resource::<RespawnClock>().day, prev_day);
+    assert!(world.resource::<TestRestEvents>().committed.is_empty());
+    assert!(world.resource::<TestRestEvents>().leveled.is_empty());
     let save = world
         .resource::<RunSave>()
         .checkpoint()
         .expect("retained checkpoint");
     assert_eq!(save.gear.inventory.count(ItemKind::Battery), 0);
+}
+
+#[test]
+fn duplicate_mixed_and_state_gated_requests_commit_at_most_one_night() {
+    enum Case {
+        DuplicateSaves,
+        DuplicatePlains,
+        SaveThenPlain,
+        PlainThenSave,
+        FailedSaveNoSlotDoesNotFallThrough,
+        FailedSaveStaleAllocationDoesNotFallThrough,
+        IneligibleOrdinarySaveFallsToPlain,
+        IneligibleWrongAreaSaveFallsToPlain,
+        PlayingIgnoresPlainSleep,
+        PlayingAllowsDirectSave,
+        PlainWorksWithoutSaveAssets,
+    }
+    let cases = [
+        Case::DuplicateSaves,
+        Case::DuplicatePlains,
+        Case::SaveThenPlain,
+        Case::PlainThenSave,
+        Case::FailedSaveNoSlotDoesNotFallThrough,
+        Case::FailedSaveStaleAllocationDoesNotFallThrough,
+        Case::IneligibleOrdinarySaveFallsToPlain,
+        Case::IneligibleWrongAreaSaveFallsToPlain,
+        Case::PlayingIgnoresPlainSleep,
+        Case::PlayingAllowsDirectSave,
+        Case::PlainWorksWithoutSaveAssets,
+    ];
+    for case in cases {
+        let dir = TestDirectory::new();
+        let (mut world, bed, player, _) = bed_world(dir.path());
+        let area_instance = world
+            .spawn(AreaInstance::for_test(AreaId::NivalisBasin))
+            .id();
+        let ordinary_bed = world.spawn((Bed, AreaMember(area_instance))).id();
+        let wrong_area_bed = world.spawn(CheckpointBed(TEST_WORM_NEST_BED)).id();
+        attach_rest_observers(&mut world);
+        let stale_alloc = if matches!(case, Case::FailedSaveStaleAllocationDoesNotFallThrough) {
+            let _ = stage_banked_rest(&mut world, player);
+            complete_last_light(&mut world);
+            let alloc = joint_allocation_for(&world, player, [1, 0, 0, 0, 0, 0, 0], &[]);
+            let ranks = world
+                .get::<AttributeRanks>(player)
+                .expect("player ranks")
+                .clone();
+            let next_vitality = ranks.rank(AttributeId::Vitality) + 1;
+            *world
+                .get_mut::<AttributeRanks>(player)
+                .expect("player ranks") = ranks.with_rank(AttributeId::Vitality, next_vitality);
+            Some(alloc)
+        } else {
+            None
+        };
+        let (expect_day, expect_saved, expect_notice, expect_events) = match case {
+            Case::DuplicateSaves => {
+                world.write_message(SaveAtBed::new(bed));
+                world.write_message(RestRequest::sleep_and_save(bed));
+                (1, true, Some("Game saved."), 1)
+            }
+            Case::DuplicatePlains => {
+                world.write_message(SleepWithoutSaving::new(bed));
+                world.write_message(RestRequest::sleep(ordinary_bed));
+                (1, false, Some("A new day dawns."), 1)
+            }
+            Case::SaveThenPlain => {
+                world.write_message(SaveAtBed::new(bed));
+                world.write_message(SleepWithoutSaving::new(bed));
+                (1, true, Some("Game saved."), 1)
+            }
+            Case::PlainThenSave => {
+                world.write_message(SleepWithoutSaving::new(bed));
+                world.write_message(SaveAtBed::new(bed));
+                (1, true, Some("Game saved."), 1)
+            }
+            Case::FailedSaveNoSlotDoesNotFallThrough => {
+                world.insert_resource(SaveSlot::open(None));
+                world.write_message(SaveAtBed::new(bed));
+                world.write_message(SleepWithoutSaving::new(bed));
+                (0, false, Some("Could not save."), 0)
+            }
+            Case::FailedSaveStaleAllocationDoesNotFallThrough => {
+                world.write_message(SaveAtBed {
+                    bed,
+                    allocation: stale_alloc,
+                });
+                world.write_message(SleepWithoutSaving::new(bed));
+                (0, false, Some("Could not save."), 0)
+            }
+            Case::IneligibleOrdinarySaveFallsToPlain => {
+                world.write_message(RestRequest::sleep_and_save(ordinary_bed));
+                world.write_message(RestRequest::sleep(ordinary_bed));
+                (1, false, Some("A new day dawns."), 1)
+            }
+            Case::IneligibleWrongAreaSaveFallsToPlain => {
+                world.write_message(SaveAtBed::new(wrong_area_bed));
+                world.write_message(SleepWithoutSaving::new(ordinary_bed));
+                (1, false, Some("A new day dawns."), 1)
+            }
+            Case::PlayingIgnoresPlainSleep => {
+                world.insert_resource(State::new(GameState::Playing));
+                world.write_message(SleepWithoutSaving::new(bed));
+                (0, false, None, 0)
+            }
+            Case::PlayingAllowsDirectSave => {
+                world.insert_resource(State::new(GameState::Playing));
+                world.write_message(SaveAtBed::new(bed));
+                (1, true, Some("Game saved."), 1)
+            }
+            Case::PlainWorksWithoutSaveAssets => {
+                strip_save_only_resources(&mut world);
+                world.insert_resource(State::new(GameState::Sleeping));
+                world.write_message(SleepWithoutSaving::new(ordinary_bed));
+                (1, false, Some("A new day dawns."), 1)
+            }
+        };
+        let mut schedule = Schedule::default();
+        schedule.add_systems(coordinate_rest);
+        schedule.run(&mut world);
+        assert_eq!(world.resource::<RespawnClock>().day, expect_day);
+        assert_eq!(world.resource::<SaveNotice>().text, expect_notice);
+        assert_eq!(
+            world.resource::<TestRestEvents>().committed.len(),
+            expect_events
+        );
+        assert!(world.resource::<TestRestEvents>().leveled.is_empty());
+        if let Some(run) = world.get_resource::<RunSave>() {
+            assert_eq!(run.checkpoint().is_some(), expect_saved);
+        }
+        // Drained duplicates must not fire on the next update.
+        schedule.run(&mut world);
+        assert_eq!(world.resource::<RespawnClock>().day, expect_day);
+        assert_eq!(
+            world.resource::<TestRestEvents>().committed.len(),
+            expect_events
+        );
+    }
+}
+
+fn strip_save_only_resources(world: &mut World) {
+    world.remove_resource::<SaveSlot>();
+    world.remove_resource::<RunSave>();
+    world.remove_resource::<Items>();
+    world.remove_resource::<crate::content::Shops>();
+    world.remove_resource::<Npcs>();
+    world.remove_resource::<crate::content::Powers>();
+    world.remove_resource::<crate::content::Recipes>();
+    world.remove_resource::<crate::quest::QuestCatalog>();
+    world.remove_resource::<crate::quest::FactCatalog>();
+    world.remove_resource::<ChestStorage>();
+    world.remove_resource::<WeaponRackStorage>();
+    world.remove_resource::<DungeonProgress>();
+    world.remove_resource::<WaystoneRepairs>();
+    world.remove_resource::<ShopUnlocks>();
 }
 
 #[test]
