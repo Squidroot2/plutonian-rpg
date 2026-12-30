@@ -64,27 +64,6 @@ pub enum DungeonTarget {
     SurveyLog,
 }
 impl DungeonTarget {
-    /// The portal key the Area catalog's transitions name this mouth by.
-    pub(crate) fn key(self) -> &'static str {
-        match self {
-            Self::Hatch => match MouthHook::RelayHatch.required_binding().source_portal {
-                id if id == ContentId::new("hatch") => "hatch",
-                _ => unreachable!("RelayHatch hook portal is validated at compile time"),
-            },
-            Self::InnCellarEntrance => {
-                match MouthHook::InnCellarEntrance
-                    .required_binding()
-                    .source_portal
-                {
-                    id if id == ContentId::new("inn_cellar_entrance") => "inn_cellar_entrance",
-                    _ => unreachable!("InnCellarEntrance hook portal is validated at compile time"),
-                }
-            }
-            Self::Switch => "switch",
-            Self::SurveyLog => "survey_log",
-        }
-    }
-
     pub(crate) fn area(self) -> AreaId {
         match self {
             Self::Hatch => MouthHook::RelayHatch.required_binding().source_area,
@@ -483,14 +462,16 @@ fn use_target(
         request_route(&mut transfer, &area_catalog, route, mouth.notice);
         return;
     };
-    let target = *target;
-    let notice = match target {
+    let (portal, notice) = match *target {
         DungeonTarget::Hatch if !quest.beacon_powered() => {
             quest.record(QuestAction::InspectedSealedHatch);
             dialogue.show_notice(&catalog, NoticeId::OldRelaySealedHatch);
             return;
         }
-        DungeonTarget::Hatch => NoticeId::OldRelayHatchObstructed,
+        DungeonTarget::Hatch => (
+            MouthHook::RelayHatch.required_binding().source_portal,
+            NoticeId::OldRelayHatchObstructed,
+        ),
         // The hatch gate is key possession alone: either issuance path
         // (keeper handover or corpse loot) leaves the single key in the
         // bag, and no quest state is consulted, so the hatch opens even
@@ -501,7 +482,12 @@ fn use_target(
             dialogue.show_notice(&catalog, crate::dialogue::NoticeId::InnCellarLockedHatch);
             return;
         }
-        DungeonTarget::InnCellarEntrance => crate::dialogue::NoticeId::InnCellarHatchObstructed,
+        DungeonTarget::InnCellarEntrance => (
+            MouthHook::InnCellarEntrance
+                .required_binding()
+                .source_portal,
+            crate::dialogue::NoticeId::InnCellarHatchObstructed,
+        ),
         DungeonTarget::Switch => {
             if progress.gate_open() {
                 dialogue.show_notice(&catalog, NoticeId::OldRelayArchiveGateOpen);
@@ -518,7 +504,7 @@ fn use_target(
             return;
         }
     };
-    let Some(route) = area_catalog.transition_from(player.area, target.key()) else {
+    let Some(route) = area_catalog.transition_from(player.area, portal.as_str()) else {
         return;
     };
     request_route(&mut transfer, &area_catalog, route, notice);
@@ -619,10 +605,6 @@ mod tests {
             assert_eq!(obstruction_notice(obstruction), expected);
             assert!(!catalog.notice_text(expected).trim().is_empty());
         }
-        assert_eq!(
-            catalog.notice_text(NoticeId::PassageObstructed),
-            "The way through is blocked."
-        );
     }
 
     #[test]

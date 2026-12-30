@@ -142,7 +142,7 @@ fn chosen_background_spawns_its_cataloged_starting_state() {
     let powers = world.resource::<Powers>().clone();
     let recipes = world.resource::<crate::content::Recipes>().clone();
     let starting = crate::content::build_starting_state(
-        &catalog,
+        catalog,
         BackgroundId::Guard,
         &items,
         &powers,
@@ -1383,7 +1383,7 @@ fn sleep_away_in_clara_abbey(app: &mut App, deadline: u32) {
     super::wait_for_transfer(app, AreaId::ClaraAbbey);
     let arrival = crate::save::checkpoint_origin(
         app.world().resource::<crate::content::Areas>(),
-        crate::save::CLARA_ABBEY_BED,
+        crate::content::ContentId::new("clara_abbey_bed"),
     )
     .expect("the guest bed is a checkpoint")
     .arrival;

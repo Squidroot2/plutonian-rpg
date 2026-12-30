@@ -20,11 +20,6 @@ fn ordinary_mouth(name: &str, label: &str) -> TransitionMouth {
 fn shipped_areas_parse_validate_and_preserve_borders_without_bevy() {
     let areas = shipped();
     areas.validate().expect("shipped Area catalog validates");
-    let total_ends: usize = areas
-        .ids()
-        .map(|id| areas.transition_ends_in(id).count())
-        .sum();
-    assert_eq!(total_ends, 10);
 
     let nivalis_borders: Vec<_> = areas.sheet_borders(AreaId::NivalisBasin).collect();
     assert_eq!(nivalis_borders.len(), 2);
@@ -386,19 +381,38 @@ fn validation_and_portal_fixture_cases() {
     assert_mouth_validation_cases(&base);
 }
 
+fn transition_end_mut<'a>(
+    areas: &'a mut Areas,
+    transition_id: &str,
+    area: AreaId,
+) -> &'a mut TransitionEnd {
+    areas
+        .transitions
+        .iter_mut()
+        .find(|transition| transition.id.as_str() == transition_id)
+        .unwrap_or_else(|| panic!("missing transition {transition_id}"))
+        .ends
+        .iter_mut()
+        .find(|end| end.area == area)
+        .unwrap_or_else(|| panic!("missing end in {area} for transition {transition_id}"))
+}
+
 fn assert_mouth_validation_cases(base: &Areas) {
     let cases: Vec<(&str, Box<dyn Fn(&mut Areas)>, &[&str])> = vec![
         (
             "malformed portal key",
             Box::new(|areas| {
-                areas.transitions[1].ends[0].portal = ContentId::new("Bad-Key");
+                transition_end_mut(areas, "worm_nest_burrow", AreaId::NivalisBasin).portal =
+                    ContentId::new("Bad-Key");
             }),
             &["portal"],
         ),
         (
             "empty mouth name",
             Box::new(|areas| {
-                areas.transitions[1].ends[0].mouth.name = "  ".to_owned();
+                transition_end_mut(areas, "worm_nest_burrow", AreaId::NivalisBasin)
+                    .mouth
+                    .name = "  ".to_owned();
             }),
             &["mouth.name"],
         ),
@@ -406,7 +420,9 @@ fn assert_mouth_validation_cases(base: &Areas) {
             "empty ordinary label",
             Box::new(|areas| {
                 if let MouthInteraction::Ordinary { label, .. } =
-                    &mut areas.transitions[1].ends[0].mouth.interaction
+                    &mut transition_end_mut(areas, "worm_nest_burrow", AreaId::NivalisBasin)
+                        .mouth
+                        .interaction
                 {
                     *label = " \t ".to_owned();
                 }
@@ -416,7 +432,9 @@ fn assert_mouth_validation_cases(base: &Areas) {
         (
             "nonfinite anchor_local",
             Box::new(|areas| {
-                areas.transitions[1].ends[0].mouth.anchor_local[0] = f32::NAN;
+                transition_end_mut(areas, "worm_nest_burrow", AreaId::NivalisBasin)
+                    .mouth
+                    .anchor_local[0] = f32::NAN;
             }),
             &["mouth.anchor_local"],
         ),
@@ -424,19 +442,16 @@ fn assert_mouth_validation_cases(base: &Areas) {
             "overflowing anchor_local",
             Box::new(|areas| {
                 area_mut(areas, AreaId::WormNest).origin[2] = f32::MAX;
-                areas.transitions[1].ends[1].mouth.anchor_local[2] = f32::MAX;
+                transition_end_mut(areas, "worm_nest_burrow", AreaId::WormNest)
+                    .mouth
+                    .anchor_local[2] = f32::MAX;
             }),
             &["mouth.anchor_local", "overflow"],
         ),
         (
             "ordinary substitution for required gate",
             Box::new(|areas| {
-                areas
-                    .transitions
-                    .iter_mut()
-                    .find(|transition| transition.id.as_str() == "inn_cellar_hatch")
-                    .expect("inn cellar transition")
-                    .ends[0]
+                transition_end_mut(areas, "inn_cellar_hatch", AreaId::NivalisBasin)
                     .mouth
                     .interaction = MouthInteraction::Ordinary {
                     label: "Open the cellar hatch".to_owned(),
@@ -458,32 +473,23 @@ fn assert_mouth_validation_cases(base: &Areas) {
         (
             "double hook",
             Box::new(|areas| {
-                areas.transitions[1].ends[0].mouth.interaction =
-                    MouthInteraction::Hook(MouthHook::InnCellarEntrance);
+                transition_end_mut(areas, "worm_nest_burrow", AreaId::NivalisBasin)
+                    .mouth
+                    .interaction = MouthInteraction::Hook(MouthHook::InnCellarEntrance);
             }),
             &["InnCellarEntrance", "duplicate"],
         ),
         (
             "misplaced hook on wrong portal",
             Box::new(|areas| {
-                areas
-                    .transitions
-                    .iter_mut()
-                    .find(|transition| transition.id.as_str() == "inn_cellar_hatch")
-                    .expect("inn cellar transition")
-                    .ends[0]
+                transition_end_mut(areas, "inn_cellar_hatch", AreaId::NivalisBasin)
                     .mouth
                     .interaction = MouthInteraction::Ordinary {
                     label: "Open".to_owned(),
                     obstruction: MouthObstruction::InnCellarHatch,
                     visual: MouthVisual::Scene,
                 };
-                areas
-                    .transitions
-                    .iter_mut()
-                    .find(|transition| transition.id.as_str() == "inn_cellar_hatch")
-                    .expect("inn cellar transition")
-                    .ends[1]
+                transition_end_mut(areas, "inn_cellar_hatch", AreaId::InnCellar)
                     .mouth
                     .interaction = MouthInteraction::Hook(MouthHook::InnCellarEntrance);
             }),

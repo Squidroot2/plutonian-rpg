@@ -7,7 +7,6 @@
 
 use crate::{
     loading::GameAssets,
-    save::{TRAPPER_CAMP_BED, spawn_checkpoint_bed},
     world::{AreaId, SessionEntity, SpawnAreaContent, WorldLayout, sky::NightSky},
 };
 use bevy::{gltf::Gltf, prelude::*};
@@ -107,7 +106,6 @@ fn spawn_ridge(
             CAMP_BENCH_LOCAL,
         )],
     );
-    spawn_checkpoint_bed(&mut commands, &areas, TRAPPER_CAMP_BED);
     commands.spawn((
         SessionEntity,
         SnareRig::default(),

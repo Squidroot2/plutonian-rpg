@@ -7,7 +7,6 @@
 
 use crate::{
     loading::GameAssets,
-    save::{CLARA_ABBEY_BED, spawn_checkpoint_bed},
     world::{AreaId, SessionEntity, SpawnAreaContent, WorldLayout, sky::NightSky},
 };
 use bevy::{gltf::Gltf, prelude::*};
@@ -68,7 +67,6 @@ fn spawn_high_ice(
         crate::content::world_point(&areas, AreaId::ClaraAbbey, SKY_CENTER_LOCAL),
     );
     crate::world::spawn_sky_lights(&mut commands);
-    spawn_checkpoint_bed(&mut commands, &areas, CLARA_ABBEY_BED);
     commands.spawn((
         SessionEntity,
         Name::new("Clan hunting note"),

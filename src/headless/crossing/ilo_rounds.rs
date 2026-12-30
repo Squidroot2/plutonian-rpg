@@ -4,6 +4,7 @@ use super::{
     super::{playing_game, power_relay, use_dungeon, use_portal, wait_for_transfer},
     FLATS_FLOOR,
     crossing::defeat,
+    ilo_camp::ILO_CAMP_BED,
 };
 use crate::{
     combat::{Dead, Hit},
@@ -17,7 +18,7 @@ use crate::{
     npc_route::{NpcRoute, RouteStop},
     player::{CharacterProgress, NpcGait, PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
     quest::{QuestAction, QuestJournal, WAYSTONE_REPAIR},
-    save::{ILO_CAMP_BED, checkpoint_origin},
+    save::checkpoint_origin,
     terrain::walkable_height,
     world::AreaId,
 };

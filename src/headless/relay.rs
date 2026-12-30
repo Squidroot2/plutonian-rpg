@@ -24,7 +24,7 @@ use crate::{
     ui::loot_ui::LootAction,
     ui::sleep_allocation::{AllocationAction, AllocationControl},
     weapon::{GRIP_SIDE, WeaponAttack},
-    world::{AreaId, SessionEntity, WorldLayout},
+    world::{AreaId, AreaInstance, AreaMember, WorldLayout},
 };
 use avian3d::prelude::*;
 use bevy::{ecs::system::RunSystemOnce, prelude::*};
@@ -376,6 +376,19 @@ fn assert_surface_relay_hatch(app: &mut App) {
 
 fn assert_interior_relay_hatch(app: &mut App, relay_origin: Vec3) {
     let world = app.world_mut();
+    let expected_label = world
+        .resource::<crate::content::Areas>()
+        .transition_ends_in(AreaId::OldRelay)
+        .find_map(|(end, _)| {
+            if end.portal.as_str() != "exit" {
+                return None;
+            }
+            match &end.mouth.interaction {
+                crate::content::MouthInteraction::Ordinary { label, .. } => Some(label.clone()),
+                crate::content::MouthInteraction::Hook(_) => None,
+            }
+        })
+        .expect("Old Relay exit mouth has an authored ordinary label");
     let (return_hatch, children, label, transform) = world
         .query::<(Entity, &crate::dungeon::PortalMouth, &Children, &Transform)>()
         .iter(world)
@@ -389,7 +402,7 @@ fn assert_interior_relay_hatch(app: &mut App, relay_origin: Vec3) {
         })
         .expect("interior Relay return hatch spawns with lid, ring, and handle children");
     assert_eq!(children, 3);
-    assert_eq!(label, "Return to Nivalis");
+    assert_eq!(label, expected_label);
     assert!(
         world
             .get::<crate::world::AreaMember>(return_hatch)
@@ -1330,16 +1343,24 @@ fn shifted_relay_gate_restores_mid_animation_without_accumulating_lift() {
     super::wait_for_transfer(&mut app, AreaId::OldRelay);
     assert_eq!(app.world().actor_data::<Player>().area, AreaId::OldRelay);
 
-    let bed_anchor = super::area_point(app.world(), AreaId::OldRelay, Vec3::new(0.0, 0.45, -2.65));
-    let bed = app
-        .world_mut()
-        .spawn((
-            SessionEntity,
-            CheckpointBed(bed_id),
-            Name::new("Shifted Relay test bed"),
-            Transform::from_translation(bed_anchor),
-        ))
-        .id();
+    let bed = {
+        let world = app.world_mut();
+        let mut beds = world.query::<(Entity, &CheckpointBed, &AreaMember)>();
+        let (bed, owner) = beds
+            .iter(world)
+            .find_map(|(entity, checkpoint, owner)| {
+                (checkpoint.0 == bed_id).then_some((entity, *owner))
+            })
+            .expect("catalog-driven test bed spawns in the Relay");
+        assert_eq!(
+            world
+                .get::<AreaInstance>(owner.0)
+                .map(|instance| instance.area),
+            Some(AreaId::OldRelay),
+            "catalog-driven test bed belongs to the Relay instance"
+        );
+        bed
+    };
 
     let closed = super::area_point(app.world(), AreaId::OldRelay, Vec3::new(0.0, 1.85, -17.4));
     let (gate, initial) = archive_gate_pose(&mut app);

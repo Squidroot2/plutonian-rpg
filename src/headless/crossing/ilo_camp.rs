@@ -23,7 +23,7 @@ use crate::{
     player::{CharacterProgress, PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
     player_menu::{MenuTab, PlayerMenu},
     quest::QuestJournal,
-    save::{ILO_CAMP_BED, RunSave, checkpoint_origin},
+    save::{RunSave, checkpoint_origin},
     skills::SkillRanks,
     ui::{compass::CompassPin, map_ui::MapSheet},
     world::AreaId,
@@ -32,6 +32,7 @@ use avian3d::prelude::Collider;
 use bevy::prelude::*;
 
 const ILO_CAMP_LOCATION_ID: ContentId = ContentId::new("ilos_camp");
+pub(super) const ILO_CAMP_BED: ContentId = ContentId::new("ilo_camp_bed");
 const FLATS_FLOOR_Y: f32 = -1.46;
 
 fn cot_approach() -> Vec3 {
