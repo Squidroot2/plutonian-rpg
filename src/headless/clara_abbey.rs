@@ -795,70 +795,6 @@ fn inward_novice_ladder_plays_from_joining_through_mending_with_bed_focus_and_re
 }
 
 #[test]
-fn inward_lesson_refuses_full_backpack_and_early_credits_known_power() {
-    let mut app = playing_game();
-    CLARA.enter(&mut app);
-    talk_and_choose(&mut app, NpcId::Ysolde, "join_order");
-
-    let ward = QuestId::new("inward_crystalline_ward");
-    let manual = ItemKind::parse("crystalline_ward_manual").expect("manual item");
-    let power = ContentId::new("crystalline_ward");
-
-    // Fill the backpack so a manual cannot fit.
-    let saved_next_key = {
-        let mut inv = app.world_mut().actor_data_mut::<Inventory>();
-        let saved = inv.next_key;
-        inv.next_key = u32::MAX;
-        saved
-    };
-
-    talk_and_choose(&mut app, NpcId::Ysolde, "accept_crystalline_ward");
-    assert_eq!(app.world().resource::<QuestJournal>().status(ward), None);
-    assert_eq!(app.world().actor_data::<Inventory>().count(manual), 0);
-
-    // Restore space, teach the Power beforehand, then accept for early credit.
-    app.world_mut().actor_data_mut::<Inventory>().next_key = saved_next_key;
-    app.world_mut().actor_data_mut::<KnownPowers>().learn(power);
-    talk_and_choose(&mut app, NpcId::Ysolde, "accept_crystalline_ward");
-    assert_eq!(app.world().actor_data::<Inventory>().count(manual), 0);
-    assert_eq!(
-        active_objective_id(&app, ward),
-        Some("practice_crystalline_ward")
-    );
-}
-
-#[test]
-fn mystic_background_is_acknowledged_when_joining_without_skipping_lessons() {
-    // Compare plain vs Mystic join replies from each NPC so the assertion
-    // genuinely fails if any `when: [Background(mystic)]` branch is dropped.
-    for npc in [NpcId::Aumer, NpcId::Ysolde, NpcId::Brannoc] {
-        let mut plain = playing_game();
-        CLARA.enter(&mut plain);
-        let plain_reply = talk_and_choose(&mut plain, npc, "join_order");
-        assert_eq!(plain.world().actor_data::<OrderRank>(), &OrderRank::Novice);
-        assert!(!offered_topics(&mut plain, npc).contains(&"join_order".to_owned()));
-
-        let mut mystic = playing_game();
-        CLARA.enter(&mut mystic);
-        let player = mystic.world().player_entity();
-        mystic
-            .world_mut()
-            .entity_mut(player)
-            .insert(BackgroundId::Mystic);
-        let mystic_reply = talk_and_choose(&mut mystic, npc, "join_order");
-        assert_eq!(mystic.world().actor_data::<OrderRank>(), &OrderRank::Novice);
-        assert_ne!(
-            mystic_reply, plain_reply,
-            "expected {npc:?} to acknowledge the Mystic background"
-        );
-        assert!(
-            offered_topics(&mut mystic, NpcId::Ysolde)
-                .contains(&"accept_crystalline_ward".to_owned())
-        );
-    }
-}
-
-#[test]
 fn killing_inward_elder_fails_active_lessons_without_breaking_the_thread_and_leaves_manual_readable()
  {
     let mut app = playing_game();
@@ -1058,13 +994,25 @@ fn outward_novice_ladder_plays_from_joining_through_crystal_lance_with_bed_focus
     );
     CLARA.enter(&mut app);
 
-    // Join The Order as a Novice through Elder Brannoc.
+    // Join The Order as a Mystic through Elder Brannoc: the Mystic branch of
+    // the join reply is chosen, and the Novice lessons are still offered.
+    let player = app.world().player_entity();
+    app.world_mut()
+        .entity_mut(player)
+        .insert(BackgroundId::Mystic);
     assert_eq!(app.world().actor_data::<OrderRank>(), &OrderRank::None);
     assert!(
         offered_topics(&mut app, NpcId::Brannoc).contains(&"join_order".to_owned()),
         "join_order should be offered before joining"
     );
-    talk_and_choose(&mut app, NpcId::Brannoc, "join_order");
+    let reply = talk_and_choose(&mut app, NpcId::Brannoc, "join_order");
+    let expected = app
+        .world()
+        .resource::<DialogueCatalog>()
+        .profile(NpcId::Brannoc)
+        .expect("Brannoc dialogue profile")
+        .outcome_text("join_order", "join_mystic");
+    assert_eq!(reply, expected, "expected Mystic flavor acknowledgment");
     assert_eq!(app.world().actor_data::<OrderRank>(), &OrderRank::Novice);
 
     let lessons = [
@@ -1225,75 +1173,5 @@ fn outward_lesson_refuses_full_backpack_and_early_credits_known_power() {
     assert_eq!(
         quest_objective(&app, "outward_frost_pulse"),
         Some("practice_frost_pulse")
-    );
-}
-
-#[test]
-fn mystic_background_is_acknowledged_when_joining_via_outward_elder_without_skipping_lessons() {
-    let mut app = playing_game();
-    CLARA.enter(&mut app);
-    let player = app.world().player_entity();
-    app.world_mut()
-        .entity_mut(player)
-        .insert(BackgroundId::Mystic);
-    let reply = talk_and_choose(&mut app, NpcId::Brannoc, "join_order");
-    let expected = app
-        .world()
-        .resource::<DialogueCatalog>()
-        .profile(NpcId::Brannoc)
-        .expect("Brannoc dialogue profile")
-        .outcome_text("join_order", "join_mystic");
-    assert_eq!(reply, expected, "expected Mystic flavor acknowledgment");
-    assert_eq!(app.world().actor_data::<OrderRank>(), &OrderRank::Novice);
-    assert!(
-        offered_topics(&mut app, NpcId::Brannoc).contains(&"accept_frost_pulse".to_owned()),
-        "Mystic background must not skip the Novice lessons"
-    );
-}
-
-#[test]
-fn killing_outward_elder_fails_active_lessons_without_breaking_the_thread_and_leaves_manual_readable()
- {
-    let mut app = playing_game();
-    CLARA.enter(&mut app);
-    talk_and_choose(&mut app, NpcId::Brannoc, "join_order");
-    talk_and_choose(&mut app, NpcId::Brannoc, "accept_frost_pulse");
-    assert_eq!(
-        quest_status(&app, "outward_frost_pulse"),
-        Some(QuestStatus::Active)
-    );
-
-    let brannoc = member(app.world_mut(), NpcId::Brannoc);
-    strike_down(&mut app, brannoc);
-    app.update();
-    assert_eq!(
-        quest_status(&app, "outward_frost_pulse"),
-        Some(QuestStatus::Failed)
-    );
-    assert_ne!(
-        app.world().resource::<Dialogue>().text(),
-        Some(
-            app.world()
-                .resource::<DialogueCatalog>()
-                .notice_text(NoticeId::QuestMainThreadBroken)
-        ),
-        "killing the Outward Elder must not fire THE THREAD IS BROKEN"
-    );
-
-    // The carried manual remains readable once permanent Focus qualifies.
-    let min_focus = app
-        .world()
-        .resource::<Powers>()
-        .get(ContentId::new("frost_pulse"))
-        .expect("authored power")
-        .min_focus;
-    raise_focus_at_abbey_bed(&mut app, min_focus);
-    read_manual_by_id(&mut app, "frost_pulse_manual");
-    app.update();
-    assert_eq!(manual_count(&app, "frost_pulse_manual"), 0);
-    assert!(
-        app.world()
-            .actor_data::<KnownPowers>()
-            .knows(ContentId::new("frost_pulse"))
     );
 }

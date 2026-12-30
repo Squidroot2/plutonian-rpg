@@ -1,9 +1,11 @@
 use super::{
     sections::{
-        Checkpoint, GearCheckpoint, PlayerCheckpoint, StoredActors, StoredCheckpoint, StoredWorld,
+        ActorCheckpoint, Checkpoint, GearCheckpoint, PlayerCheckpoint, StoredCheckpoint,
+        StoredWorld,
     },
     *,
 };
+
 // The stored checkpoint keeps item, encounter, and other authored IDs as
 // strings so they stay stable across code changes. This module converts
 // between the runtime `Snapshot` and the four stored sections;
@@ -13,42 +15,8 @@ pub(super) fn string_item(id: ItemKind) -> String {
     id.as_str().to_owned()
 }
 
-fn string_encounter(id: EncounterId) -> String {
-    id.key().as_str().to_owned()
-}
-
 pub(super) fn parse_item(id: &str) -> io::Result<ItemKind> {
     ItemKind::parse(id).map_err(invalid_save)
-}
-
-fn wire_corpse_loot(loot: &SavedCorpseLoot) -> SavedCorpseLoot<String> {
-    SavedCorpseLoot {
-        stacks: loot
-            .stacks
-            .iter()
-            .map(|stack| Pickup {
-                item: string_item(stack.item),
-                quantity: stack.quantity,
-            })
-            .collect(),
-        scrip: loot.scrip,
-    }
-}
-
-fn parse_corpse_loot(loot: SavedCorpseLoot<String>) -> io::Result<SavedCorpseLoot> {
-    Ok(SavedCorpseLoot {
-        stacks: loot
-            .stacks
-            .into_iter()
-            .map(|stack| {
-                Ok(Pickup {
-                    item: parse_item(&stack.item)?,
-                    quantity: stack.quantity,
-                })
-            })
-            .collect::<io::Result<_>>()?,
-        scrip: loot.scrip,
-    })
 }
 
 fn parse_waystones(states: BTreeMap<String, WaystoneState>) -> io::Result<WaystoneRepairs> {
@@ -66,82 +34,12 @@ fn parse_waystones(states: BTreeMap<String, WaystoneState>) -> io::Result<Waysto
     ))
 }
 
-fn parse_encounter(id: &str) -> io::Result<EncounterId> {
-    ContentId::parse(id)
-        .map(EncounterId::from_key)
-        .map_err(invalid_save)
-}
-
-fn wire_npcs(npcs: &BTreeMap<NpcId, SavedNpc>) -> BTreeMap<String, SavedNpc<String>> {
-    npcs.iter()
-        .map(|(&id, npc)| {
-            (
-                id.key().to_owned(),
-                SavedNpc {
-                    actor: npc.actor.clone(),
-                    flee: npc.flee.clone(),
-                    corpse_loot: wire_corpse_loot(&npc.corpse_loot),
-                },
-            )
-        })
-        .collect()
-}
-
-fn parse_npcs(npcs: BTreeMap<String, SavedNpc<String>>) -> io::Result<BTreeMap<NpcId, SavedNpc>> {
-    npcs.into_iter()
-        .map(|(key, npc)| {
-            let id = NpcId::parse(&key).map_err(invalid_save)?;
-            let corpse_loot = parse_corpse_loot(npc.corpse_loot)?;
-            Ok((
-                id,
-                SavedNpc {
-                    actor: npc.actor,
-                    flee: npc.flee,
-                    corpse_loot,
-                },
-            ))
-        })
-        .collect()
-}
-
 pub(super) fn to_stored(snapshot: &Snapshot) -> StoredCheckpoint {
     Checkpoint {
         player: snapshot.player.to_stored(),
         gear: snapshot.gear.to_stored(),
-        actors: store_actors(snapshot),
+        actors: snapshot.actors.to_stored(),
         world: store_world(snapshot),
-    }
-}
-
-fn store_actors(snapshot: &Snapshot) -> StoredActors {
-    StoredActors {
-        encounters: snapshot
-            .encounters
-            .iter()
-            .map(|(&id, actor)| (string_encounter(id), actor.clone()))
-            .collect(),
-        corpse_loot: snapshot
-            .corpse_loot
-            .iter()
-            .map(|(&id, loot)| (string_encounter(id), wire_corpse_loot(loot)))
-            .collect(),
-        npcs: wire_npcs(&snapshot.npcs),
-        experience: SavedExperience {
-            player: snapshot.experience.player,
-            npc_contributions: snapshot
-                .experience
-                .npc_contributions
-                .iter()
-                .map(|id| id.key().to_owned())
-                .collect(),
-            encounter_contributions: snapshot
-                .experience
-                .encounter_contributions
-                .iter()
-                .copied()
-                .map(string_encounter)
-                .collect(),
-        },
     }
 }
 
@@ -201,13 +99,7 @@ pub(super) fn from_stored(stored: StoredCheckpoint) -> io::Result<Snapshot> {
     let Checkpoint {
         player,
         gear,
-        actors:
-            StoredActors {
-                encounters,
-                corpse_loot,
-                npcs,
-                experience,
-            },
+        actors,
         world:
             StoredWorld {
                 dungeons,
@@ -239,34 +131,13 @@ pub(super) fn from_stored(stored: StoredCheckpoint) -> io::Result<Snapshot> {
                 })
             })
             .collect::<io::Result<_>>()?,
-        encounters: encounters
-            .into_iter()
-            .map(|(id, actor)| Ok((parse_encounter(&id)?, actor)))
-            .collect::<io::Result<_>>()?,
-        corpse_loot: corpse_loot
-            .into_iter()
-            .map(|(id, loot)| Ok((parse_encounter(&id)?, parse_corpse_loot(loot)?)))
-            .collect::<io::Result<_>>()?,
-        experience: SavedExperience {
-            player: experience.player,
-            npc_contributions: experience
-                .npc_contributions
-                .into_iter()
-                .map(|id| NpcId::parse(&id).map_err(invalid_save))
-                .collect::<io::Result<_>>()?,
-            encounter_contributions: experience
-                .encounter_contributions
-                .into_iter()
-                .map(|id| parse_encounter(&id))
-                .collect::<io::Result<_>>()?,
-        },
+        actors: ActorCheckpoint::from_stored(actors)?,
         world: parse_world(world)?,
         merchants: parse_merchants(merchants)?,
         collected_pickups: collected_pickups
             .into_iter()
             .map(|id| ContentId::parse(&id).map_err(invalid_save))
             .collect::<io::Result<_>>()?,
-        npcs: parse_npcs(npcs)?,
     })
 }
 

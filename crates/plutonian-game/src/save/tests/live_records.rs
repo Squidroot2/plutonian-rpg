@@ -556,17 +556,18 @@ fn bed_save_merges_absent_records_and_failed_save_preserves_live_state() {
         .checkpoint()
         .expect("bed save succeeds")
         .clone();
-    assert!(checkpoint.encounters[&broodmother_id].actor.dead);
+    assert!(checkpoint.actors.encounters[&broodmother_id].actor.dead);
     assert_eq!(
-        checkpoint.corpse_loot[&broodmother_id],
+        checkpoint.actors.corpse_loot[&broodmother_id],
         SavedCorpseLoot {
             stacks: brood_loot.clone(),
             scrip: 25,
         }
     );
-    assert!(!checkpoint.encounters[&trail_id].actor.dead);
+    assert!(!checkpoint.actors.encounters[&trail_id].actor.dead);
     assert!(
         checkpoint
+            .actors
             .experience
             .encounter_contributions
             .contains(&trail_id)
@@ -584,9 +585,9 @@ fn bed_save_merges_absent_records_and_failed_save_preserves_live_state() {
     // The merged checkpoint also survives the disk round trip and
     // rebuilds the absent actors on load.
     let loaded = read_save(&dir.path()).expect("disk checkpoint reloads");
-    assert!(loaded.encounters[&broodmother_id].actor.dead);
+    assert!(loaded.actors.encounters[&broodmother_id].actor.dead);
     assert_eq!(
-        loaded.corpse_loot[&broodmother_id],
+        loaded.actors.corpse_loot[&broodmother_id],
         SavedCorpseLoot {
             stacks: brood_loot.clone(),
             scrip: 25,
@@ -594,6 +595,7 @@ fn bed_save_merges_absent_records_and_failed_save_preserves_live_state() {
     );
     assert!(
         loaded
+            .actors
             .experience
             .encounter_contributions
             .contains(&trail_id)

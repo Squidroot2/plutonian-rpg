@@ -57,7 +57,7 @@ fn corpse_loot_validation_distinguishes_structural_errors_from_pruned_records() 
         (guard, SavedCorpseLoot::default()),
     ] {
         let mut invalid = base.clone();
-        invalid.corpse_loot.insert(key, stacks);
+        invalid.actors.corpse_loot.insert(key, stacks);
         assert!(
             !invalid.is_valid(),
             "expected structural failure for {key:?}"
@@ -65,7 +65,7 @@ fn corpse_loot_validation_distinguishes_structural_errors_from_pruned_records() 
     }
     // Scrip alone (no stacks) is remaining loot, not an empty corpse.
     let mut scrip_only = base.clone();
-    scrip_only.corpse_loot.insert(
+    scrip_only.actors.corpse_loot.insert(
         guard,
         SavedCorpseLoot {
             stacks: Vec::new(),
@@ -80,8 +80,12 @@ fn corpse_loot_validation_distinguishes_structural_errors_from_pruned_records() 
     // Structural decoding cannot see the placement catalog, so an authored
     // dead encounter's loot is well-formed until catalog-aware loading prunes it.
     let mut snapshot = base;
-    snapshot.corpse_loot.insert(dead_disposable, worm_meat);
     snapshot
+        .actors
+        .corpse_loot
+        .insert(dead_disposable, worm_meat);
+    snapshot
+        .actors
         .experience
         .encounter_contributions
         .insert(live_disposable);
@@ -95,8 +99,8 @@ fn corpse_loot_validation_distinguishes_structural_errors_from_pruned_records() 
 
     // Catalog-aware loading prunes disposable, unknown, and live corpse loot
     // while keeping consequential corpses intact.
-    snapshot.corpse_loot.insert(unknown, scrap.clone());
-    snapshot.corpse_loot.insert(live_disposable, scrap);
+    snapshot.actors.corpse_loot.insert(unknown, scrap.clone());
+    snapshot.actors.corpse_loot.insert(live_disposable, scrap);
     snapshot
         .apply_catalogs(SaveCatalogs {
             areas: &crate::content::test_areas(),
@@ -117,6 +121,7 @@ fn corpse_loot_validation_distinguishes_structural_errors_from_pruned_records() 
         .expect("the checkpoint records Nemi")
         .clone();
     stranger
+        .actors
         .npcs
         .insert(crate::content::NpcId::new("retired_person"), record);
     let error = stranger
@@ -133,16 +138,17 @@ fn corpse_loot_validation_distinguishes_structural_errors_from_pruned_records() 
         .expect_err("an unknown NPC cannot be restored");
     assert!(error.contains("retired_person"), "{error}");
     for pruned in [unknown, live_disposable, dead_disposable] {
-        assert!(!snapshot.corpse_loot.contains_key(&pruned));
+        assert!(!snapshot.actors.corpse_loot.contains_key(&pruned));
     }
     assert!(
         !snapshot
+            .actors
             .experience
             .encounter_contributions
             .contains(&live_disposable)
     );
-    assert!(snapshot.corpse_loot.contains_key(&guard));
-    assert_eq!(snapshot.corpse_loot[&guard].scrip, 30);
+    assert!(snapshot.actors.corpse_loot.contains_key(&guard));
+    assert_eq!(snapshot.actors.corpse_loot[&guard].scrip, 30);
 }
 
 #[test]
@@ -162,6 +168,7 @@ fn npc_corpse_loot_validation_keeps_the_cellar_key_single() {
     };
     let dead_keeper = |loot: Vec<Pickup>| {
         let mut keeper = base
+            .actors
             .npcs
             .get(&NpcId::Nemi)
             .expect("checkpoint carries Nemi")
@@ -180,48 +187,44 @@ fn npc_corpse_loot_validation_keeps_the_cellar_key_single() {
         snapshot.apply_catalogs(test_save_catalogs(&areas, &npcs, skills))
     };
 
+    let with_npc = |id, npc| {
+        let mut s = base.clone();
+        s.actors.npcs.insert(id, npc);
+        s
+    };
+
     // A dead keeper holding the unlooted key is the one valid carrier,
     // with scrip alongside it surviving loading.
-    let mut unlooted = base.clone();
     let mut keeper = dead_keeper(vec![key]);
     keeper.corpse_loot.scrip = 7;
-    unlooted.npcs.insert(NpcId::Innkeeper, keeper);
+    let mut unlooted = with_npc(NpcId::Innkeeper, keeper);
     assert!(unlooted.is_valid());
     apply_catalogs(&mut unlooted).expect("the unlooted holder corpse keeps custody");
-    let saved = unlooted.npcs.get(&NpcId::Innkeeper).expect("keeper");
+    let saved = unlooted.actors.npcs.get(&NpcId::Innkeeper).expect("keeper");
     assert_eq!(saved.corpse_loot.scrip, 7);
 
     // A dead holder whose corpse does not carry the unissued copy
     // strands the only key in a rebuilt catalog bag: reject it.
-    let mut stranded = base.clone();
-    stranded
-        .npcs
-        .insert(NpcId::Innkeeper, dead_keeper(Vec::new()));
+    let mut stranded = with_npc(NpcId::Innkeeper, dead_keeper(Vec::new()));
     let error = apply_catalogs(&mut stranded)
         .expect_err("a dead holder must carry the unissued copy on the corpse");
     assert!(error.contains("cellar_key"), "{error}");
 
     // A living keeper carrying corpse loot (key or scrip alone) is not a
     // state the game writes.
-    let mut living = base.clone();
     let mut keeper = dead_keeper(Vec::new());
     keeper.actor.dead = false;
     keeper.corpse_loot.scrip = 7;
-    living.npcs.insert(NpcId::Innkeeper, keeper);
-    assert!(!living.is_valid());
+    assert!(!with_npc(NpcId::Innkeeper, keeper).is_valid());
 
     // No other NPC's corpse may hold the key.
-    let mut nemi_loot = base.clone();
-    nemi_loot.npcs.insert(NpcId::Nemi, dead_keeper(vec![key]));
+    let mut nemi_loot = with_npc(NpcId::Nemi, dead_keeper(vec![key]));
     let error =
         apply_catalogs(&mut nemi_loot).expect_err("only the holder's corpse may carry the key");
     assert!(error.contains("cellar_key"), "{error}");
 
     // Two copies anywhere in the snapshot cannot both be real.
-    let mut duplicated = base.clone();
-    duplicated
-        .npcs
-        .insert(NpcId::Innkeeper, dead_keeper(vec![key]));
+    let mut duplicated = with_npc(NpcId::Innkeeper, dead_keeper(vec![key]));
     assert!(
         duplicated
             .gear
@@ -241,7 +244,7 @@ fn npc_corpse_loot_validation_keeps_the_cellar_key_single() {
             .inventory
             .add(ItemKind::CellarKey, 1, test_items())
     );
-    handed_over.npcs.insert(
+    handed_over.actors.npcs.insert(
         NpcId::Innkeeper,
         dead_keeper(vec![Pickup {
             item: ItemKind::Scrap,
@@ -310,6 +313,7 @@ fn npc_corpse_loot_validation_keeps_the_cellar_key_single() {
     // An issued key left on the corpse would duplicate on looting.
     let mut issued_on_corpse = base.clone();
     issued_on_corpse
+        .actors
         .npcs
         .insert(NpcId::Innkeeper, dead_keeper(vec![key]));
     let mut journal = crate::quest::restore_test_journal(&issued_on_corpse.player.journal);
@@ -326,6 +330,7 @@ fn npc_corpse_loot_validation_keeps_the_cellar_key_single() {
         ..Default::default()
     };
     encounter_loot
+        .actors
         .corpse_loot
         .insert(EncounterId::Guard(GuardPost::West), loot);
     assert!(!encounter_loot.is_valid());
@@ -354,7 +359,7 @@ fn bed_save_round_trips_consequential_corpse_loot_but_not_disposable_loot() {
         .expect("sleep saved")
         .clone();
     assert_eq!(
-        snapshot.corpse_loot[&EncounterId::Guard(GuardPost::West)],
+        snapshot.actors.corpse_loot[&EncounterId::Guard(GuardPost::West)],
         SavedCorpseLoot {
             stacks: vec![
                 Pickup {
@@ -371,6 +376,7 @@ fn bed_save_round_trips_consequential_corpse_loot_but_not_disposable_loot() {
     );
     assert!(
         !snapshot
+            .actors
             .corpse_loot
             .contains_key(&EncounterId::Added(ContentId::new("near_trail_worm")))
     );
@@ -455,6 +461,7 @@ fn bed_save_round_trips_consequential_corpse_loot_but_not_disposable_loot() {
         .clone();
     assert!(
         !resave
+            .actors
             .corpse_loot
             .contains_key(&EncounterId::Guard(GuardPost::West))
     );
@@ -500,5 +507,281 @@ fn bed_save_rejects_inconsistent_unique_custody() {
         world.resource::<SaveNotice>().text,
         Some("Could not save."),
         "the failed save surfaces instead of reporting success"
+    );
+}
+
+fn spawn_holder_innkeeper(world: &mut World) -> Entity {
+    let mut bag = Inventory::default();
+    assert!(bag.add(ItemKind::CellarKey, 1, test_items()));
+    world
+        .spawn((
+            NpcId::Innkeeper,
+            Transform::default(),
+            Health::new(60.0),
+            FleeState::civilian(),
+            CorpseLoot::empty(AreaId::NivalisBasin),
+            bag,
+        ))
+        .id()
+}
+
+fn restore_without_defeats(world: &mut World, label: &str, restore: impl FnOnce(&mut World)) {
+    world.init_resource::<Messages<ActorDefeated>>();
+    let mut defeats = world
+        .resource::<Messages<ActorDefeated>>()
+        .get_cursor_current();
+    restore(world);
+    assert_eq!(
+        defeats
+            .read(world.resource::<Messages<ActorDefeated>>())
+            .count(),
+        0,
+        "{label} must emit no defeat signal"
+    );
+}
+
+#[test]
+fn transfer_sleep_save_load_loot_and_death_reload_keep_exact_remainder() {
+    let dir = TestDirectory::new();
+    let (mut world, _bed, player, _) = bed_world(dir.path());
+    world.init_resource::<LiveAreaRecords>();
+    let (guard, _) = stage_corpses(&mut world);
+    let east_guard_id = EncounterId::Guard(GuardPost::East);
+    let east_guard = find_encounter(&mut world, east_guard_id);
+    world
+        .get_mut::<ExperienceReward>(east_guard)
+        .expect("east guard reward")
+        .player_contributed = true;
+    let keeper = spawn_holder_innkeeper(&mut world);
+    world
+        .get_mut::<Health>(keeper)
+        .expect("keeper health")
+        .set_current(0.0);
+    world.entity_mut(keeper).insert((
+        Dead,
+        CorpseLoot {
+            stacks: vec![
+                Pickup {
+                    item: ItemKind::CellarKey,
+                    quantity: 1,
+                },
+                Pickup {
+                    item: ItemKind::Scrap,
+                    quantity: 1,
+                },
+            ],
+            scrip: 18,
+            area: AreaId::NivalisBasin,
+        },
+    ));
+    // Partial loot before transfer: take 1 Scrap and 10 scrip from the guard.
+    {
+        let mut loot = world.get_mut::<CorpseLoot>(guard).expect("guard loot");
+        loot.stacks[0].quantity = 1;
+        loot.scrip = 20;
+    }
+    let expected_guard_loot = SavedCorpseLoot {
+        stacks: vec![
+            Pickup {
+                item: ItemKind::Scrap,
+                quantity: 1,
+            },
+            Pickup {
+                item: ItemKind::RoachMeat,
+                quantity: 1,
+            },
+        ],
+        scrip: 20,
+    };
+    let initial_xp = *world.get::<Experience>(player).expect("player xp");
+
+    // Transfer out and back into freshly spawned actors (including a fresh
+    // catalog CellarKey in the innkeeper's bag).
+    capture_area_records(&mut world, AreaId::NivalisBasin);
+    let fresh_dir = TestDirectory::new();
+    let (mut rebuilt, rebuilt_bed, rebuilt_player, _) = bed_world(fresh_dir.path());
+    rebuilt.insert_resource(world.resource::<LiveAreaRecords>().clone());
+    let rebuilt_keeper = spawn_holder_innkeeper(&mut rebuilt);
+    restore_without_defeats(&mut rebuilt, "area transfer", |world| {
+        restore_area_records(world, AreaId::NivalisBasin, LiveRestoreMode::Reentry);
+    });
+    assert_eq!(
+        rebuilt
+            .get::<Inventory>(rebuilt_keeper)
+            .expect("keeper bag")
+            .count(ItemKind::CellarKey),
+        0,
+        "area transfer must clear the duplicate catalog key from the dead holder's bag"
+    );
+
+    // Sleep and save, then load into a fresh world.
+    interact_with(&mut rebuilt, rebuilt_bed);
+    let first_save = rebuilt
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("checkpoint after transfer and sleep")
+        .clone();
+    assert_eq!(
+        first_save.actors.corpse_loot[&EncounterId::Guard(GuardPost::West)],
+        expected_guard_loot
+    );
+    assert_eq!(
+        first_save.actors.npcs[&NpcId::Innkeeper].corpse_loot.scrip,
+        18
+    );
+    assert!(
+        first_save
+            .actors
+            .experience
+            .encounter_contributions
+            .contains(&east_guard_id)
+    );
+    assert_eq!(first_save.player_experience(), initial_xp);
+    assert_eq!(rebuilt.get::<Experience>(rebuilt_player), Some(&initial_xp));
+
+    verify_load_loot_again_and_death_reload(
+        first_save,
+        expected_guard_loot,
+        east_guard_id,
+        initial_xp,
+    );
+}
+
+fn verify_load_loot_again_and_death_reload(
+    first_save: Snapshot,
+    expected_guard_loot: SavedCorpseLoot,
+    east_guard_id: EncounterId,
+    initial_xp: Experience,
+) {
+    let load_dir = TestDirectory::new();
+    let (mut loaded, loaded_bed, loaded_player, _) = bed_world(load_dir.path());
+    let loaded_keeper = spawn_holder_innkeeper(&mut loaded);
+    let journal = crate::quest::restore_test_journal(&first_save.player.journal);
+    loaded.insert_resource(journal);
+    loaded.insert_resource(RunSave(Some(Arc::new(first_save))));
+    restore_without_defeats(&mut loaded, "checkpoint load", |world| {
+        world
+            .run_system_once(restore_actors)
+            .expect("restore actors after load");
+    });
+    assert_eq!(
+        loaded
+            .get::<Inventory>(loaded_keeper)
+            .expect("loaded keeper bag")
+            .count(ItemKind::CellarKey),
+        0
+    );
+    let loaded_guard = find_encounter(&mut loaded, EncounterId::Guard(GuardPost::West));
+    assert_eq!(
+        SavedCorpseLoot::from_live(
+            loaded
+                .get::<CorpseLoot>(loaded_guard)
+                .expect("loaded guard loot")
+        ),
+        expected_guard_loot
+    );
+    let loaded_east_guard = find_encounter(&mut loaded, east_guard_id);
+    assert!(
+        loaded
+            .get::<ExperienceReward>(loaded_east_guard)
+            .expect("loaded east guard reward")
+            .player_contributed
+    );
+
+    // Loot again: take the CellarKey + 18 scrip from the innkeeper and the
+    // Scrap + 20 scrip from the guard, leaving RoachMeat x1 on the guard.
+    loaded
+        .resource_mut::<QuestJournal>()
+        .record_unique_item_issued(ItemKind::CellarKey);
+    assert!(
+        loaded
+            .get_mut::<Inventory>(loaded_player)
+            .expect("player bag")
+            .add(ItemKind::CellarKey, 1, test_items())
+    );
+    loaded
+        .get_mut::<Scrip>(loaded_player)
+        .expect("player scrip")
+        .0 += 18 + 20;
+    {
+        let mut keeper_loot = loaded
+            .get_mut::<CorpseLoot>(loaded_keeper)
+            .expect("keeper loot");
+        keeper_loot.stacks.retain(|s| s.item != ItemKind::CellarKey);
+        keeper_loot.scrip = 0;
+    }
+    {
+        let mut guard_loot = loaded
+            .get_mut::<CorpseLoot>(loaded_guard)
+            .expect("guard loot");
+        guard_loot.stacks.retain(|s| s.item != ItemKind::Scrap);
+        guard_loot.scrip = 0;
+    }
+    interact_with(&mut loaded, loaded_bed);
+    let second_save = loaded
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("checkpoint after looting again")
+        .clone();
+    assert_eq!(second_save.player_scrip().0, 38);
+    assert_eq!(second_save.player_experience(), initial_xp);
+    assert_eq!(loaded.get::<Experience>(loaded_player), Some(&initial_xp));
+    assert_eq!(
+        second_save.actors.npcs[&NpcId::Innkeeper].corpse_loot,
+        SavedCorpseLoot {
+            stacks: vec![Pickup {
+                item: ItemKind::Scrap,
+                quantity: 1,
+            }],
+            scrip: 0,
+        }
+    );
+
+    // Death-reload into another fresh world: verify exact remainder and zero
+    // duplicated keys, scrip, XP, or death signals.
+    let death_dir = TestDirectory::new();
+    let (mut death_world, _, _, _) = bed_world(death_dir.path());
+    let death_keeper = spawn_holder_innkeeper(&mut death_world);
+    let journal = crate::quest::restore_test_journal(&second_save.player.journal);
+    death_world.insert_resource(journal);
+    death_world.insert_resource(RunSave(Some(Arc::new(second_save.clone()))));
+    restore_without_defeats(&mut death_world, "death reload", |world| {
+        world
+            .run_system_once(restore_actors)
+            .expect("death reload restore");
+    });
+    assert_eq!(
+        death_world
+            .get::<Inventory>(death_keeper)
+            .expect("death keeper bag")
+            .count(ItemKind::CellarKey),
+        0
+    );
+    let keeper_corpse_keys: u32 = death_world
+        .get::<CorpseLoot>(death_keeper)
+        .expect("death keeper loot")
+        .stacks
+        .iter()
+        .filter(|s| s.item == ItemKind::CellarKey)
+        .map(|s| s.quantity)
+        .sum();
+    assert_eq!(
+        second_save.gear.inventory.count(ItemKind::CellarKey) + keeper_corpse_keys,
+        1
+    );
+    let death_guard = find_encounter(&mut death_world, EncounterId::Guard(GuardPost::West));
+    assert_eq!(
+        SavedCorpseLoot::from_live(
+            death_world
+                .get::<CorpseLoot>(death_guard)
+                .expect("death guard loot")
+        ),
+        SavedCorpseLoot {
+            stacks: vec![Pickup {
+                item: ItemKind::RoachMeat,
+                quantity: 1,
+            }],
+            scrip: 0,
+        }
     );
 }

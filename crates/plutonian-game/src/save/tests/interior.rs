@@ -54,31 +54,27 @@ fn interior_bed_save_captures_resident_and_absent_world_state() {
             .collected_pickups
             .contains(&fixture.staging.renewing_pickup)
     );
-    let nemi = checkpoint.npcs.get(&NpcId::Nemi).expect("absent Nemi");
+    let actors = &checkpoint.actors;
+    let nemi = actors.npcs.get(&NpcId::Nemi).expect("absent Nemi");
     assert!(!nemi.actor.dead);
     assert_eq!(nemi.actor.position, [1.0, 2.0, 3.0]);
-    let innkeeper = checkpoint
+    let innkeeper = actors
         .npcs
         .get(&NpcId::Innkeeper)
         .expect("absent innkeeper");
     assert!(innkeeper.actor.dead);
     assert_eq!(innkeeper.corpse_loot.scrip, 18);
-    assert!(
-        checkpoint
-            .experience
-            .npc_contributions
-            .contains(&NpcId::Nemi)
-    );
+    assert!(actors.experience.npc_contributions.contains(&NpcId::Nemi));
     let guard_id = EncounterId::Guard(GuardPost::West);
     assert!(
-        checkpoint
+        actors
             .experience
             .encounter_contributions
             .contains(&guard_id),
         "absent guard contribution survives"
     );
     assert!(
-        !checkpoint
+        !actors
             .encounters
             .get(&guard_id)
             .expect("absent guard")
@@ -86,35 +82,31 @@ fn interior_bed_save_captures_resident_and_absent_world_state() {
             .dead
     );
     let worm_id = EncounterId::Added(ContentId::new("near_trail_worm"));
-    assert!(checkpoint.encounters[&worm_id].actor.dead);
+    assert!(actors.encounters[&worm_id].actor.dead);
     assert_eq!(
-        checkpoint.corpse_loot[&worm_id].stacks,
+        actors.corpse_loot[&worm_id].stacks,
         vec![Pickup {
             item: ItemKind::WormMeat,
             quantity: 3,
         }]
     );
-    assert_eq!(checkpoint.corpse_loot[&worm_id].scrip, 14);
+    assert_eq!(actors.corpse_loot[&worm_id].scrip, 14);
     assert!(
-        !checkpoint
+        !actors
             .encounters
             .contains_key(&fixture.staging.surface_disposable),
         "due disposable Nivalis Basin records are omitted"
     );
+    assert!(actors.encounters[&fixture.staging.relay_victim].actor.dead);
     assert!(
-        checkpoint.encounters[&fixture.staging.relay_victim]
-            .actor
-            .dead
-    );
-    assert!(
-        !checkpoint
+        !actors
             .corpse_loot
             .contains_key(&fixture.staging.relay_victim)
     );
     let broodmother_id = EncounterId::Added(crate::broodmother::ENCOUNTER_ID);
-    assert!(checkpoint.encounters[&broodmother_id].actor.dead);
+    assert!(actors.encounters[&broodmother_id].actor.dead);
     assert_eq!(
-        checkpoint.corpse_loot[&broodmother_id].stacks,
+        actors.corpse_loot[&broodmother_id].stacks,
         vec![Pickup {
             item: ItemKind::WormMeat,
             quantity: 2,
@@ -148,8 +140,8 @@ fn interior_bed_save_captures_resident_and_absent_world_state() {
     let loaded = read_save(&dir.path()).expect("disk checkpoint reloads");
     assert_eq!(loaded.player.checkpoint_bed, TEST_WORM_NEST_BED);
     assert_eq!(loaded.world.day, RESTOCK_DAYS);
-    assert_eq!(loaded.corpse_loot[&worm_id].scrip, 14);
-    assert_eq!(loaded.npcs[&NpcId::Innkeeper].corpse_loot.scrip, 18);
+    assert_eq!(loaded.actors.corpse_loot[&worm_id].scrip, 14);
+    assert_eq!(loaded.actors.npcs[&NpcId::Innkeeper].corpse_loot.scrip, 18);
     assert_unloaded_disposable_renews_apart_from_pickup(&mut fixture, &dir);
 }
 
@@ -215,8 +207,8 @@ fn assert_unloaded_disposable_renews_apart_from_pickup(
     assert_eq!(world.resource::<SaveNotice>().text, Some("Game saved."));
     assert_eq!(world.resource::<RespawnClock>().day + 1, relay_due);
     let saved = read_save(&dir.path()).expect("eve checkpoint");
-    assert!(saved.encounters[&victim].actor.dead);
-    assert!(!saved.corpse_loot.contains_key(&victim));
+    assert!(saved.actors.encounters[&victim].actor.dead);
+    assert!(!saved.actors.corpse_loot.contains_key(&victim));
     let fresh_dir = TestDirectory::new();
     let (mut reloaded, ..) = bed_world_with_placements(
         fresh_dir.path(),

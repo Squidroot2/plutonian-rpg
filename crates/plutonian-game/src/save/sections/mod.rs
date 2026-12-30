@@ -6,7 +6,9 @@ mod gear;
 mod player;
 mod world;
 
-pub(super) use actors::StoredActors;
+pub(super) use actors::{
+    ActorCheckpoint, ActorCheckpointBuilder, EncounterInput, LootRef, NpcInput, StoredActors,
+};
 pub(super) use checkpoint::{Checkpoint, StoredCheckpoint};
 pub(crate) use gear::GearCheckpoint;
 pub(super) use gear::StoredGear;

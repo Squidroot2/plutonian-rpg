@@ -10,13 +10,14 @@ workspace = true
 
 [features]
 default = []
-test-support = []
+test-support = ["plutonian-content/test-support"]
 # Counts of actor simulation work for the population benchmark.
 workload-counters = []
 
 [dependencies]
 az = "1"
 bevy.workspace = true
+plutonian-content = { path = "../plutonian-content", features = ["bevy"] }
 avian3d = "0.8"
 bitcode = "0.6.9"
 ron = "0.12"
@@ -32,3 +33,6 @@ landmass_rerecast = "0.4.0"
 bevy_landmass = { version = "0.13.0", default-features = false }
 bincode = { version = "2", default-features = false, features = ["serde", "std"] }
 blake3 = "1"
+
+[dev-dependencies]
+plutonian-content = { path = "../plutonian-content", features = ["test-support"] }

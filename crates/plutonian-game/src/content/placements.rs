@@ -32,7 +32,7 @@ pub struct Placements {
     sawjaw_chambers: Vec<SawjawChamber>,
 }
 
-super::ids::catalog_id!(
+super::catalog_id!(
     /// A reusable patrol route's stable identity. Membership comes from
     /// the placement catalog's `npc_routes`; a world rule assigns the
     /// route to an NPC, never the definition itself.
@@ -1034,7 +1034,10 @@ mod tests {
     use crate::{
         GameState,
         combat::{Dead, Health, Hit},
-        content::tests::{variant_enemies, variant_items, variant_placements},
+        content::{
+            test_support::append_entry,
+            tests::{variant_enemies, variant_items, variant_placements},
+        },
         enemy::tests::test_app_builder,
         experience::{ExperienceNotice, ExperiencePlugin},
         interaction::CorpseLoot,
@@ -1063,6 +1066,187 @@ mod tests {
             position,
             facing_xz,
             pause_seconds,
+        }
+    }
+
+    /// The full validation a catalog load runs over placements.
+    fn rejection(placements: &Placements, npcs: &Npcs) -> String {
+        placements
+            .validate(
+                crate::content::test_items(),
+                crate::content::test_enemies(),
+                npcs,
+            )
+            .and_then(|()| placements.validate_area_references(&crate::content::test_areas()))
+            .expect_err("invalid placements must fail validation")
+    }
+
+    #[test]
+    fn broken_placement_references_name_the_record_and_field() {
+        fn npc_placement(id: &str, npc: NpcId, area: AreaId) -> NpcPlacement {
+            NpcPlacement {
+                id: ContentId::new(id),
+                npc,
+                area,
+                position: [0.0, 0.0, 0.0],
+                facing_xz: [0.0, 1.0],
+                interaction_height_m: default_speaker_height(),
+            }
+        }
+        let cases: [(fn(&mut Placements), &[&str]); 6] = [
+            (
+                |placements| {
+                    placements.pickups.push(PickupPlacement {
+                        id: ContentId::new("extra_cache"),
+                        area: AreaId::NivalisBasin,
+                        position: [0.0, 0.0, 0.0],
+                        stack: Pickup {
+                            item: crate::inventory::ItemKind::parse("missing_pike")
+                                .expect("a valid key"),
+                            quantity: 1,
+                        },
+                        renews: false,
+                    });
+                },
+                &["missing_pike"],
+            ),
+            (
+                |placements| {
+                    let mut entry = placements.encounters[0].clone();
+                    entry.id = ContentId::new("extra_bad");
+                    entry.enemy = ContentId::new("no_such_enemy");
+                    placements.encounters.push(entry);
+                },
+                &["extra_bad", "field enemy", "no_such_enemy"],
+            ),
+            (
+                |placements| {
+                    placements.npc_placements.push(npc_placement(
+                        "qm_post",
+                        NpcId::new("ghost"),
+                        AreaId::NivalisBasin,
+                    ));
+                },
+                &["qm_post", "unknown NPC ghost"],
+            ),
+            (
+                |placements| {
+                    placements.npc_placements.push(npc_placement(
+                        "sella_dup",
+                        NpcId::new("sella"),
+                        AreaId::NivalisBasin,
+                    ));
+                },
+                &["sella_dup", "civilian", "sella"],
+            ),
+            (
+                |placements| {
+                    placements.npc_placements.push(npc_placement(
+                        "ilo_dup",
+                        NpcId::Ilo,
+                        AreaId::OldRelay,
+                    ));
+                },
+                &["ilo_dup", "field area", "ilo"],
+            ),
+            (
+                |placements| {
+                    placements.npc_placements.push(npc_placement(
+                        "nemi_dup",
+                        NpcId::Nemi,
+                        AreaId::NivalisBasin,
+                    ));
+                },
+                &["nemi_dup", "dedicated mechanic", "nemi"],
+            ),
+        ];
+        for (mutate, expected) in cases {
+            let mut placements = test_placements().clone();
+            mutate(&mut placements);
+            let error = rejection(&placements, &crate::content::test_npcs());
+            for needle in [Placements::PATH].iter().chain(expected) {
+                assert!(error.contains(needle), "{needle}: {error}");
+            }
+        }
+    }
+
+    #[test]
+    fn invalid_guard_posts_are_rejected_naming_the_post() {
+        fn post(placements: &mut Placements, post: GuardPost) -> &mut GuardPostPlacement {
+            placements
+                .guard_posts
+                .iter_mut()
+                .find(|entry| entry.id == post.key())
+                .expect("both posts ship")
+        }
+        let cases: [(fn(&mut Placements), &str, &str); 7] = [
+            (
+                |placements| {
+                    placements
+                        .guard_posts
+                        .retain(|entry| entry.id != GuardPost::East.key());
+                },
+                "guard_east",
+                "Missing",
+            ),
+            (
+                |placements| {
+                    let duplicate = post(placements, GuardPost::West).clone();
+                    placements.guard_posts.push(duplicate);
+                },
+                "guard_west",
+                "Duplicate encounter",
+            ),
+            (
+                |placements| {
+                    let mut entry = placements.encounters[0].clone();
+                    entry.id = GuardPost::West.key();
+                    placements.encounters.push(entry);
+                },
+                "guard_west",
+                "Duplicate encounter",
+            ),
+            (
+                |placements| {
+                    let west = post(placements, GuardPost::West).npc;
+                    post(placements, GuardPost::East).npc = west;
+                },
+                "guard_east",
+                "repeats guard assignment",
+            ),
+            (
+                |placements| post(placements, GuardPost::East).npc = NpcId::new("missing_guard"),
+                "guard_east",
+                "missing_guard",
+            ),
+            (
+                |placements| post(placements, GuardPost::West).facing_xz = [f32::INFINITY, 0.0],
+                "guard_west",
+                "finite facing",
+            ),
+            (
+                |placements| post(placements, GuardPost::East).consequential = false,
+                "guard_east",
+                "must set consequential: true",
+            ),
+        ];
+        for (mutate, entry, reason) in cases {
+            let mut placements = test_placements().clone();
+            mutate(&mut placements);
+            let error = rejection(&placements, &crate::content::test_npcs());
+            assert!(error.contains(entry) && error.contains(reason), "{error}");
+        }
+
+        // A guard is spawned only by a post, so an unposted one never appears.
+        let npcs: Npcs = ron::from_str(&append_entry(
+            include_str!("../../../../data/npcs/catalog.npc.ron"),
+            r#"(id: "relief", name: "Relief", role: guard, attributes: (vitality: 15, strength: 98),
+                equipment: [(slot: MainHand, item: "guard_polearm")]),"#,
+        ))
+        .expect("an extra guard parses");
+        let error = rejection(test_placements(), &npcs);
+        for needle in ["relief", "no guard post"] {
+            assert!(error.contains(needle), "{needle}: {error}");
         }
     }
 

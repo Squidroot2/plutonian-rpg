@@ -10,6 +10,7 @@ fn current_save_fully_heals_nemi_or_keeps_her_defeated() {
     let mut checkpoint = read_save(&path).expect("fixture checkpoint");
     for dead in [false, true] {
         checkpoint
+            .actors
             .npcs
             .get_mut(&NpcId::Nemi)
             .expect("Nemi")

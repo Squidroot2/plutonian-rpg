@@ -571,3 +571,78 @@ pub fn test_enemies() -> &'static Enemies {
         enemies
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const WORM: ContentId = ContentId::new("ice_worm");
+
+    /// The shipped enemies after `mutate` edits one definition, and the
+    /// rejection they must produce.
+    fn rejection(mutate: impl FnOnce(&mut EnemyDefinition)) -> String {
+        let mut enemies = test_enemies().clone();
+        mutate(enemies.0.get_mut(&WORM).expect("the shipped ice worm"));
+        let error = enemies
+            .validate(crate::content::test_items())
+            .expect_err("an invalid enemy must fail validation");
+        assert!(
+            error.contains(Enemies::PATH) && error.contains(WORM.as_str()),
+            "{error}"
+        );
+        error
+    }
+
+    /// A level as a catalog file would author it, unchecked.
+    fn authored_level(value: u32) -> Level {
+        let text = value.to_string();
+        let mut deserializer = ron::Deserializer::from_str(&text).expect("a number parses");
+        Level::deserialize_number(&mut deserializer).expect("a number is a raw level")
+    }
+
+    #[test]
+    fn invalid_enemy_levels_and_rewards_are_rejected() {
+        for level in [0, MAX_LEVEL + 1] {
+            let error = rejection(|enemy| enemy.level = authored_level(level));
+            assert!(error.contains("level"), "{error}");
+        }
+        rejection(|enemy| enemy.xp = 0);
+    }
+
+    #[test]
+    fn invalid_loot_entries_are_rejected_naming_the_entry_and_reward() {
+        for (entry, reward) in [
+            (
+                r#"(reward: Item("missing_item"), min: 1, max: 1, chance: 1.0)"#,
+                "missing_item",
+            ),
+            (
+                r#"(reward: Item("worm_meat"), min: 1, max: 1, chance: 0.0)"#,
+                "worm_meat",
+            ),
+            (
+                r#"(reward: Item("worm_meat"), min: 1, max: 1, chance: 1.1)"#,
+                "worm_meat",
+            ),
+            (
+                r#"(reward: Item("worm_meat"), min: 0, max: 1, chance: 1.0)"#,
+                "worm_meat",
+            ),
+            (
+                r#"(reward: Item("worm_meat"), min: 2, max: 1, chance: 1.0)"#,
+                "worm_meat",
+            ),
+            ("(reward: Scrip, min: 0, max: 5, chance: 0.5)", "scrip"),
+            ("(reward: Scrip, min: 6, max: 5, chance: 0.5)", "scrip"),
+            ("(reward: Scrip, min: 1, max: 5, chance: 0.0)", "scrip"),
+            ("(reward: Scrip, min: 1, max: 5, chance: 1.1)", "scrip"),
+        ] {
+            let loot: LootEntry = ron::from_str(entry).expect("an invalid entry still parses");
+            let error = rejection(|enemy| enemy.loot = vec![loot]);
+            assert!(
+                error.contains("loot entry 0") && error.contains(reward),
+                "{entry}: {error}"
+            );
+        }
+    }
+}

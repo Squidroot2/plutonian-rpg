@@ -19,16 +19,16 @@ mod types;
 pub use save::*;
 
 use crate::paths::unique_suffix;
-use capture::{
-    capture_corpse_loot, capture_encounters, capture_experience, capture_npcs,
-    collected_pickups_after_renewal,
-};
+use capture::{collected_pickups_after_renewal, project_resident_actors};
 use clock::next_sleep_clock;
 use header::FileHeader;
 pub use live::LiveAreaRecords;
 pub use live::{LiveRestoreMode, capture_area_records, restore_area_records};
 use save_io::{SaveFile, invalid_save, next_save_path, write_save};
-use sections::{GearCheckpoint, PlayerCheckpoint};
+use sections::{
+    ActorCheckpoint, ActorCheckpointBuilder, EncounterInput, GearCheckpoint, LootRef, NpcInput,
+    PlayerCheckpoint,
+};
 use systems::{record_disposable_deaths, restore_actors, sleep_without_saving};
 use types::{SavedActor, SavedEncounter, SavedWorld};
 

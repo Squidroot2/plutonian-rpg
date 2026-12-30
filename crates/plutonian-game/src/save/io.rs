@@ -146,30 +146,7 @@ pub(super) fn validate_fixture_placements(
     snapshot: &Snapshot,
     placements: &Placements,
 ) -> io::Result<()> {
-    let classes: BTreeMap<_, _> = placements.encounter_classes().collect();
-    for id in snapshot.encounters.keys() {
-        if !classes.contains_key(id) {
-            return Err(invalid_save(format!("Unknown encounter ID {}", id.key())));
-        }
-    }
-    // Loading prunes these records; the authoring tool rejects them instead of
-    // silently dropping state the fixture asked to persist.
-    for id in snapshot.corpse_loot.keys() {
-        if classes.get(id) != Some(&EncounterClass::Consequential) {
-            return Err(invalid_save(format!(
-                "Corpse loot for non-consequential encounter {}",
-                id.key()
-            )));
-        }
-    }
-    for id in &snapshot.experience.encounter_contributions {
-        if classes.get(id) != Some(&EncounterClass::Consequential) {
-            return Err(invalid_save(format!(
-                "XP contribution for non-consequential encounter {}",
-                id.key()
-            )));
-        }
-    }
+    snapshot.actors.validate_placements(placements)?;
     let authored_pickups: BTreeSet<_> = placements.pickups().map(|pickup| pickup.id).collect();
     if let Some(id) = snapshot
         .collected_pickups

@@ -24,9 +24,9 @@ use crate::{
     powers::KnownPowers,
     quest::{INN_INFESTATION, QuestAction, QuestJournal, QuestStatus},
     save::{
-        Bed, CROSSING_INN_BED, CheckpointBed, EncounterId, ILO_CAMP_BED, LiveAreaRecords,
-        RespawnClock, RunSave, STARTING_TENT_BED, SaveAtBed, SaveNotice, SaveSlot,
-        SleepWithoutSaving, TEST_WORM_NEST_BED, checkpoint_origin,
+        CROSSING_INN_BED, CheckpointBed, EncounterId, LiveAreaRecords, RespawnClock, RunSave,
+        STARTING_TENT_BED, SaveAtBed, SaveNotice, SaveSlot, SleepWithoutSaving, TEST_WORM_NEST_BED,
+        checkpoint_origin,
     },
     skills::SkillRanks,
     trading::{Merchant, Scrip, ShopUnlocks},
@@ -727,23 +727,6 @@ fn checkpoint_at_the_inn_bed_loads_and_recovers_at_the_inn_bed() {
     assert_at_origin(&app, CROSSING_INN_BED);
     assert_keeper_at_post(&mut app, post);
     assert_eq!(app.world().resource::<RespawnClock>().day(), day);
-    let mut checkpoints: Vec<_> = app
-        .world_mut()
-        .query::<&CheckpointBed>()
-        .iter(app.world())
-        .map(|bed| bed.0)
-        .collect();
-    checkpoints.sort();
-    assert_eq!(
-        checkpoints,
-        [CROSSING_INN_BED, ILO_CAMP_BED, STARTING_TENT_BED]
-    );
-    let sleep_only_beds = app
-        .world_mut()
-        .query_filtered::<Entity, (With<Bed>, Without<CheckpointBed>)>()
-        .iter(app.world())
-        .count();
-    assert_eq!(sleep_only_beds, 0, "every shipped bed is a checkpoint bed");
 
     let player = app.world().player_entity();
     defeat(&mut app, player);

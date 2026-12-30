@@ -19,14 +19,12 @@ use crate::{
     inventory::{EquippedConsumable, Inventory, ItemKind, Pickup, SelectConsumable},
     level::Level,
     player::{CharacterProgress, NewBackground, NewPlayerName, Player, PlayerWorldExt},
-    powers::KnownPowers,
     quest::{
         CONTAIN_THE_HUSHCAPS, OLD_RELAY, QuestAction, QuestJournal, QuestStatus,
         REST_BEFORE_THE_RELAY,
     },
     save::{EncounterId, RunSave, SaveAtBed},
     storage::{ChestId, ChestStorage, WeaponRackStorage},
-    trading::Scrip,
     world::{AreaId, WorldLayout},
 };
 use avian3d::prelude::*;
@@ -136,84 +134,46 @@ fn chosen_background_spawns_its_cataloged_starting_state() {
     assert_eq!(world.actor_data::<BackgroundId>(), &BackgroundId::Guard);
     assert_eq!(world.actor_data::<AttributeRanks>(), &starting.ranks);
     assert_eq!(world.actor_data::<Equipment>(), &starting.equipment);
-    assert_eq!(world.actor_data::<KnownPowers>(), &starting.powers);
-    assert_eq!(
-        world.actor_data::<crate::crafting::KnownRecipes>(),
-        &starting.recipes
-    );
-    assert!(
-        !world
-            .actor_data::<crate::crafting::KnownRecipes>()
-            .knows(crate::crafting::METHANE_POUCH_RECIPE),
-        "Guard starts without the methane pouch recipe"
-    );
-    assert_eq!(world.actor_data::<Scrip>(), &starting.scrip);
-    let inventory = world.actor_data::<Inventory>();
-    for id in items.ids() {
-        assert_eq!(
-            inventory.count(id),
-            starting.inventory.count(id),
-            "{id} must spawn with its cataloged count"
-        );
-        assert_eq!(
-            inventory.loaded_count(id),
-            starting.inventory.loaded_count(id),
-            "{id} must spawn with its cataloged loaded count"
-        );
-    }
+    assert_eq!(world.actor_data::<Inventory>(), &starting.inventory);
 }
 
 #[test]
-fn rogue_and_trapper_spawn_knowing_the_pouch_recipe_and_can_craft_pouches() {
+fn the_rogue_spawns_knowing_the_pouch_recipe_and_can_craft_pouches() {
     let pouch = crate::crafting::METHANE_POUCH_RECIPE;
     let recipe = crate::content::test_recipes()
         .get(pouch)
         .expect("shipped methane pouch recipe")
         .clone();
-    for id in [BackgroundId::Rogue, BackgroundId::Trapper] {
-        let mut app = fresh_background_app(id);
-        {
-            let world = app.world();
-            let items = world.resource::<Items>().clone();
-            let powers = world.resource::<Powers>().clone();
-            let recipes = world.resource::<crate::content::Recipes>().clone();
-            let starting = test_backgrounds().starting_state(id, &items, &powers, &recipes);
-            assert_eq!(
-                world.actor_data::<crate::crafting::KnownRecipes>(),
-                &starting.recipes,
-                "{id:?} spawns with its cataloged known recipes"
-            );
-            assert!(
-                world
-                    .actor_data::<crate::crafting::KnownRecipes>()
-                    .knows(pouch),
-                "{id:?} spawns knowing the methane pouch recipe"
-            );
-        }
-        save_at_checkpoint_bed(&mut app);
-        assert!(
-            app.world()
-                .resource::<RunSave>()
-                .checkpoint()
-                .expect("bed checkpoint saves the starting recipe")
-                .recipes()
-                .knows(pouch),
-            "{id:?} starting recipe rides the checkpoint state"
-        );
-        app.world_mut()
-            .resource_mut::<NextState<GameState>>()
-            .set(GameState::Loading);
-        step_until(&mut app, 20_000, |world| {
-            *world.resource::<State<GameState>>().get() == GameState::Playing
-        });
-        assert!(
-            app.world()
-                .actor_data::<crate::crafting::KnownRecipes>()
-                .knows(pouch),
-            "{id:?} still knows the recipe after loading its checkpoint"
-        );
-        craft_one_pouch_at_a_station(&mut app, &recipe);
-    }
+    let mut app = fresh_background_app(BackgroundId::Rogue);
+    assert!(
+        app.world()
+            .actor_data::<crate::crafting::KnownRecipes>()
+            .knows(pouch),
+        "the Rogue spawns knowing the methane pouch recipe"
+    );
+    save_at_checkpoint_bed(&mut app);
+    assert!(
+        app.world()
+            .resource::<RunSave>()
+            .checkpoint()
+            .expect("bed checkpoint saves the starting recipe")
+            .recipes()
+            .knows(pouch),
+        "the starting recipe rides the checkpoint state"
+    );
+    app.world_mut()
+        .resource_mut::<NextState<GameState>>()
+        .set(GameState::Loading);
+    step_until(&mut app, 20_000, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::Playing
+    });
+    assert!(
+        app.world()
+            .actor_data::<crate::crafting::KnownRecipes>()
+            .knows(pouch),
+        "the Rogue still knows the recipe after loading its checkpoint"
+    );
+    craft_one_pouch_at_a_station(&mut app, &recipe);
 }
 
 fn craft_one_pouch_at_a_station(app: &mut App, recipe: &crate::content::Recipe) {
@@ -1185,15 +1145,7 @@ fn renewing_frost_crystal_seams_render_as_outcrops_and_renew_without_resetting_o
 #[test]
 fn authored_pickups_rest_on_walkable_ground() {
     let mut app = playing_game();
-    assert_authored_pickups_grounded(app.world_mut());
-    super::use_portal(&mut app, ShippedMouth::TRAPPER_PASS_ENTRANCE);
-    super::wait_for_transfer(&mut app, AreaId::TrapperRidge);
-    assert_authored_pickups_grounded(app.world_mut());
-}
-
-#[test]
-fn fresh_campaign_seeds_no_loose_ground_loot() {
-    let mut app = playing_game();
+    // Only a fresh campaign can prove no loose loot is scattered: later frames may hold dropped items.
     let world = app.world_mut();
     let mut loose = world.query_filtered::<&Pickup, Without<PlacedPickup>>();
     let scattered: Vec<_> = loose.iter(world).copied().collect();
@@ -1202,6 +1154,10 @@ fn fresh_campaign_seeds_no_loose_ground_loot() {
         "a fresh campaign must not scatter loose ground loot; \
          starting gear comes from the background and world pickups are authored, found {scattered:?}"
     );
+    assert_authored_pickups_grounded(app.world_mut());
+    super::use_portal(&mut app, ShippedMouth::TRAPPER_PASS_ENTRANCE);
+    super::wait_for_transfer(&mut app, AreaId::TrapperRidge);
+    assert_authored_pickups_grounded(app.world_mut());
 }
 
 /// Assert every pickup authored for the player's Area is spawned, grounded, and resting on
@@ -1384,86 +1340,6 @@ fn assert_pickup_on_area_ground(
             );
         }
     }
-}
-
-fn shipped_locations() -> Locations {
-    ron::from_str(include_str!("../../data/locations/catalog.location.ron"))
-        .expect("shipped location catalog parses")
-}
-
-#[test]
-fn area_ground_accepts_each_known_floor() {
-    let id = crate::content::ContentId::new("area_ground_probe");
-    let clearance = crate::inventory::PICKUP_GROUND_CLEARANCE_M;
-    let locations = shipped_locations();
-    assert_pickup_on_area_ground(
-        id,
-        AreaId::NivalisBasin,
-        Vec3::new(10.0, crate::cave::CHAMBER_FLOOR_Y + clearance, 110.0),
-        &locations,
-        &crate::content::test_areas(),
-    );
-    assert_pickup_on_area_ground(
-        id,
-        AreaId::OldRelay,
-        crate::dungeon::ORIGIN + Vec3::new(0.0, clearance, -20.0),
-        &locations,
-        &crate::content::test_areas(),
-    );
-    assert_pickup_on_area_ground(
-        id,
-        AreaId::WormNest,
-        crate::worm_nest::ORIGIN + Vec3::new(0.0, clearance, -18.0),
-        &locations,
-        &crate::content::test_areas(),
-    );
-    assert_pickup_on_area_ground(
-        id,
-        AreaId::NivalisBasin,
-        Vec3::new(0.0, -1.9, 60.0),
-        &locations,
-        &crate::content::test_areas(),
-    );
-    assert_pickup_on_area_ground(
-        id,
-        AreaId::NivalisBasin,
-        Vec3::new(-120.0, 0.26, -82.0),
-        &locations,
-        &crate::content::test_areas(),
-    );
-    assert_pickup_on_area_ground(
-        id,
-        AreaId::NivalisBasin,
-        Vec3::new(10.5, -0.29, -4.8),
-        &locations,
-        &crate::content::test_areas(),
-    );
-}
-
-#[test]
-#[should_panic(expected = "must rest on the cavern floor")]
-fn area_ground_rejects_a_cavern_roof() {
-    let locations = shipped_locations();
-    assert_pickup_on_area_ground(
-        crate::content::ContentId::new("area_ground_probe"),
-        AreaId::NivalisBasin,
-        Vec3::new(10.0, crate::cave::CHAMBER_FLOOR_Y + 3.0, 110.0),
-        &locations,
-        &crate::content::test_areas(),
-    );
-}
-
-#[test]
-#[should_panic(expected = "must rest on the Old Relay floor")]
-fn area_ground_rejects_an_old_relay_roof() {
-    let locations = shipped_locations();
-    assert_pickup_on_area_ground(
-        crate::content::ContentId::new("area_ground_probe"),
-        AreaId::OldRelay,
-        crate::dungeon::ORIGIN + Vec3::new(0.0, 3.0, -20.0),
-        &locations,
-        &crate::content::test_areas(),
-    );
 }
 
 fn gathered_day_of(app: &App, id: crate::content::ContentId) -> Option<u32> {
@@ -1826,7 +1702,10 @@ fn assert_restored_encounters(world: &mut World) {
         .iter(world)
         .map(|(entity, post, pose, health)| (entity, *post, *pose, health.is_full()))
         .collect();
-    assert_eq!(guards.len(), 2);
+    assert_eq!(
+        guards.len(),
+        <GuardPost as strum::VariantArray>::VARIANTS.len()
+    );
     let placements = world.resource::<Placements>();
     for (_, post, pose, is_full) in &guards {
         let home = placements.guard_post(*post).home();

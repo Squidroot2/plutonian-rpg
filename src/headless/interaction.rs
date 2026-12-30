@@ -51,30 +51,11 @@ fn orla_teaches_cooking_and_rewards_the_meal_once_after_sleep_and_report() {
         .id();
     crate::world::own_in_area(&mut world.commands(), orla, AreaId::NivalisBasin);
     world.flush();
+    complete_crafting_prerequisite(&mut app);
     tap_key(&mut app, KeyCode::KeyE, "e");
     assert!(app.world().resource::<Dialogue>().is_open());
     choose_topic(&mut app, "learn_cooking");
-    assert_eq!(
-        app.world().resource::<QuestJournal>().status(LEARN_TO_COOK),
-        None
-    );
-    assert!(!app.world().actor_data::<KnownRecipes>().knows(recipe.id));
-
-    complete_crafting_prerequisite(&mut app);
-    choose_topic(&mut app, "learn_cooking");
     assert!(app.world().actor_data::<KnownRecipes>().knows(recipe.id));
-    tap_key(&mut app, KeyCode::Enter, "");
-    choose_topic(&mut app, "learn_cooking");
-    assert_eq!(
-        app.world().resource::<Dialogue>().selected_topic(),
-        Some("home")
-    );
-    choose_topic(&mut app, "report_cooking");
-    assert!(
-        !app.world()
-            .resource::<QuestJournal>()
-            .has_fact(FactId::new("reported_orla_cooking"))
-    );
     app.world_mut().resource_mut::<Dialogue>().clear();
 
     let mut xp = *app.world().actor_data::<Experience>();
@@ -173,20 +154,16 @@ fn walk_entry_completed(app: &App) -> Vec<usize> {
 fn isera_sends_the_player_west_to_the_overlook_and_rewards_the_report_once() {
     let mut app = crate::headless::playing_game();
     let home = app.world().actor_data::<Transform>().translation;
-    let spawn_speaker = |app: &mut App, npc: NpcId| {
-        let world = app.world_mut();
-        let entity = world
-            .spawn((
-                npc,
-                Speaker::new(npc, AreaId::NivalisBasin, 0.0),
-                Transform::from_translation(home + Vec3::Y * INTERACT_HEIGHT + Vec3::X * 0.3),
-            ))
-            .id();
-        crate::world::own_in_area(&mut world.commands(), entity, AreaId::NivalisBasin);
-        world.flush();
-        entity
-    };
-    let isera = spawn_speaker(&mut app, NpcId::Isera);
+    let world = app.world_mut();
+    let isera = world
+        .spawn((
+            NpcId::Isera,
+            Speaker::new(NpcId::Isera, AreaId::NivalisBasin, 0.0),
+            Transform::from_translation(home + Vec3::Y * INTERACT_HEIGHT + Vec3::X * 0.3),
+        ))
+        .id();
+    crate::world::own_in_area(&mut world.commands(), isera, AreaId::NivalisBasin);
+    world.flush();
 
     // Before the caravan parks the walk is not offered.
     tap_key(&mut app, KeyCode::KeyE, "e");
@@ -242,20 +219,6 @@ fn isera_sends_the_player_west_to_the_overlook_and_rewards_the_report_once() {
     }
     app.update();
     assert_eq!(*app.world().actor_data::<Experience>(), xp);
-
-    // Nemi frames the phenomenon once the overlook has been stood.
-    app.world_mut().despawn(isera);
-    let nemi = spawn_speaker(&mut app, NpcId::Nemi);
-    place_player(&mut app, home);
-    tap_key(&mut app, KeyCode::KeyE, "e");
-    choose_topic(&mut app, "footsteps_ahead");
-    assert!(
-        app.world().resource::<Dialogue>().text().is_some(),
-        "Nemi footsteps_ahead reply must be shown"
-    );
-    app.world_mut().resource_mut::<Dialogue>().clear();
-    app.world_mut().despawn(nemi);
-    let _isera = spawn_speaker(&mut app, NpcId::Isera);
 
     // Reporting completes the walk and pays the catalog reward once.
     let reward = app

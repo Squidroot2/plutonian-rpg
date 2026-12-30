@@ -125,23 +125,26 @@ fn due_area_sleep_heals_consequential_placement_and_preserves_pose_and_credit() 
     assert_eq!(healed.current(), healed.maximum());
     let snapshot = read_save(&dir.path()).expect("due-area save");
     assert!(
-        !snapshot.encounters[&EncounterId::Added(ContentId::new("near_trail_worm"))]
+        !snapshot.actors.encounters[&EncounterId::Added(ContentId::new("near_trail_worm"))]
             .actor
             .dead
     );
     assert!(
         !snapshot
+            .actors
             .encounters
             .contains_key(&EncounterId::Added(ContentId::new("far_trail_worm")))
     );
     assert!(
         snapshot
+            .actors
             .experience
             .encounter_contributions
             .contains(&EncounterId::Added(ContentId::new("near_trail_worm")))
     );
     assert!(
         !snapshot
+            .actors
             .corpse_loot
             .contains_key(&EncounterId::Added(ContentId::new("near_trail_worm")))
     );
@@ -244,9 +247,9 @@ fn consequential_placement_corpse_and_loot_survive_due_renewal_until_looted() {
         .expect("dead individual save")
         .clone();
     let id = EncounterId::Added(ContentId::new("near_trail_worm"));
-    assert!(snapshot.encounters[&id].actor.dead);
+    assert!(snapshot.actors.encounters[&id].actor.dead);
     assert_eq!(
-        snapshot.corpse_loot[&id],
+        snapshot.actors.corpse_loot[&id],
         SavedCorpseLoot {
             stacks: loot.clone(),
             scrip: 9,
@@ -290,7 +293,7 @@ fn consequential_placement_corpse_and_loot_survive_due_renewal_until_looted() {
         .checkpoint()
         .expect("looted save")
         .clone();
-    assert!(!looted.corpse_loot.contains_key(&id));
+    assert!(!looted.actors.corpse_loot.contains_key(&id));
 
     let reloaded_dir = TestDirectory::new();
     let (mut reloaded, _, _, _) = bed_world_with_placements(reloaded_dir.path(), placements);

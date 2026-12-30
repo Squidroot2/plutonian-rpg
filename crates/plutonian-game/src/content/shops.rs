@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
-super::ids::catalog_id!(
+super::catalog_id!(
     /// A merchant shop's stable identity. Membership comes from the shop
     /// catalog; there are no hardcoded shop booleans or registration lists.
     ShopId
