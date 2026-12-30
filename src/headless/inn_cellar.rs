@@ -618,7 +618,7 @@ fn assert_checkpoint_keeps_cellar_pickup(app: &App, stack: Pickup) {
         .expect("bed checkpoint");
     assert_eq!(
         checkpoint
-            .pickups
+            .pickups()
             .iter()
             .filter(|pickup| pickup.stack == stack && pickup.area == AreaId::InnCellar)
             .count(),

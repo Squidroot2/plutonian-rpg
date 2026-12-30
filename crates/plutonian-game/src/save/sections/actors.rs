@@ -9,8 +9,8 @@ use crate::{
     npc_flight::SavedFleeState,
     save::{
         EncounterId, SavedActor, SavedCorpseLoot, SavedEncounter, SavedExperience, SavedNpc,
-        content_ids::{parse_item, string_item},
         invalid_save,
+        sections::{parse_item, string_item},
     },
 };
 use std::{
@@ -39,7 +39,7 @@ pub(in crate::save) struct StoredActors {
 /// Typed checkpoint state for encounters, sparse encounter corpse loot,
 /// persistent NPCs, and experience contributions.
 #[derive(Clone, Default)]
-pub(in crate::save) struct ActorCheckpoint {
+pub struct ActorCheckpoint {
     pub(in crate::save) encounters: BTreeMap<EncounterId, SavedEncounter>,
     /// Remaining corpse contents, keyed by encounter id. Only dead
     /// consequential corpses with unlooted stacks or scrip are recorded

@@ -576,6 +576,7 @@ fn bed_save_merges_absent_records_and_failed_save_preserves_live_state() {
 
     for area in [AreaId::WormNest, AreaId::NivalisBasin] {
         let twins = checkpoint
+            .world
             .pickups
             .iter()
             .filter(|saved| saved.area == area && saved.stack == twin.0)
@@ -962,5 +963,251 @@ fn checkpoint_actors_rebuild_alike_on_startup_and_first_visit_until_recaptured()
         world.get::<Transform>(rebuilt).expect("pose").translation,
         post.translation,
         "re-entry keeps the fresh post"
+    );
+}
+
+fn stage_morning_equivalence_fixture(
+    fixture: &mut InteriorBedFixture,
+    twin: Pickup,
+    twin_pose: Vec3,
+    kept: ContentId,
+) {
+    let merchant_id = fixture.staging.merchant_id;
+    let world = &mut fixture.world;
+    for _ in 0..2 {
+        world.spawn((
+            twin,
+            PickupArea(AreaId::WormNest),
+            Transform::from_translation(twin_pose),
+        ));
+    }
+    world
+        .resource_mut::<LiveAreaRecords>()
+        .state_mut(AreaId::NivalisBasin)
+        .pickups
+        .extend([
+            SavedPickup {
+                stack: twin,
+                area: AreaId::NivalisBasin,
+                position: twin_pose.to_array(),
+            },
+            SavedPickup {
+                stack: twin,
+                area: AreaId::NivalisBasin,
+                position: twin_pose.to_array(),
+            },
+        ]);
+    world.resource_mut::<CollectedPickups>().0.insert(kept);
+    world
+        .resource_mut::<Hostility>()
+        .raise(crate::clan::BASIN_PATROL_GROUP);
+    world
+        .resource_mut::<LiveAreaRecords>()
+        .state_mut(AreaId::NivalisBasin)
+        .merchants
+        .get_mut(&merchant_id)
+        .expect("absent merchant")
+        .apply_saved(&SavedMerchant {
+            stock: BTreeMap::from([(ItemKind::Scrap, 1)]),
+            purse: 999,
+            restock_started_day: Some(0),
+        });
+}
+
+#[test]
+fn morning_matches_reloaded_checkpoint_across_resident_and_absent_areas() {
+    let dir = TestDirectory::new();
+    let mut fixture = interior_bed_world(dir.path());
+    let merchant_id = fixture.staging.merchant_id;
+    let renewing = fixture.staging.renewing_pickup;
+    let kept = fixture
+        .world
+        .resource::<Placements>()
+        .pickups()
+        .find(|entry| !entry.renews)
+        .expect("a one-time pickup")
+        .id;
+    let twin = Pickup {
+        item: ItemKind::Scrap,
+        quantity: 7,
+    };
+    let twin_pose = Vec3::new(3.0, 4.0, 5.0);
+    stage_morning_equivalence_fixture(&mut fixture, twin, twin_pose, kept);
+
+    // A failed save leaves both resident and absent turnover unapplied.
+    let clock_before = fixture.world.resource::<RespawnClock>().clone();
+    let hostility_before = fixture.world.resource::<Hostility>().clone();
+    let collected_before = fixture.world.resource::<CollectedPickups>().0.clone();
+    let records_before = fixture.world.resource::<LiveAreaRecords>().clone();
+    fixture.world.insert_resource(SaveSlot::open(None));
+    interact_with(&mut fixture.world, fixture.interior_bed);
+    assert_eq!(
+        fixture.world.resource::<SaveNotice>().text,
+        Some("Could not save.")
+    );
+    assert_eq!(
+        fixture.world.resource::<RespawnClock>().day,
+        clock_before.day
+    );
+    assert_eq!(
+        fixture.world.resource::<RespawnClock>().last_kill_days,
+        clock_before.last_kill_days
+    );
+    assert_eq!(
+        fixture
+            .world
+            .resource::<RespawnClock>()
+            .gathered_pickup_days,
+        clock_before.gathered_pickup_days
+    );
+    assert_eq!(fixture.world.resource::<Hostility>(), &hostility_before);
+    assert_eq!(
+        fixture.world.resource::<CollectedPickups>().0,
+        collected_before
+    );
+    assert_eq!(fixture.world.resource::<LiveAreaRecords>(), &records_before);
+
+    // Committing the night applies the same Turnover to live state and checkpoint.
+    fixture
+        .world
+        .insert_resource(SaveSlot::open(Some(dir.0.clone())));
+    interact_with(&mut fixture.world, fixture.interior_bed);
+    let live_clock = fixture.world.resource::<RespawnClock>().clone();
+    let live_hostility = fixture.world.resource::<Hostility>().clone();
+    let live_collected = fixture.world.resource::<CollectedPickups>().0.clone();
+    let live_merchant = fixture
+        .world
+        .resource::<LiveAreaRecords>()
+        .state(AreaId::NivalisBasin)
+        .merchants[&merchant_id]
+        .clone();
+    assert_eq!(live_clock.day, RESTOCK_DAYS);
+    assert_eq!(live_clock.last_kill(AreaId::NivalisBasin), None);
+    assert_eq!(
+        live_clock.last_kill(AreaId::OldRelay),
+        Some(RESTOCK_DAYS - 2)
+    );
+    assert_eq!(live_clock.gathered_pickup_day(renewing), None);
+    assert!(live_hostility.is_hostile(OUTPOST_GROUP));
+    assert!(!live_hostility.is_hostile(crate::clan::BASIN_PATROL_GROUP));
+    assert!(!live_collected.contains(&renewing));
+    assert!(live_collected.contains(&kept));
+    assert_eq!(live_merchant.stock_of(ItemKind::Scrap), 3);
+    assert_eq!(live_merchant.purse(), 77);
+    assert_eq!(live_merchant.restock_started_day(), None);
+
+    // Load the written checkpoint into a fresh session and compare morning state.
+    let saved = read_save(&dir.path()).expect("morning checkpoint reloads");
+    for area in [AreaId::WormNest, AreaId::NivalisBasin] {
+        assert_eq!(
+            saved
+                .world
+                .pickups
+                .iter()
+                .filter(|p| p.area == area && p.stack == twin)
+                .count(),
+            2,
+            "{area:?} preserves twin loose stacks"
+        );
+    }
+    let fresh = assert_reloaded_morning_matches_live(
+        saved,
+        &live_clock,
+        &live_hostility,
+        &live_collected,
+        merchant_id,
+    );
+    assert_second_sleep_does_not_renew_twice(fresh);
+}
+
+fn assert_reloaded_morning_matches_live(
+    saved: Snapshot,
+    live_clock: &RespawnClock,
+    live_hostility: &Hostility,
+    live_collected: &BTreeSet<ContentId>,
+    merchant_id: ShopId,
+) -> (World, Entity, Entity) {
+    let fresh_dir = TestDirectory::new();
+    let (mut fresh, _, fresh_player, _) = bed_world_with_placements(
+        fresh_dir.path(),
+        crate::content::test_consequential_placements(),
+    );
+    init_session_reset_resources(&mut fresh);
+    insert_pickup_stubs(&mut fresh);
+    fresh.insert_resource(RunSave(Some(Arc::new(saved))));
+    reset_session(&mut fresh);
+    fresh
+        .run_system_once(restore_actors)
+        .expect("restore actors");
+    assert_eq!(fresh.resource::<RespawnClock>().day, live_clock.day);
+    assert_eq!(
+        fresh.resource::<RespawnClock>().last_kill_days,
+        live_clock.last_kill_days
+    );
+    assert_eq!(
+        fresh.resource::<RespawnClock>().gathered_pickup_days,
+        live_clock.gathered_pickup_days
+    );
+    assert_eq!(fresh.resource::<Hostility>(), live_hostility);
+    assert_eq!(&fresh.resource::<CollectedPickups>().0, live_collected);
+
+    let merchant_entity = fresh
+        .spawn(Merchant::new(
+            merchant_id,
+            BTreeMap::from([(ItemKind::Scrap, 3)]),
+            77,
+        ))
+        .id();
+    fresh
+        .get_mut::<Merchant>(merchant_entity)
+        .expect("fresh merchant")
+        .apply_saved(&SavedMerchant {
+            stock: BTreeMap::from([(ItemKind::Scrap, 1)]),
+            purse: 999,
+            restock_started_day: Some(0),
+        });
+    for _ in 0..2 {
+        restore_area_records(&mut fresh, AreaId::NivalisBasin, LiveRestoreMode::Reentry);
+        let restored = fresh.get::<Merchant>(merchant_entity).expect("merchant");
+        assert_eq!(restored.stock_of(ItemKind::Scrap), 3);
+        assert_eq!(restored.purse(), 77);
+        assert_eq!(restored.restock_started_day(), None);
+    }
+    (fresh, fresh_player, merchant_entity)
+}
+
+fn assert_second_sleep_does_not_renew_twice(
+    (mut fresh, fresh_player, merchant_entity): (World, Entity, Entity),
+) {
+    let fresh_bed = fresh.spawn(CheckpointBed(TEST_WORM_NEST_BED)).id();
+    fresh.get_mut::<Player>(fresh_player).expect("player").area = AreaId::WormNest;
+    let mut area_cursor = fresh.resource::<Messages<RenewArea>>().get_cursor_current();
+    let mut pickup_cursor = fresh
+        .resource::<Messages<RenewPickup>>()
+        .get_cursor_current();
+    fresh.write_message(SleepWithoutSaving::new(fresh_bed));
+    fresh
+        .run_system_once(sleep_without_saving)
+        .expect("following night plain sleep");
+    assert!(
+        area_cursor
+            .read(fresh.resource::<Messages<RenewArea>>())
+            .next()
+            .is_none(),
+        "already-renewed Area must not renew twice"
+    );
+    assert!(
+        pickup_cursor
+            .read(fresh.resource::<Messages<RenewPickup>>())
+            .next()
+            .is_none(),
+        "already-regrown pickup must not renew twice"
+    );
+    assert_eq!(
+        fresh
+            .get::<Merchant>(merchant_entity)
+            .expect("merchant after second night")
+            .restock_started_day(),
+        None
     );
 }

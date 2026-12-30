@@ -174,3 +174,32 @@ pub(super) fn next_sleep_clock(
     }
     (next, due, due_pickups)
 }
+
+/// The shared morning decision for one sleep night, computed once from the
+/// active clock and hostility without mutating either.
+pub(super) struct Turnover {
+    pub(super) next_clock: RespawnClock,
+    pub(super) due_areas: Vec<AreaId>,
+    pub(super) due_pickups: Vec<ContentId>,
+    pub(super) hostility: Hostility,
+}
+
+impl Turnover {
+    /// Advance the clock one day and resolve both independent renewal
+    /// deadlines plus post-renewal hostility in one pass.
+    pub(super) fn for_sleep(clock: &RespawnClock, hostility: &Hostility) -> Self {
+        let (next_clock, due_areas, due_pickups) = next_sleep_clock(clock);
+        let mut hostility = hostility.clone();
+        hostility.renew(|area| due_areas.contains(&area));
+        Self {
+            next_clock,
+            due_areas,
+            due_pickups,
+            hostility,
+        }
+    }
+
+    pub(super) fn next_day(&self) -> u32 {
+        self.next_clock.day
+    }
+}

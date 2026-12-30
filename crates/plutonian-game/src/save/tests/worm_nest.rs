@@ -64,9 +64,10 @@ fn worm_nest_renewal_threshold_for_sleep_save_title_load_and_death_rollback() {
         .checkpoint()
         .expect("pre-threshold checkpoint")
         .clone();
-    assert_eq!(checkpoint.world.day, 5);
+    assert_eq!(checkpoint.world.world.day, 5);
     assert_eq!(
         checkpoint
+            .world
             .world
             .last_kill_days
             .get(&AreaId::WormNest)
@@ -76,6 +77,7 @@ fn worm_nest_renewal_threshold_for_sleep_save_title_load_and_death_rollback() {
     assert_eq!(
         checkpoint
             .world
+            .world
             .last_kill_days
             .get(&AreaId::NivalisBasin)
             .copied(),
@@ -83,6 +85,7 @@ fn worm_nest_renewal_threshold_for_sleep_save_title_load_and_death_rollback() {
     );
     assert_eq!(
         checkpoint
+            .world
             .world
             .last_kill_days
             .get(&AreaId::OldRelay)
@@ -196,9 +199,10 @@ fn assert_threshold_bed_save_survives_title_load(
         .checkpoint()
         .expect("saved morning checkpoint")
         .clone();
-    assert_eq!(loaded_snapshot.world.day, RESPAWN_DAYS);
+    assert_eq!(loaded_snapshot.world.world.day, RESPAWN_DAYS);
     assert_eq!(
         loaded_snapshot
+            .world
             .world
             .last_kill_days
             .get(&AreaId::WormNest)
@@ -208,6 +212,7 @@ fn assert_threshold_bed_save_survives_title_load(
     assert_eq!(
         loaded_snapshot
             .world
+            .world
             .last_kill_days
             .get(&AreaId::NivalisBasin)
             .copied(),
@@ -215,6 +220,7 @@ fn assert_threshold_bed_save_survives_title_load(
     );
     assert_eq!(
         loaded_snapshot
+            .world
             .world
             .last_kill_days
             .get(&AreaId::OldRelay)
@@ -259,19 +265,30 @@ fn validation_rejects_future_kill_day_in_any_area() {
     let mut snapshot = read_save(&dir.path()).expect("read valid snapshot");
     snapshot
         .world
-        .last_kill_days
-        .insert(AreaId::WormNest, snapshot.world.day + 1);
-    assert!(!snapshot.is_valid());
-    snapshot.world.last_kill_days.remove(&AreaId::WormNest);
-    snapshot
         .world
         .last_kill_days
-        .insert(AreaId::InnCellar, snapshot.world.day + 1);
+        .insert(AreaId::WormNest, snapshot.world.world.day + 1);
     assert!(!snapshot.is_valid());
-    snapshot.world.last_kill_days.remove(&AreaId::InnCellar);
     snapshot
         .world
+        .world
         .last_kill_days
-        .insert(AreaId::ClaraAbbey, snapshot.world.day + 1);
+        .remove(&AreaId::WormNest);
+    snapshot
+        .world
+        .world
+        .last_kill_days
+        .insert(AreaId::InnCellar, snapshot.world.world.day + 1);
+    assert!(!snapshot.is_valid());
+    snapshot
+        .world
+        .world
+        .last_kill_days
+        .remove(&AreaId::InnCellar);
+    snapshot
+        .world
+        .world
+        .last_kill_days
+        .insert(AreaId::ClaraAbbey, snapshot.world.world.day + 1);
     assert!(!snapshot.is_valid());
 }
