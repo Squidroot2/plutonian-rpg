@@ -290,7 +290,7 @@ fn close_dialogue(app: &mut App) {
     }
 }
 
-/// Stand beside an Old Relay fixture and use it.
+/// Stand beside an Old Relay mouth and use it.
 fn use_relay_portal(app: &mut App, wanted: &str, offset: Vec3) -> Result<(), String> {
     let world = app.world_mut();
     let anchor = world
@@ -303,6 +303,7 @@ fn use_relay_portal(app: &mut App, wanted: &str, offset: Vec3) -> Result<(), Str
     Ok(())
 }
 
+/// Stand beside an Old Relay fixture and use it.
 fn use_relay_fixture(app: &mut App, wanted: DungeonTarget, offset: Vec3) -> Result<(), String> {
     let world = app.world_mut();
     let anchor = world

@@ -663,8 +663,8 @@ mod tests {
     use plutonian_game::{
         camera::orbit_forward,
         content::{
-            AreaTransition, ContentId, MouthInteraction, MouthObstruction, MouthVisual,
-            TransitionEnd, TransitionMouth, test_areas, test_locations,
+            AreaTransition, ContentId, MouthObstruction, MouthVisual, TransitionEnd,
+            TransitionMouth, test_areas, test_locations,
         },
         interaction::pointer_click,
     };
@@ -840,11 +840,10 @@ mod tests {
             mouth: TransitionMouth {
                 anchor_local: [0.0, 0.0, 0.0],
                 name: format!("Test mouth {portal}"),
-                interaction: MouthInteraction::Ordinary {
-                    label: "Take the passage".to_owned(),
-                    obstruction: MouthObstruction::Passage,
-                    visual: MouthVisual::Scene,
-                },
+                label: "Take the passage".to_owned(),
+                obstruction: MouthObstruction::Passage,
+                visual: MouthVisual::Scene,
+                gate: None,
             },
         };
         areas.transitions.push(AreaTransition {

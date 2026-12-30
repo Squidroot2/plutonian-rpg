@@ -8,11 +8,10 @@ fn ordinary_mouth(name: &str, label: &str) -> TransitionMouth {
     TransitionMouth {
         anchor_local: [0.0, 0.0, 0.0],
         name: name.to_owned(),
-        interaction: MouthInteraction::Ordinary {
-            label: label.to_owned(),
-            obstruction: MouthObstruction::Passage,
-            visual: MouthVisual::Scene,
-        },
+        label: label.to_owned(),
+        obstruction: MouthObstruction::Passage,
+        visual: MouthVisual::Scene,
+        gate: None,
     }
 }
 
@@ -223,10 +222,12 @@ fn story_effects_match_only_the_required_directed_routes() {
     let areas = shipped();
     for binding in REQUIRED_STORY_BINDINGS {
         let route = areas
-            .transition_from(binding.source_area, binding.source_portal.as_str())
+            .transition_from(
+                binding.route.source_area,
+                binding.route.source_portal.as_str(),
+            )
             .expect("required story route resolves");
-        assert_eq!(route.transition_id, binding.transition_id);
-        assert_eq!(route.destination, binding.destination);
+        assert!(binding.route.matches(&route));
         assert_eq!(areas.story_effect_for(&route), Some(binding.effect));
     }
     let worm_nest_return = areas
@@ -455,6 +456,18 @@ fn validation_and_portal_fixture_cases() {
     assert_mouth_validation_cases(&base);
 }
 
+fn end_on(areas: &mut Areas, route: RouteIdentity) -> &mut TransitionEnd {
+    transition_end_mut(areas, route.transition_id.as_str(), route.source_area)
+}
+
+fn gate_mut(areas: &mut Areas, kind: MouthGateKind) -> &mut MouthGate {
+    end_on(areas, kind.required_route())
+        .mouth
+        .gate
+        .as_mut()
+        .expect("shipped gated mouth")
+}
+
 fn transition_end_mut<'a>(
     areas: &'a mut Areas,
     transition_id: &str,
@@ -491,17 +504,20 @@ fn assert_mouth_validation_cases(base: &Areas) {
             &["mouth.name"],
         ),
         (
-            "empty ordinary label",
+            "empty mouth label",
             Box::new(|areas| {
-                if let MouthInteraction::Ordinary { label, .. } =
-                    &mut transition_end_mut(areas, "worm_nest_burrow", AreaId::NivalisBasin)
-                        .mouth
-                        .interaction
-                {
-                    *label = " \t ".to_owned();
-                }
+                transition_end_mut(areas, "worm_nest_burrow", AreaId::NivalisBasin)
+                    .mouth
+                    .label = " \t ".to_owned();
             }),
-            &["mouth.interaction.label"],
+            &["mouth.label"],
+        ),
+        (
+            "empty blocked label",
+            Box::new(|areas| {
+                gate_mut(areas, MouthGateKind::CellarKeyHeld).blocked_label = "  ".to_owned();
+            }),
+            &["mouth.gate.blocked_label"],
         ),
         (
             "nonfinite anchor_local",
@@ -523,51 +539,50 @@ fn assert_mouth_validation_cases(base: &Areas) {
             &["mouth.anchor_local", "overflow"],
         ),
         (
-            "ordinary substitution for required gate",
+            "missing gate",
             Box::new(|areas| {
-                transition_end_mut(areas, "inn_cellar_hatch", AreaId::NivalisBasin)
+                end_on(areas, MouthGateKind::CellarKeyHeld.required_route())
                     .mouth
-                    .interaction = MouthInteraction::Ordinary {
-                    label: "Open the cellar hatch".to_owned(),
-                    obstruction: MouthObstruction::InnCellarHatch,
-                    visual: MouthVisual::Scene,
-                };
+                    .gate = None;
             }),
-            &["inn_cellar_hatch", "InnCellarEntrance", "Ordinary"],
+            &["CellarKeyHeld", "missing"],
         ),
         (
-            "lost hook via removed transition",
+            "duplicated gate",
             Box::new(|areas| {
-                areas
-                    .transitions
-                    .retain(|transition| transition.id.as_str() != "inn_cellar_hatch");
-            }),
-            &["inn_cellar_hatch", "InnCellarEntrance", "missing"],
-        ),
-        (
-            "double hook",
-            Box::new(|areas| {
+                let gate = gate_mut(areas, MouthGateKind::BeaconPowered).clone();
                 transition_end_mut(areas, "worm_nest_burrow", AreaId::NivalisBasin)
                     .mouth
-                    .interaction = MouthInteraction::Hook(MouthHook::InnCellarEntrance);
+                    .gate = Some(gate);
             }),
-            &["InnCellarEntrance", "duplicate"],
+            &["BeaconPowered", "duplicate"],
         ),
         (
-            "misplaced hook on wrong portal",
+            "swapped gates",
             Box::new(|areas| {
-                transition_end_mut(areas, "inn_cellar_hatch", AreaId::NivalisBasin)
+                gate_mut(areas, MouthGateKind::BeaconPowered).kind = MouthGateKind::CellarKeyHeld;
+                end_on(areas, MouthGateKind::CellarKeyHeld.required_route())
                     .mouth
-                    .interaction = MouthInteraction::Ordinary {
-                    label: "Open".to_owned(),
-                    obstruction: MouthObstruction::InnCellarHatch,
-                    visual: MouthVisual::Scene,
-                };
-                transition_end_mut(areas, "inn_cellar_hatch", AreaId::InnCellar)
-                    .mouth
-                    .interaction = MouthInteraction::Hook(MouthHook::InnCellarEntrance);
+                    .gate
+                    .as_mut()
+                    .expect("cellar gate")
+                    .kind = MouthGateKind::BeaconPowered;
             }),
-            &["InnCellarEntrance", "expected"],
+            &["CellarKeyHeld", "expected"],
+        ),
+        (
+            "gate moved to the return end",
+            Box::new(|areas| {
+                let gate = end_on(areas, MouthGateKind::CellarKeyHeld.required_route())
+                    .mouth
+                    .gate
+                    .take();
+                let route = MouthGateKind::CellarKeyHeld.required_route();
+                transition_end_mut(areas, route.transition_id.as_str(), route.destination)
+                    .mouth
+                    .gate = gate;
+            }),
+            &["CellarKeyHeld", "expected"],
         ),
     ];
 
@@ -586,19 +601,19 @@ fn assert_mouth_validation_cases(base: &Areas) {
     for (label, snippet) in [
         (
             "unknown obstruction variant",
-            r#"(area: "nivalis_basin", portal: "p", landing_local: (0.0, 0.0, 0.0), yaw: 0.0, mouth: (anchor_local: (0.0, 0.0, 0.0), name: "P", interaction: Ordinary(label: "Go", obstruction: Nope, visual: Scene)))"#,
+            r#"(area: "nivalis_basin", portal: "p", landing_local: (0.0, 0.0, 0.0), yaw: 0.0, mouth: (anchor_local: (0.0, 0.0, 0.0), name: "P", label: "Go", obstruction: Nope, visual: Scene))"#,
         ),
         (
             "unknown visual variant",
-            r#"(area: "nivalis_basin", portal: "p", landing_local: (0.0, 0.0, 0.0), yaw: 0.0, mouth: (anchor_local: (0.0, 0.0, 0.0), name: "P", interaction: Ordinary(label: "Go", obstruction: Passage, visual: Nope)))"#,
+            r#"(area: "nivalis_basin", portal: "p", landing_local: (0.0, 0.0, 0.0), yaw: 0.0, mouth: (anchor_local: (0.0, 0.0, 0.0), name: "P", label: "Go", obstruction: Passage, visual: Nope))"#,
         ),
         (
-            "unknown hook variant",
-            r#"(area: "nivalis_basin", portal: "p", landing_local: (0.0, 0.0, 0.0), yaw: 0.0, mouth: (anchor_local: (0.0, 0.0, 0.0), name: "P", interaction: Hook(Nope)))"#,
+            "unknown gate kind",
+            r#"(area: "nivalis_basin", portal: "p", landing_local: (0.0, 0.0, 0.0), yaw: 0.0, mouth: (anchor_local: (0.0, 0.0, 0.0), name: "P", label: "Go", obstruction: Passage, visual: Scene, gate: Some((kind: Nope, blocked_label: "No"))))"#,
         ),
         (
             "unknown mouth field",
-            r#"(area: "nivalis_basin", portal: "p", landing_local: (0.0, 0.0, 0.0), yaw: 0.0, mouth: (anchor_local: (0.0, 0.0, 0.0), name: "P", extra: 1, interaction: Ordinary(label: "Go", obstruction: Passage, visual: Scene)))"#,
+            r#"(area: "nivalis_basin", portal: "p", landing_local: (0.0, 0.0, 0.0), yaw: 0.0, mouth: (anchor_local: (0.0, 0.0, 0.0), name: "P", extra: 1, label: "Go", obstruction: Passage, visual: Scene))"#,
         ),
         (
             "missing mouth record",
@@ -606,7 +621,7 @@ fn assert_mouth_validation_cases(base: &Areas) {
         ),
         (
             "malformed portal key in RON",
-            r#"(area: "nivalis_basin", portal: "BadKey", landing_local: (0.0, 0.0, 0.0), yaw: 0.0, mouth: (anchor_local: (0.0, 0.0, 0.0), name: "P", interaction: Ordinary(label: "Go", obstruction: Passage, visual: Scene)))"#,
+            r#"(area: "nivalis_basin", portal: "BadKey", landing_local: (0.0, 0.0, 0.0), yaw: 0.0, mouth: (anchor_local: (0.0, 0.0, 0.0), name: "P", label: "Go", obstruction: Passage, visual: Scene))"#,
         ),
     ] {
         assert!(

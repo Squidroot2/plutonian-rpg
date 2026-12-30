@@ -4,7 +4,6 @@ use super::{playing_game, step_until, transfer::*};
 use crate::{
     broodmother::Broodmother,
     crossing::COURTYARD_AUDITOR_POST,
-    dungeon::DungeonTarget,
     enemy::{Enemy, GroundMovement, ReturnPath},
     navigation::{AgentSize, Navigation, NavigationMeshes},
     save::LiveRestoreMode,
@@ -209,9 +208,9 @@ fn leaving_and_re_entering_an_area_reuses_its_mesh() {
     let generations = |app: &App| app.world().resource::<NavigationMeshes>().builds();
     assert_eq!(generations(&app), 1, "a new run generates Nivalis Basin");
     for visit in 0..2 {
-        use_dungeon(&mut app, DungeonTarget::Hatch);
+        use_portal(&mut app, AreaId::NivalisBasin, "hatch");
         wait_for_transfer(&mut app, AreaId::OldRelay);
-        use_portal(&mut app, "exit");
+        use_portal(&mut app, AreaId::OldRelay, "exit");
         wait_for_transfer(&mut app, AreaId::NivalisBasin);
         assert_eq!(generations(&app), 2, "visit {visit}: one mesh per Area");
     }
@@ -226,7 +225,7 @@ fn a_transfer_that_cannot_build_its_mesh_returns_the_player() {
     app.world_mut().resource_mut::<NavigationMeshes>().isolate();
     app.set_navmesh_backend(|_: In<NavmeshSettings>| TriMesh::default());
 
-    use_dungeon(&mut app, DungeonTarget::Hatch);
+    use_portal(&mut app, AreaId::NivalisBasin, "hatch");
     wait_for_transfer(&mut app, AreaId::NivalisBasin);
 
     let generations = app.world().resource::<NavigationMeshes>().builds();
@@ -333,7 +332,7 @@ fn saved_meshes_skip_generation_on_relaunch_and_recover_from_corruption() {
     );
 
     power_relay(first.world_mut());
-    use_dungeon(&mut first, DungeonTarget::Hatch);
+    use_portal(&mut first, AreaId::NivalisBasin, "hatch");
     wait_for_transfer(&mut first, AreaId::OldRelay);
     let relay_landing = super::area_point(
         first.world(),
@@ -379,7 +378,7 @@ fn saved_meshes_skip_generation_on_relaunch_and_recover_from_corruption() {
         surface_route
     );
     power_relay(second.world_mut());
-    use_dungeon(&mut second, DungeonTarget::Hatch);
+    use_portal(&mut second, AreaId::NivalisBasin, "hatch");
     wait_for_transfer(&mut second, AreaId::OldRelay);
     assert_eq!(
         route(
@@ -391,7 +390,7 @@ fn saved_meshes_skip_generation_on_relaunch_and_recover_from_corruption() {
         ),
         relay_route
     );
-    use_portal(&mut second, "exit");
+    use_portal(&mut second, AreaId::OldRelay, "exit");
     wait_for_transfer(&mut second, AreaId::NivalisBasin);
     crate::headless_harness::load_session(&mut second);
 
@@ -414,7 +413,7 @@ fn saved_meshes_skip_generation_on_relaunch_and_recover_from_corruption() {
 
     let mut third = game_with_nav_cache(cache_dir.path(), false);
     power_relay(third.world_mut());
-    use_dungeon(&mut third, DungeonTarget::Hatch);
+    use_portal(&mut third, AreaId::NivalisBasin, "hatch");
     wait_for_transfer(&mut third, AreaId::OldRelay);
     assert_eq!(
         route(
@@ -693,7 +692,7 @@ fn transfer_invalidates_pending_path_requests() {
         world.resource::<PathQueue>().pending_len() > 0
     });
     let before = app.world().resource::<PathQueue>().stats().invalidated;
-    use_dungeon(&mut app, DungeonTarget::Hatch);
+    use_portal(&mut app, AreaId::NivalisBasin, "hatch");
     // Entering Transferring clears the queue, and no follower systems run in that
     // state, so the cleared queue stays empty until arrival. After arrival the
     // surviving walker legitimately resubmits, so pending length is only
@@ -736,7 +735,7 @@ fn failed_transfer_allows_pending_followers_to_resubmit_and_walk() {
     let before = app.world().resource::<PathQueue>().stats().invalidated;
 
     // A failed transfer returns to the intact source Area after clearing PathQueue.
-    use_dungeon(&mut app, DungeonTarget::Hatch);
+    use_portal(&mut app, AreaId::NivalisBasin, "hatch");
     wait_for_transfer(&mut app, AreaId::NivalisBasin);
     // Dismiss the transfer-failure notice so route walking resumes.
     app.world_mut().resource_mut::<Dialogue>().clear();

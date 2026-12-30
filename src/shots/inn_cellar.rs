@@ -5,7 +5,7 @@ use crate::{
     combat::{Health, Hit},
     content::{Areas, ContentId, ItemKind, Items},
     crossing::INN_CELLAR_HATCH_RETURN,
-    dungeon::{DungeonTarget, UseDungeonTarget},
+    dungeon::{PortalMouth, UseDungeonTarget},
     enemy::Enemy,
     experience::ExperienceNotice,
     inn_cellar::{CHARGER_ANCHOR_LOCAL, MIXED_FIGHT_CENTER_LOCAL},
@@ -65,7 +65,7 @@ pub(super) struct InnCellarShotDrive<'w, 's> {
     quest_banners: Query<'w, 's, (), With<QuestBanner>>,
     quest_banner_queue: Res<'w, QuestBannerQueue>,
     captures: Query<'w, 's, (), With<Screenshot>>,
-    targets: Query<'w, 's, (Entity, &'static DungeonTarget)>,
+    targets: Query<'w, 's, (Entity, &'static PortalMouth)>,
     enemies: Query<'w, 's, Entity, With<Enemy>>,
     encounters: Query<'w, 's, (Entity, &'static EncounterId)>,
     chargers: Query<'w, 's, &'static ChargerPursuit>,
@@ -315,9 +315,7 @@ fn descend_to_cellar(drive: &mut InnCellarShotDrive, filter: &SpatialQueryFilter
     let entrance = drive
         .targets
         .iter()
-        .find_map(|(entity, target)| {
-            (*target == DungeonTarget::InnCellarEntrance).then_some(entity)
-        })
+        .find_map(|(entity, mouth)| (mouth.key.as_str() == "inn_cellar_entrance").then_some(entity))
         .expect("the crossing storeroom has its cellar hatch");
     drive.commands.trigger(UseDungeonTarget(entrance));
     *drive.step = ShotStep::InnCellar(Step::WaitDescend);

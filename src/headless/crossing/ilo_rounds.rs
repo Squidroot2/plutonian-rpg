@@ -1,7 +1,7 @@
 //! Headless integration checks for Ilo walking his rounds once the road is lit.
 
 use super::{
-    super::{playing_game, power_relay, use_dungeon, use_portal, wait_for_transfer},
+    super::{playing_game, power_relay, use_portal, wait_for_transfer},
     FLATS_FLOOR,
     crossing::defeat,
     ilo_camp::ILO_CAMP_BED,
@@ -464,9 +464,9 @@ fn ilo_does_not_walk_after_death_and_mid_route_save_or_reentry_resumes_on_walkab
 
     // Leave Nivalis Basin while Ilo is away from camp and return.
     power_relay(app.world_mut());
-    use_dungeon(&mut app, crate::dungeon::DungeonTarget::Hatch);
+    use_portal(&mut app, AreaId::NivalisBasin, "hatch");
     wait_for_transfer(&mut app, AreaId::OldRelay);
-    use_portal(&mut app, "exit");
+    use_portal(&mut app, AreaId::OldRelay, "exit");
     wait_for_transfer(&mut app, AreaId::NivalisBasin);
     let ilo = find_ilo(app.world_mut());
     assert_standing_on_walkable_ground(&mut app, ilo, "after Nivalis Basin re-entry");

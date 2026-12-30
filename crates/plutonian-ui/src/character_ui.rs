@@ -1,8 +1,8 @@
 //! The Character tab: the read-only Attributes and Skills subtabs and the skill tree.
 use crate::{
     menu_ui::{
-        BUTTON, PANEL, SELECTED, button, column, menu_direction, modal_overlay, scroll_pane,
-        set_display,
+        BUTTON, ControlHint, PANEL, SELECTED, button, column, format_control_hint, menu_direction,
+        modal_overlay, scroll_pane, set_display,
     },
     mono_text_style,
     orbit_ui::{OrbitView, OrbitViewData, navigate_orbit_views, spawn_orbit_view},
@@ -13,7 +13,7 @@ use plutonian_game::{
     attributes::{AttributeId, AttributeRanks, AttributeUpdates, MAX_RANK, all_attributes_capped},
     combat::Dead,
     content::Skills,
-    controls::{Control, Keybinds, binding_labels},
+    controls::{Control, Keybinds},
     experience::{Experience, ExperienceUpdates},
     level::Level,
     order::OrderRank,
@@ -487,7 +487,6 @@ fn spawn_skills_pane(body: &mut ChildSpawnerCommands, bindings: &Keybinds) {
         CharacterPane(CharacterSubtab::Skills),
     ))
     .with_children(|pane| {
-        let action = binding_labels(bindings, Control::MenuAction);
         pane.spawn((
             CharacterText::SkillBalance,
             Text::default(),
@@ -502,7 +501,8 @@ fn spawn_skills_pane(body: &mut ChildSpawnerCommands, bindings: &Keybinds) {
             row.spawn((SkillTreeButton(true), button()))
                 .observe(click_skill_tree_button)
                 .with_child((
-                    Text::new(format!("Open Skill Tree  [{action}]")),
+                    ControlHint::SkillTreeOpen,
+                    Text::new(format_control_hint(ControlHint::SkillTreeOpen, bindings)),
                     text_style(17.0),
                     Pickable::IGNORE,
                 ));
@@ -523,7 +523,6 @@ fn spawn_skills_pane(body: &mut ChildSpawnerCommands, bindings: &Keybinds) {
 /// snapshot only covers frames before the first sync. Selecting nodes spends
 /// nothing.
 fn spawn_skill_tree(commands: &mut Commands, bindings: &Keybinds) {
-    let action = binding_labels(bindings, Control::MenuAction);
     commands
         .spawn((SkillTreeScreen, modal_overlay()))
         // Hidden from its first frame; `sync_character_subtab` may not see
@@ -557,7 +556,11 @@ fn spawn_skill_tree(commands: &mut Commands, bindings: &Keybinds) {
                             row.spawn((SkillTreeButton(false), button()))
                                 .observe(click_skill_tree_button)
                                 .with_child((
-                                    Text::new(format!("Close  [{action} / Esc]")),
+                                    ControlHint::SkillTreeClose,
+                                    Text::new(format_control_hint(
+                                        ControlHint::SkillTreeClose,
+                                        bindings,
+                                    )),
                                     text_style(16.0),
                                     Pickable::IGNORE,
                                 ));

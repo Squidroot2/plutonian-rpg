@@ -38,12 +38,12 @@ with `AreaId` constants the catalog must supply.
    For example, entering The Old Relay (origin `(0.0, -10.0, -8.0)`)
    from Nivalis Basin uses `landing_local: (0.0, 2.6, -2.65)`,
    which resolves to world probe `(0.0, -7.4, -10.65)`.
-   The mouth fixture itself (its position, prerequisites and notices)
-   stays in Rust.
-   An ordinary mouth spawns a `PortalMouth` fixture carrying its catalog key and
-   obstructed-landing notice, with no other Rust change.
-   Only a mouth with unique behavior (a seal, a lock) joins the `DungeonTarget`
-   hooks, which validation then checks against the catalog.
+   The end's `mouth` record gives its `anchor_local`, debug `name`,
+   prompt `label`, obstructed-landing `obstruction` notice and `visual`
+   (`Scene` or `Hatch`), and needs no Rust change.
+   A mouth that restricts passage adds a `gate` with its `kind`
+   and the `blocked_label` prompt.
+   The gate kinds are decided in Rust, and validation requires each on its own route.
    Validation also rejects an outdoor Area with no transition.
    When both Areas have a map sheet, the transition also puts a border mark on each,
    placed where the way back lands.
