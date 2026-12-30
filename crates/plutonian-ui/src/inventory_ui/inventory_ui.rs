@@ -47,6 +47,20 @@ pub(crate) struct MarksmanshipWarning;
 #[derive(Component)]
 pub(crate) struct MarksmanshipWarningClose;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EquipWarning {
+    Strength,
+    Marksmanship,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum InventoryOverlay {
+    Warning(EquipWarning),
+    ItemPopup,
+    DropQuantity,
+    None,
+}
+
 #[derive(Resource, Default)]
 pub struct InventoryUiState {
     pub(super) selected: Option<InventoryRow>,
@@ -54,6 +68,7 @@ pub struct InventoryUiState {
     equip_slot: Option<PickerSlot>,
     drop_open: bool,
     pub(super) popup: Option<item_popup::PopupSelection>,
+    pub(super) warning: Option<EquipWarning>,
     editing: bool,
     replace: bool,
 }
@@ -61,6 +76,26 @@ pub struct InventoryUiState {
 impl InventoryUiState {
     pub fn selected_item(&self) -> Option<ItemKind> {
         self.selected.map(InventoryRow::item)
+    }
+
+    pub(crate) fn active_overlay(&self) -> InventoryOverlay {
+        if let Some(warning) = self.warning {
+            InventoryOverlay::Warning(warning)
+        } else if self.popup.is_some() {
+            InventoryOverlay::ItemPopup
+        } else if self.drop_open {
+            InventoryOverlay::DropQuantity
+        } else {
+            InventoryOverlay::None
+        }
+    }
+
+    pub(crate) fn clear_prompts(&mut self) {
+        self.warning = None;
+        self.popup = None;
+        self.drop_open = false;
+        self.editing = false;
+        self.replace = false;
     }
 
     pub fn amount(&self, items: &Items, inventory: &Inventory) -> Option<u32> {
@@ -90,7 +125,18 @@ impl InventoryUiState {
     }
 
     pub(crate) fn cancel_modal(&mut self) -> bool {
-        self.popup.take().is_some() || self.cancel_drop()
+        match self.active_overlay() {
+            InventoryOverlay::Warning(_) => {
+                self.warning = None;
+                true
+            }
+            InventoryOverlay::ItemPopup => {
+                self.popup = None;
+                true
+            }
+            InventoryOverlay::DropQuantity => self.cancel_drop(),
+            InventoryOverlay::None => false,
+        }
     }
 
     pub fn popup_is_open(&self) -> bool {
@@ -100,6 +146,7 @@ impl InventoryUiState {
     pub(super) fn open_drop(&mut self, items: &Items, inventory: &Inventory) {
         if !self.drop_open
             && !self.popup_is_open()
+            && self.warning.is_none()
             && self
                 .selected
                 .is_some_and(|row| row.available_to_drop(items, inventory) > 0)
@@ -121,6 +168,7 @@ impl InventoryUiState {
         let entry = self.selected?.bag_entry(inventory)?;
         (!self.drop_is_open()
             && !self.popup_is_open()
+            && self.warning.is_none()
             && items[entry.item].food_effects().is_some())
         .then_some(entry.key)
     }
@@ -302,11 +350,8 @@ impl Plugin for InventoryUiPlugin {
             )
             .add_systems(
                 Last,
-                (
-                    dismiss_prompt,
-                    close_strength_warning,
-                    close_marksmanship_warning,
-                )
+                (dismiss_prompt, sync_attribute_warnings)
+                    .chain()
                     .after(menu_ui::close),
             );
     }
@@ -823,26 +868,14 @@ fn close_strength_warning_click(
     click: On<PointerClick>,
     buttons: Query<(), With<StrengthWarningClose>>,
     menu: Res<PlayerMenu>,
-    mut warnings: Query<&mut Visibility, With<StrengthWarning>>,
+    mut ui: ResMut<InventoryUiState>,
 ) {
     if click.button == PointerButton::Primary
         && menu.is_open()
         && buttons.contains(click.entity)
-        && let Ok(mut visibility) = warnings.single_mut()
+        && ui.warning == Some(EquipWarning::Strength)
     {
-        visibility.set_if_neq(Visibility::Hidden);
-    }
-}
-
-fn close_strength_warning(
-    keys: Res<ButtonInput<KeyCode>>,
-    menu: Res<PlayerMenu>,
-    mut warnings: Query<&mut Visibility, With<StrengthWarning>>,
-) {
-    if (!menu.is_on(MenuTab::Inventory) || keys.just_pressed(KeyCode::Escape))
-        && let Ok(mut visibility) = warnings.single_mut()
-    {
-        visibility.set_if_neq(Visibility::Hidden);
+        ui.cancel_modal();
     }
 }
 
@@ -850,26 +883,39 @@ fn close_marksmanship_warning_click(
     click: On<PointerClick>,
     buttons: Query<(), With<MarksmanshipWarningClose>>,
     menu: Res<PlayerMenu>,
-    mut warnings: Query<&mut Visibility, With<MarksmanshipWarning>>,
+    mut ui: ResMut<InventoryUiState>,
 ) {
     if click.button == PointerButton::Primary
         && menu.is_open()
         && buttons.contains(click.entity)
-        && let Ok(mut visibility) = warnings.single_mut()
+        && ui.warning == Some(EquipWarning::Marksmanship)
     {
-        visibility.set_if_neq(Visibility::Hidden);
+        ui.cancel_modal();
     }
 }
 
-fn close_marksmanship_warning(
-    keys: Res<ButtonInput<KeyCode>>,
-    menu: Res<PlayerMenu>,
-    mut warnings: Query<&mut Visibility, With<MarksmanshipWarning>>,
+fn sync_attribute_warnings(
+    ui: Res<InventoryUiState>,
+    mut warnings: ParamSet<(
+        Query<&mut Visibility, With<StrengthWarning>>,
+        Query<&mut Visibility, With<MarksmanshipWarning>>,
+    )>,
 ) {
-    if (!menu.is_on(MenuTab::Inventory) || keys.just_pressed(KeyCode::Escape))
-        && let Ok(mut visibility) = warnings.single_mut()
-    {
-        visibility.set_if_neq(Visibility::Hidden);
+    let strength = if ui.warning == Some(EquipWarning::Strength) {
+        Visibility::Inherited
+    } else {
+        Visibility::Hidden
+    };
+    let marksmanship = if ui.warning == Some(EquipWarning::Marksmanship) {
+        Visibility::Inherited
+    } else {
+        Visibility::Hidden
+    };
+    for mut visibility in &mut warnings.p0() {
+        visibility.set_if_neq(strength);
+    }
+    for mut visibility in &mut warnings.p1() {
+        visibility.set_if_neq(marksmanship);
     }
 }
 
@@ -878,8 +924,8 @@ pub(super) fn dismiss_prompt(
     mut ui: ResMut<InventoryUiState>,
     mut notice: ResMut<InventoryNotice>,
 ) {
-    if !menu.is_on(MenuTab::Inventory) && (ui.drop_is_open() || ui.popup_is_open()) {
-        ui.cancel_modal();
+    if !menu.is_on(MenuTab::Inventory) {
+        ui.clear_prompts();
     }
     if !menu.is_open() && !notice.0.is_empty() {
         notice.0.clear();
@@ -896,7 +942,7 @@ fn action(
     consumable: PlayerRead<EquippedConsumable>,
     mut ui: ResMut<InventoryUiState>,
     mut notice: ResMut<InventoryNotice>,
-    mut equip: EquipFeedback,
+    equip: EquipFeedback,
     mut commands: Commands,
 ) {
     let Ok(&action) = actions.get(click.entity) else {
@@ -920,7 +966,7 @@ fn action(
             if click.count == 2 {
                 match row {
                     InventoryRow::Bag(_, key) if items[item].gear().is_some() => {
-                        equip.quick(&items, item, key, &mut commands);
+                        equip.quick(&items, item, key, &mut ui, &mut commands);
                     }
                     InventoryRow::Equipped(_, slot) => {
                         commands.trigger(UnequipRequest(slot));
@@ -973,7 +1019,7 @@ fn action(
             }
         }
         InventoryAction::Drop => ui.open_drop(&items, &inventory),
-        InventoryAction::Actions if !equip.warning_is_open() => {
+        InventoryAction::Actions if ui.warning.is_none() => {
             if ui.open_popup() {
                 notice.0.clear();
             }
@@ -997,18 +1043,6 @@ fn action(
 #[derive(SystemParam)]
 pub(super) struct EquipFeedback<'w, 's> {
     ranks: Query<'w, 's, &'static AttributeRanks, With<Player>>,
-    strength: Query<
-        'w,
-        's,
-        &'static mut Visibility,
-        (With<StrengthWarning>, Without<MarksmanshipWarning>),
-    >,
-    marksmanship: Query<
-        'w,
-        's,
-        &'static mut Visibility,
-        (With<MarksmanshipWarning>, Without<StrengthWarning>),
-    >,
 }
 
 impl EquipFeedback<'_, '_> {
@@ -1023,38 +1057,34 @@ impl EquipFeedback<'_, '_> {
             })
     }
 
-    pub(super) fn warning_is_open(&self) -> bool {
-        self.strength
-            .iter()
-            .chain(self.marksmanship.iter())
-            .any(|&visibility| visibility != Visibility::Hidden)
+    fn meets_requirements(&self, items: &Items, item: ItemKind) -> bool {
+        self.required_warning(items, item).is_none()
     }
 
-    fn meets_requirements(&self, items: &Items, item: ItemKind) -> bool {
+    fn required_warning(&self, items: &Items, item: ItemKind) -> Option<EquipWarning> {
         let (strength, marksmanship) = self.ranks();
-        items[item].meets_requirements(strength, marksmanship)
+        if items[item].meets_requirements(strength, marksmanship) {
+            None
+        } else if items[item]
+            .ranged_minimum()
+            .is_some_and(|minimum| marksmanship < minimum)
+        {
+            Some(EquipWarning::Marksmanship)
+        } else {
+            Some(EquipWarning::Strength)
+        }
     }
 
     pub(super) fn quick(
-        &mut self,
+        &self,
         items: &Items,
         item: ItemKind,
         key: InventoryKey,
+        ui: &mut InventoryUiState,
         commands: &mut Commands,
     ) {
-        let (strength, marksmanship) = self.ranks();
-        if !items[item].meets_requirements(strength, marksmanship) {
-            let warning = if items[item]
-                .ranged_minimum()
-                .is_some_and(|minimum| marksmanship < minimum)
-            {
-                self.marksmanship.single_mut()
-            } else {
-                self.strength.single_mut()
-            };
-            if let Ok(mut visibility) = warning {
-                visibility.set_if_neq(Visibility::Inherited);
-            }
+        if let Some(warning) = self.required_warning(items, item) {
+            ui.warning = Some(warning);
         } else {
             commands.trigger(EquipRequest { key, slot: None });
         }
@@ -1657,8 +1687,15 @@ mod tests {
             ui.quantity = "3".into();
             assert!(ui.open_popup(), "popup opens from the dirty selection");
             ui.drop_open = true;
+            ui.editing = true;
+            ui.replace = true;
+            ui.warning = Some(EquipWarning::Strength);
             assert_eq!(ui.selected_item(), Some(ItemKind::Scrap));
             assert!(ui.drop_is_open() && ui.popup_is_open());
+            assert_eq!(
+                ui.active_overlay(),
+                InventoryOverlay::Warning(EquipWarning::Strength)
+            );
         }
         // No app update intervenes: the reset completes when it returns.
         plutonian_game::save::reset_session(app.world_mut());
@@ -1667,6 +1704,10 @@ mod tests {
         assert!(ui.quantity.is_empty(), "inventory quantity carried over");
         assert!(!ui.drop_is_open(), "drop prompt carried over");
         assert!(!ui.popup_is_open(), "item popup carried over");
+        assert_eq!(ui.warning, None, "equip warning carried over");
+        assert!(!ui.editing, "editing flag carried over");
+        assert!(!ui.replace, "replace flag carried over");
+        assert_eq!(ui.active_overlay(), InventoryOverlay::None);
     }
 
     #[test]
@@ -1799,16 +1840,14 @@ mod tests {
         use bevy::state::app::StatesPlugin;
         use plutonian_game::{GameState, equipment::EquipmentPlugin, interaction::pointer_click};
 
-        let item = ItemKind::ReinforcedArmor;
-        let required = test_items()[item]
-            .gear()
-            .expect("reinforced armor is gear")
-            .minimum_strength;
         let mut bag = Inventory::default();
-        assert!(bag.add(item, 1, test_items()));
-        let row = bag_row(&bag, item);
+        assert!(bag.add(ItemKind::ReinforcedArmor, 1, test_items()));
+        assert!(bag.add(ItemKind::MethaneMusket, 1, test_items()));
+        let armor_row = bag_row(&bag, ItemKind::ReinforcedArmor);
+        let musket_row = bag_row(&bag, ItemKind::MethaneMusket);
+        let items = test_items().with_test_minimum_marksmanship(ItemKind::MethaneMusket, 5);
         let mut app = App::new();
-        app.insert_resource(test_items().clone())
+        app.insert_resource(items.clone())
             .add_plugins((
                 MinimalPlugins,
                 StatesPlugin,
@@ -1817,37 +1856,123 @@ mod tests {
             ))
             .insert_state(GameState::Playing)
             .init_resource::<InventoryNotice>()
-            .init_resource::<InventoryUiState>();
+            .init_resource::<InventoryUiState>()
+            .init_resource::<Keybinds>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .add_message::<KeyboardInput>();
         let world = app.world_mut();
+        let required_strength = items[ItemKind::ReinforcedArmor]
+            .gear()
+            .expect("reinforced armor is gear")
+            .minimum_strength;
         world.spawn((
             Player::default(),
-            AttributeRanks::default().with_rank(AttributeId::Strength, required - 1),
+            AttributeRanks::default()
+                .with_rank(AttributeId::Strength, required_strength - 1)
+                .with_rank(AttributeId::Marksmanship, 4),
         ));
-        let warning = world.spawn((StrengthWarning, Visibility::Hidden)).id();
+        let strength_warning = world.spawn((StrengthWarning, Visibility::Hidden)).id();
+        let strength_close = world
+            .spawn(StrengthWarningClose)
+            .observe(close_strength_warning_click)
+            .id();
+        let marksmanship_warning = world.spawn((MarksmanshipWarning, Visibility::Hidden)).id();
+        let marksmanship_close = world
+            .spawn(MarksmanshipWarningClose)
+            .observe(close_marksmanship_warning_click)
+            .id();
         let mut menu = PlayerMenu::default();
         menu.show(MenuTab::Inventory);
         world.insert_resource(menu);
         world.set_player_data(bag);
-        let row = world
-            .spawn(InventoryAction::Select(row))
+        let armor_entity = world
+            .spawn(InventoryAction::Select(armor_row))
+            .observe(action)
+            .id();
+        let musket_entity = world
+            .spawn(InventoryAction::Select(musket_row))
             .observe(action)
             .id();
 
-        world.trigger(PointerClick {
-            count: 2,
-            ..pointer_click(row)
-        });
-        world.flush();
+        for (row, entity, expected, warning, close, other_close, slot) in [
+            (
+                armor_row,
+                armor_entity,
+                EquipWarning::Strength,
+                strength_warning,
+                strength_close,
+                marksmanship_close,
+                EquipmentSlot::Body,
+            ),
+            (
+                musket_row,
+                musket_entity,
+                EquipWarning::Marksmanship,
+                marksmanship_warning,
+                marksmanship_close,
+                strength_close,
+                EquipmentSlot::MainHand,
+            ),
+        ] {
+            let item = row.item();
+            app.world_mut().trigger(PointerClick {
+                count: 2,
+                ..pointer_click(entity)
+            });
+            app.update();
 
-        assert_eq!(
-            world.actor_data::<Equipment>().get(EquipmentSlot::Body),
-            None
-        );
-        assert_eq!(world.actor_data::<Inventory>().count(item), 1);
-        assert_eq!(
-            world.get::<Visibility>(warning),
-            Some(&Visibility::Inherited)
-        );
+            let world = app.world();
+            assert_eq!(world.actor_data::<Equipment>().get(slot), None);
+            assert_eq!(world.actor_data::<Inventory>().count(item), 1);
+            assert_eq!(
+                world.get::<Visibility>(warning),
+                Some(&Visibility::Inherited)
+            );
+            assert_eq!(
+                world.resource::<InventoryUiState>().active_overlay(),
+                InventoryOverlay::Warning(expected)
+            );
+
+            // Clicking the other attribute's close button must not dismiss this warning.
+            app.world_mut().trigger(pointer_click(other_close));
+            app.update();
+            assert_eq!(
+                app.world().resource::<InventoryUiState>().active_overlay(),
+                InventoryOverlay::Warning(expected)
+            );
+
+            // Clicking the matching close button dismisses the warning and returns to the list.
+            app.world_mut().trigger(pointer_click(close));
+            app.update();
+            assert_eq!(
+                app.world().get::<Visibility>(warning),
+                Some(&Visibility::Hidden)
+            );
+            assert_eq!(
+                app.world().resource::<InventoryUiState>().active_overlay(),
+                InventoryOverlay::None
+            );
+            assert_eq!(
+                app.world().resource::<InventoryUiState>().selected,
+                Some(row)
+            );
+        }
+
+        // Leaving Inventory clears all prompt state including editing flags.
+        {
+            let mut ui = app.world_mut().resource_mut::<InventoryUiState>();
+            ui.warning = Some(EquipWarning::Strength);
+            ui.drop_open = true;
+            ui.editing = true;
+            ui.replace = true;
+        }
+        app.world_mut()
+            .resource_mut::<PlayerMenu>()
+            .show(MenuTab::Equipment);
+        app.update();
+        let ui = app.world().resource::<InventoryUiState>();
+        assert_eq!(ui.active_overlay(), InventoryOverlay::None);
+        assert!(!ui.editing && !ui.replace);
     }
 
     #[test]
