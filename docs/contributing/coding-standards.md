@@ -98,7 +98,7 @@ layout pixels, colors, prose sentences, animation clip names, frame numbers, ent
 - Good: "Background has enough strength to equip starting weapon" / stamina bar shows while spending and hides when full / reply or topic ID matches / damage scales by the catalog-defined amount.
 
 When refactoring, it may be helpful to write tests for exact values. 
-Use this only as a temporary check to know that a specific change did not change player-facing values. 
+Use this only as a temporary check to know that a specific change did not change functionality. 
 Do not commit these temporary tests. 
 Remove or rework them before committing. 
 
