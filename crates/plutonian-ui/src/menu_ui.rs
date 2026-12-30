@@ -1,3 +1,7 @@
+mod list;
+
+pub(crate) use list::sync_rows;
+
 use crate::{character_ui, inventory_ui, map_ui, powers_ui, quest_ui, text_style};
 use bevy::{
     input::mouse::AccumulatedMouseScroll,
