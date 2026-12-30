@@ -7,7 +7,8 @@ pub(crate) use plugin::SAVE_NOTICE_DURATION_SECONDS;
 pub use plugin::{SaveNotice, SavePlugin};
 pub(crate) use rest::coordinate_rest;
 pub use rest::{
-    EligibleBed, PreparedNight, RestMode, RestRequest, check_bed_eligibility, preview_rest,
+    EligibleBed, PreparedNight, RestAllocationInputs, RestMode, RestPreview, RestPreviews,
+    RestRequest, check_bed_eligibility, preview_rest,
 };
 #[cfg(any(test, feature = "test-support"))]
 pub use save_io::create_from_json_with_areas;
