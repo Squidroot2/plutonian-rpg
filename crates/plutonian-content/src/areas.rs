@@ -147,6 +147,37 @@ pub struct BedDefinition {
     pub arrival_offset: [f32; 3],
 }
 
+/// Renderer-independent appearance shared by authored Area point lights.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct PointLightProfileDefinition {
+    /// Stable key referenced by an Area's light sites.
+    pub id: ContentId,
+    /// sRGB tint channels in the inclusive range 0–1.
+    pub srgb: [f32; 3],
+    /// Apparent source radius in metres.
+    pub radius_m: f32,
+    /// Whether the rendered light enables contact shadows.
+    pub contact_shadows: bool,
+}
+
+/// One reusable-profile point light placed in an Area's local coordinates.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct AreaPointLightDefinition {
+    /// Appearance profile defined by [`Areas::point_light_profiles`].
+    pub profile: ContentId,
+    /// Position in metres relative to the owning Area's origin.
+    pub position_local: [f32; 3],
+    /// Emitted luminous flux in lumens.
+    pub lumens: f32,
+    /// Light reach in metres.
+    pub range_m: f32,
+    /// Optional descriptive scene name.
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
 /// A checkpoint bed with its owning Area and world-space points.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ResolvedBed<'a> {
@@ -193,6 +224,9 @@ pub struct AreaDefinition {
     /// Checkpoint beds standing in this Area.
     #[serde(default)]
     pub beds: Vec<BedDefinition>,
+    /// Static point lights owned by this Area instance.
+    #[serde(default)]
+    pub point_lights: Vec<AreaPointLightDefinition>,
 }
 
 /// One end of a border or doorway: using `portal`'s mouth while in `area`
@@ -395,6 +429,9 @@ pub const REQUIRED_STORY_BINDINGS: [RequiredStoryBinding; 3] = [
 #[serde(deny_unknown_fields)]
 pub struct Areas {
     pub areas: Vec<AreaDefinition>,
+    /// Reusable appearance profiles for static Area point lights.
+    #[serde(default)]
+    pub point_light_profiles: Vec<PointLightProfileDefinition>,
     #[serde(default)]
     pub transitions: Vec<AreaTransition>,
 }
@@ -577,10 +614,84 @@ impl Areas {
 
     pub fn validate(&self) -> Result<(), String> {
         let ids = self.validate_definitions()?;
+        self.validate_point_light_profiles()?;
+        self.validate_point_lights()?;
         self.validate_entrance_chains()?;
         self.validate_beds()?;
         self.validate_transitions(&ids)?;
         self.validate_story_bindings()
+    }
+
+    fn validate_point_light_profiles(&self) -> Result<(), String> {
+        let mut ids = BTreeSet::new();
+        for profile in &self.point_light_profiles {
+            if !ids.insert(profile.id) {
+                return Err(format!("Point-light profile {}: duplicate id", profile.id));
+            }
+            if !is_finite_array(profile.srgb)
+                || profile
+                    .srgb
+                    .iter()
+                    .any(|channel| !(0.0..=1.0).contains(channel))
+            {
+                return Err(format!("Point-light profile {}: invalid srgb", profile.id));
+            }
+            if !profile.radius_m.is_finite() || profile.radius_m < 0.0 {
+                return Err(format!(
+                    "Point-light profile {}: invalid radius_m",
+                    profile.id
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_point_lights(&self) -> Result<(), String> {
+        let profile_ids: BTreeSet<_> = self
+            .point_light_profiles
+            .iter()
+            .map(|profile| profile.id)
+            .collect();
+        for definition in &self.areas {
+            let area = definition.id;
+            for (index, point_light) in definition.point_lights.iter().enumerate() {
+                let context = format!("Area {area}: point_lights[{index}]");
+                if definition.point_lights[..index].contains(point_light) {
+                    return Err(format!("{context}.record: duplicate record"));
+                }
+                if !profile_ids.contains(&point_light.profile) {
+                    return Err(format!(
+                        "{context}.profile: unknown point-light profile {}",
+                        point_light.profile
+                    ));
+                }
+                if !is_finite_array(point_light.position_local) {
+                    return Err(format!("{context}.position_local: must be finite"));
+                }
+                if !point_light.lumens.is_finite() || point_light.lumens <= 0.0 {
+                    return Err(format!("{context}.lumens: must be finite and positive"));
+                }
+                if !point_light.range_m.is_finite() || point_light.range_m <= 0.0 {
+                    return Err(format!("{context}.range_m: must be finite and positive"));
+                }
+                if point_light
+                    .name
+                    .as_ref()
+                    .is_some_and(|name| name.trim().is_empty())
+                {
+                    return Err(format!("{context}.name: must not be blank"));
+                }
+                if definition
+                    .local_to_world(point_light.position_local)
+                    .is_none()
+                {
+                    return Err(format!(
+                        "{context}.position_local: world position overflowed"
+                    ));
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Ensure every required story response still names its transition,

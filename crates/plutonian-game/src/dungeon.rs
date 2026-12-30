@@ -252,7 +252,6 @@ fn spawn_relay(
         progress.gate,
         event.area,
     );
-    spawn_relay_lights(&mut commands, &areas);
 }
 
 fn spawn_relay_fixtures(
@@ -396,36 +395,6 @@ fn spawn_relay_fixtures(
         ))
         .with_rotation(Quat::from_rotation_x(0.16)),
     ));
-}
-
-fn spawn_relay_lights(commands: &mut Commands, areas: &Areas) {
-    let cyan = Color::srgb(0.24, 0.88, 1.0);
-    let warm = Color::srgb(1.0, 0.56, 0.24);
-    for (offset, tint, intensity, range) in [
-        (Vec3::new(0.0, 3.35, -3.0), cyan, 30_000.0, 8.5),
-        (Vec3::new(-3.9, 3.5, -9.0), cyan, 52_000.0, 10.5),
-        (Vec3::new(4.3, 3.3, -11.0), warm, 38_000.0, 9.0),
-        (Vec3::new(9.4, 3.3, -10.5), warm, 52_000.0, 8.5),
-        (Vec3::new(0.0, 3.6, -18.0), cyan, 26_000.0, 7.5),
-        (Vec3::new(2.2, 3.4, -23.0), cyan, 46_000.0, 9.5),
-        (Vec3::new(-2.5, 3.5, -26.5), cyan, 52_000.0, 9.0),
-    ] {
-        commands.spawn((
-            SessionEntity,
-            PointLight {
-                color: tint,
-                intensity,
-                range,
-                radius: 0.45,
-                ..default()
-            },
-            Transform::from_translation(crate::content::world_point(
-                areas,
-                AreaId::OldRelay,
-                offset,
-            )),
-        ));
-    }
 }
 
 fn ground_surface_targets(
