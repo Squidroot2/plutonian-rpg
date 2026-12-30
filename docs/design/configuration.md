@@ -47,3 +47,8 @@ a hand edit that produces malformed TOML, a wrong value type, an unknown control
 or an unrecognized binding must fail loudly.
 The error names the full file path, the specific problem,
 and the remedy (fix the entry or delete the file to reset to defaults).
+
+If the file becomes unreadable or malformed after startup,
+a settings commit warns with the path and cause and leaves the file unchanged.
+The setting remains applied live, and a later explicit commit reads the file again;
+failed commits are not queued for replay.
