@@ -810,7 +810,6 @@ fn merchant_stock_follows_its_npc_home_across_departure_and_checkpoint_load() {
         Some(&checkpoint),
         &npcs,
         test_placements(),
-        None,
         &crate::content::test_areas().ids().collect::<Vec<_>>(),
         &[],
         AreaId::default(),
