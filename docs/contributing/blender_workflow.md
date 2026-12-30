@@ -64,7 +64,7 @@ It validates GLB structure, Blender source coverage, embedded resources, collisi
   and rebuild with `-- --markings`;
   `plutonian-assets` fails when a body item has no fit.
   In a preview recipe, set `fit: "<item>"` on the marking's effect to match the garment staged with it.
-- **Body builds**: `Broad` and `Slim` shape keys on `art/plutonian.blend` (presets in `scripts/blender/builds.py`) export as glTF morph targets mapped by `BodyBuild` in `crates/plutonian-game/src/content/plutonian_appearance.rs`.
+- **Body builds**: `Broad` and `Slim` shape keys on `art/plutonian.blend` (presets in `scripts/blender/builds.py`) export as glTF morph targets mapped by `BodyBuild` in `crates/plutonian-content/src/appearance.rs`.
   Leave keys at zero, never animate them, and keep feet, hands, cuffs, and the head unshaped.
   After editing a build or body armor, verify landmarks and armor clearance read-only:
 
