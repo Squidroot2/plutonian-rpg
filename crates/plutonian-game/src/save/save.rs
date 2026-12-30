@@ -1,8 +1,12 @@
 use super::{clock, plugin, save_io, slot, snapshot, systems, types};
 
+#[cfg(any(test, feature = "test-support"))]
+pub use crate::content::TEST_WORM_NEST_BED;
 pub use clock::{PlutonianDate, RenewArea, RenewPickup, RespawnClock, Weekday};
 pub(crate) use plugin::SAVE_NOTICE_DURATION_SECONDS;
 pub use plugin::{SaveNotice, SavePlugin};
+#[cfg(any(test, feature = "test-support"))]
+pub use save_io::create_from_json_with_areas;
 pub use save_io::{InspectorDocument, create_from_json, data_path, read_document};
 pub use slot::SaveEntry;
 pub use slot::{RunSave, SaveSlot};
@@ -11,8 +15,6 @@ pub(crate) use systems::save_at_bed;
 pub use systems::{
     SessionReset, SleepCommitted, bed_area, inn_bed_refuses_sleep, project_rest, reset_session,
 };
-#[cfg(any(test, feature = "test-support"))]
-pub use types::TEST_WORM_NEST_BED;
 pub use types::{
     ActiveBed, Bed, BedSaveSet, CLARA_ABBEY_BED, CROSSING_INN_BED, CheckpointBed, EncounterId,
     ILO_CAMP_BED, STARTING_TENT_BED, SaveAtBed, SleepFadeSet, SleepWithoutSaving, TRAPPER_CAMP_BED,
@@ -20,6 +22,7 @@ pub use types::{
 };
 pub(crate) use types::{
     CheckpointOrigin, SavedCorpseLoot, SavedExperience, SavedNpc, SavedPickup, SleepEffectsSet,
+    spawn_checkpoint_bed,
 };
 
 use crate::{content::ContentId, trading::RESTOCK_DAYS};

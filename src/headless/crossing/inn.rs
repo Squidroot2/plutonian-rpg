@@ -143,7 +143,7 @@ fn save_at_inn_and_die_to_it(
     ));
     sleep_through_menu(
         app,
-        checkpoint_origin(CROSSING_INN_BED)
+        checkpoint_origin(&crate::content::test_areas(), CROSSING_INN_BED)
             .expect("inn checkpoint")
             .arrival,
         "inn bed",
@@ -653,7 +653,7 @@ fn fresh_run_death_before_first_save_reloads_at_the_starting_point() {
         world
             .actor_data::<Transform>()
             .translation
-            .distance(WorldLayout::Campaign.initial_spawn())
+            .distance(WorldLayout::Campaign.initial_spawn(&crate::content::test_areas()))
             < 0.1
     );
 }
@@ -1050,8 +1050,14 @@ fn spawn_interior_test_bed(world: &mut World) -> Vec3 {
         .iter(world)
         .find_map(|(entity, instance)| (instance.area == AreaId::WormNest).then_some(entity))
         .expect("the Worm Nest instance is built");
-    let bed_point =
-        crate::worm_nest::ORIGIN + crate::worm_nest::INTERIOR_LANDING_LOCAL + Vec3::Y * 0.45;
+    crate::content::add_test_worm_nest_bed(&mut world.resource_mut::<crate::content::Areas>());
+    let bed_point = Vec3::from_array(
+        world
+            .resource::<crate::content::Areas>()
+            .bed(TEST_WORM_NEST_BED)
+            .expect("the injected interior bed")
+            .anchor,
+    );
     world.spawn((
         CheckpointBed(TEST_WORM_NEST_BED),
         crate::world::AreaMember(instance),
@@ -1072,6 +1078,9 @@ fn nemi_entity(world: &mut World) -> Entity {
 /// tool's create path, and load the fabricated file through the slot,
 /// so the persisted `checkpoint_bed` is validated end to end.
 fn checkpoint_at_bed(app: &mut App, bed: ContentId) {
+    crate::content::add_test_worm_nest_bed(
+        &mut app.world_mut().resource_mut::<crate::content::Areas>(),
+    );
     let directory = app
         .world()
         .resource::<SaveSlot>()
@@ -1084,8 +1093,12 @@ fn checkpoint_at_bed(app: &mut App, bed: ContentId) {
     let input = directory.join("fabricated-checkpoint.json");
     fs::write(&input, json.to_string()).expect("write fabricated checkpoint");
     let output = directory.join(format!("fabricated-{bed}.save"));
-    crate::save::create_from_json(&input, &output)
-        .expect("fabricated checkpoint validates and writes");
+    crate::save::create_from_json_with_areas(
+        &input,
+        &output,
+        crate::content::add_test_worm_nest_bed,
+    )
+    .expect("fabricated checkpoint validates and writes");
     let mut slot = SaveSlot::open(Some(directory));
     let index = slot
         .entries
@@ -1135,7 +1148,8 @@ fn newest_save(directory: &Path) -> PathBuf {
 }
 
 fn assert_at_origin(app: &App, bed: ContentId) {
-    let origin = checkpoint_origin(bed).expect("checkpoint bed resolves");
+    let origin =
+        checkpoint_origin(&crate::content::test_areas(), bed).expect("checkpoint bed resolves");
     let world = app.world();
     assert_eq!(world.actor_data::<Player>().area, origin.area);
     assert!(
@@ -1207,7 +1221,7 @@ fn sleep_at_inn(app: &mut App) {
     world.trigger(EatFood(key));
     assert!(world.actor_data::<Meal>().has_eaten());
     world.actor_data_mut::<Health>().set_current(1.0);
-    let approach = checkpoint_origin(CROSSING_INN_BED)
+    let approach = checkpoint_origin(&crate::content::test_areas(), CROSSING_INN_BED)
         .expect("inn checkpoint")
         .arrival;
     place_player(app, approach);
@@ -1250,7 +1264,7 @@ fn assert_death_restores_tent(app: &mut App, day: u32) {
         world
             .actor_data::<Transform>()
             .translation
-            .distance(WorldLayout::Campaign.initial_spawn())
+            .distance(WorldLayout::Campaign.initial_spawn(&crate::content::test_areas()))
             < 0.1
     );
 }
@@ -1828,7 +1842,7 @@ fn stage_hurt_and_fed(app: &mut App) {
 /// checkpoint, or save file.
 fn assert_inn_bed_refused(app: &mut App, expected: NoticeId) {
     stage_hurt_and_fed(app);
-    let approach = checkpoint_origin(CROSSING_INN_BED)
+    let approach = checkpoint_origin(&crate::content::test_areas(), CROSSING_INN_BED)
         .expect("inn checkpoint")
         .arrival;
     place_player(app, approach);
@@ -1941,7 +1955,7 @@ fn assert_inn_bed_refused(app: &mut App, expected: NoticeId) {
 #[test]
 fn inn_bed_refuses_until_hand_in_then_allows_both_choices_forever() {
     let mut app = playing_game();
-    let approach = checkpoint_origin(CROSSING_INN_BED)
+    let approach = checkpoint_origin(&crate::content::test_areas(), CROSSING_INN_BED)
         .expect("inn checkpoint")
         .arrival;
 

@@ -10,81 +10,13 @@ use crate::{
 };
 use bevy::prelude::*;
 
-#[derive(
-    Clone,
-    Copy,
-    Debug,
-    PartialEq,
-    bitcode::Encode,
-    bitcode::Decode,
-    serde::Serialize,
-    serde::Deserialize,
-    schemars::JsonSchema,
-)]
-pub enum PoolBonus {
-    Fortify(u16),
-    Quicken(f64),
-}
+pub use plutonian_content::{MealEffects, PoolBonus};
 
-impl PoolBonus {
-    pub(crate) fn apply(self, maximum: &mut f64, per_second: &mut f64) {
-        match self {
-            Self::Fortify(points) => *maximum += f64::from(points),
-            Self::Quicken(rate) => *per_second += rate,
-        }
-    }
-
-    fn is_valid(self) -> bool {
-        match self {
-            Self::Fortify(points) => points > 0,
-            Self::Quicken(rate) => rate.is_finite() && rate > 0.0,
-        }
-    }
-
-    fn describe(self, pool: &str) -> String {
-        match self {
-            Self::Fortify(points) => format!("+{points} max {pool}"),
-            Self::Quicken(rate) => format!("+{rate} {pool}/s"),
-        }
-    }
-}
-
-#[derive(
-    Clone,
-    Copy,
-    Debug,
-    Default,
-    PartialEq,
-    bitcode::Encode,
-    bitcode::Decode,
-    serde::Serialize,
-    serde::Deserialize,
-    schemars::JsonSchema,
-)]
-#[serde(default, deny_unknown_fields)]
-pub struct MealEffects {
-    pub health: Option<PoolBonus>,
-    pub stamina: Option<PoolBonus>,
-    pub uumma: Option<PoolBonus>,
-}
-
-impl MealEffects {
-    pub(crate) fn is_valid(self) -> bool {
-        let bonuses = [self.health, self.stamina, self.uumma];
-        bonuses.iter().any(Option::is_some)
-            && bonuses.into_iter().flatten().all(PoolBonus::is_valid)
-    }
-
-    pub fn describe(self) -> String {
-        [
-            ("health", self.health),
-            ("stamina", self.stamina),
-            ("Uumma", self.uumma),
-        ]
-        .into_iter()
-        .filter_map(|(pool, bonus)| Some(bonus?.describe(pool)))
-        .collect::<Vec<_>>()
-        .join(", ")
+/// Add one meal bonus to a pool's maximum or per-second recovery.
+pub(crate) fn apply_bonus(bonus: PoolBonus, maximum: &mut f64, per_second: &mut f64) {
+    match bonus {
+        PoolBonus::Fortify(points) => *maximum += f64::from(points),
+        PoolBonus::Quicken(rate) => *per_second += rate,
     }
 }
 

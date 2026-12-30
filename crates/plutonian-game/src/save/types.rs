@@ -1,4 +1,5 @@
 use super::*;
+use crate::content::Areas;
 
 #[derive(Component, Default)]
 pub struct Bed;
@@ -7,12 +8,7 @@ pub struct Bed;
 #[require(Bed)]
 pub struct CheckpointBed(pub ContentId);
 
-/// The stable authored identity of the starting tent's checkpoint bed.
-pub const STARTING_TENT_BED: ContentId = ContentId::new("starting_tent_bed");
-
-/// The stable authored identity of the crossing inn's bed, a checkpoint
-/// bed whose saves resolve to the guest room.
-pub const CROSSING_INN_BED: ContentId = ContentId::new("crossing_inn_bed");
+pub use crate::content::{CROSSING_INN_BED, STARTING_TENT_BED};
 
 /// The stable authored identity of Clara Abbey's travelers' guest bed,
 /// which is open from arrival and asks for no quest or favor.
@@ -24,11 +20,6 @@ pub const TRAPPER_CAMP_BED: ContentId = ContentId::new("trapper_camp_bed");
 /// open from the start without any quest.
 pub const ILO_CAMP_BED: ContentId = ContentId::new("ilo_camp_bed");
 
-/// Test-only bed inside the Worm Nest, for checkpoint loading coverage
-/// without exposing a new save point in the shipped world.
-#[cfg(any(test, feature = "test-support"))]
-pub const TEST_WORM_NEST_BED: ContentId = ContentId::new("test_worm_nest_bed");
-
 /// Where a checkpoint bed returns the player: its Area and a safe,
 /// grounded arrival pose near the bed, resolved from the bed's stable
 /// identity rather than any position captured at save time.
@@ -38,51 +29,27 @@ pub struct CheckpointOrigin {
     pub arrival: Vec3,
 }
 
-/// Resolve a bed identity to its checkpoint origin.
-/// Unknown identities have no origin, so saves naming one are unreadable.
-pub fn checkpoint_origin(bed: ContentId) -> Option<CheckpointOrigin> {
-    if bed == STARTING_TENT_BED {
-        return Some(CheckpointOrigin {
-            area: AreaId::NivalisBasin,
-            arrival: crate::world::WorldLayout::Campaign.initial_spawn(),
-        });
-    }
-    if bed == CROSSING_INN_BED {
-        // Derive the arrival from the authored inn bed so the two move
-        // together: the safe pose is just east of the bed.
-        return Some(CheckpointOrigin {
-            area: AreaId::NivalisBasin,
-            arrival: crate::crossing::INN_BED + Vec3::new(0.9, 0.63, 0.0),
-        });
-    }
-    if bed == CLARA_ABBEY_BED {
-        return Some(CheckpointOrigin {
-            area: AreaId::ClaraAbbey,
-            arrival: crate::clara_abbey::guest_bed_arrival(),
-        });
-    }
-    if bed == TRAPPER_CAMP_BED {
-        return Some(CheckpointOrigin {
-            area: AreaId::TrapperRidge,
-            arrival: crate::trapper_ridge::camp_cot_arrival(),
-        });
-    }
-    if bed == ILO_CAMP_BED {
-        // Derive the arrival from the authored cot so the two move together:
-        // the safe pose sits in the tent aisle just east of the cot.
-        return Some(CheckpointOrigin {
-            area: AreaId::NivalisBasin,
-            arrival: crate::crossing::ILO_CAMP_BED_POS + Vec3::new(0.75, 0.58, 0.0),
-        });
-    }
-    #[cfg(any(test, feature = "test-support"))]
-    if bed == TEST_WORM_NEST_BED {
-        return Some(CheckpointOrigin {
-            area: AreaId::WormNest,
-            arrival: crate::worm_nest::interior_landing_probe(),
-        });
-    }
-    None
+/// Resolve a bed identity to its checkpoint origin in the Area catalog.
+/// Unknown identities have no origin, so saves naming one cannot load.
+pub fn checkpoint_origin(areas: &Areas, bed: ContentId) -> Option<CheckpointOrigin> {
+    areas.bed(bed).map(|bed| CheckpointOrigin {
+        area: bed.area,
+        arrival: Vec3::from_array(bed.arrival),
+    })
+}
+
+/// Spawn the checkpoint bed `id` names at its catalog interaction point.
+/// A catalog without the bed spawns nothing.
+pub(crate) fn spawn_checkpoint_bed(commands: &mut Commands, areas: &Areas, id: ContentId) {
+    let Some(bed) = areas.bed(id) else {
+        return;
+    };
+    commands.spawn((
+        SessionEntity,
+        CheckpointBed(id),
+        Name::new(bed.name.to_owned()),
+        Transform::from_translation(Vec3::from_array(bed.anchor)),
+    ));
 }
 
 #[derive(Resource, Default)]

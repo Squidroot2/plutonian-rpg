@@ -95,7 +95,10 @@ fn settled_village() -> App {
 }
 
 fn stand_player_clear(app: &mut App) {
-    place_player(app, WorldLayout::Campaign.initial_spawn());
+    place_player(
+        app,
+        WorldLayout::Campaign.initial_spawn(&crate::content::test_areas()),
+    );
 }
 
 /// Strike `actor` into flight and set it down where its flight ended.
@@ -323,7 +326,10 @@ fn an_interrupted_return_and_a_restored_one_both_finish() {
     let caught = position(app.world(), actor);
     // Toward the house, so the NPC is driven back out into the open.
     place_player(&mut app, caught + Vec3::new(INTERRUPT_DISTANCE_M, 0.9, 0.0));
-    let player = app.world().resource::<WorldLayout>().initial_spawn();
+    let player = app
+        .world()
+        .resource::<WorldLayout>()
+        .initial_spawn(&crate::content::test_areas());
     walk_until_away_from(&mut app, actor, caught, 0.5);
     assert!(!flee_state(app.world(), actor).can_talk());
     place_player(&mut app, player);

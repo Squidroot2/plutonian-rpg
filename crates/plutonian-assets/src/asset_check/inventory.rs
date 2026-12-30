@@ -194,7 +194,7 @@ pub(super) fn check_pickups(
         check_pickup_bounds(
             path,
             model,
-            item.pickup_size() + Vec3::splat(clearance_tolerance),
+            Vec3::from(item.pickup_size_m()) + Vec3::splat(clearance_tolerance),
             center_tolerance,
             failures,
         );

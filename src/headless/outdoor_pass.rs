@@ -62,7 +62,7 @@ impl Pass {
     }
 
     fn bed_arrival(&self) -> Vec3 {
-        checkpoint_origin(self.bed)
+        checkpoint_origin(&crate::content::test_areas(), self.bed)
             .expect("the Area's bed is a checkpoint")
             .arrival
     }

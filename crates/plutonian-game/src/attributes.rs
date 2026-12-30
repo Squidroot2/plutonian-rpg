@@ -365,13 +365,13 @@ impl AttributeEffects {
     pub fn with_meal(mut self, meal: Meal) -> Self {
         let effects = meal.effects();
         if let Some(bonus) = effects.health {
-            bonus.apply(&mut self.health, &mut self.health_per_second);
+            crate::food::apply_bonus(bonus, &mut self.health, &mut self.health_per_second);
         }
         if let Some(bonus) = effects.stamina {
-            bonus.apply(&mut self.stamina, &mut self.stamina_per_second);
+            crate::food::apply_bonus(bonus, &mut self.stamina, &mut self.stamina_per_second);
         }
         if let Some(bonus) = effects.uumma {
-            bonus.apply(&mut self.uumma, &mut self.uumma_per_second);
+            crate::food::apply_bonus(bonus, &mut self.uumma, &mut self.uumma_per_second);
         }
         self
     }

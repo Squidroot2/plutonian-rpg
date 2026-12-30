@@ -27,7 +27,7 @@ use bevy::prelude::*;
 const BATTERY_RECIPE_ID: ContentId = ContentId::new("battery");
 
 fn cot_approach() -> Vec3 {
-    checkpoint_origin(ILO_CAMP_BED)
+    checkpoint_origin(&crate::content::test_areas(), ILO_CAMP_BED)
         .expect("Ilo's camp cot resolves to a Nivalis Basin origin")
         .arrival
 }

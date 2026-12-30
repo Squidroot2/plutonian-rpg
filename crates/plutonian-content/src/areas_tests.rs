@@ -338,6 +338,7 @@ fn a_small_test_area_needs_only_a_definition() {
     definition.id = AreaId::new("test_area");
     definition.hud_label = "TEST AREA".to_owned();
     definition.entrance_area = None;
+    definition.beds.clear();
     areas.areas.push(definition);
     areas.transitions.push(AreaTransition {
         id: ContentId::new("test_area_border"),
@@ -400,9 +401,11 @@ fn nonzero_origins_resolve_both_directions_and_moving_one_only_moves_arrivals_th
     let beta = AreaId::new("test_beta");
     let mut alpha_def = areas.expect(AreaId::ClaraAbbey).clone();
     alpha_def.id = alpha;
+    alpha_def.beds.clear();
     alpha_def.origin = [100.0, -5.0, 200.0];
     let mut beta_def = areas.expect(AreaId::TrapperRidge).clone();
     beta_def.id = beta;
+    beta_def.beds.clear();
     beta_def.origin = [-40.0, 12.0, 80.0];
     areas.areas.push(alpha_def);
     areas.areas.push(beta_def);
@@ -626,5 +629,196 @@ fn shipped_resolved_transitions_match_pre_migration_world_probes() {
             .transition_from(src, portal)
             .expect("single route lookup resolves");
         assert_eq!(&single, route);
+    }
+}
+
+fn area_mut(areas: &mut Areas, id: AreaId) -> &mut AreaDefinition {
+    areas
+        .areas
+        .iter_mut()
+        .find(|definition| definition.id == id)
+        .expect("shipped Area")
+}
+
+fn bed_mut<'a>(areas: &'a mut Areas, id: &str) -> &'a mut BedDefinition {
+    areas
+        .areas
+        .iter_mut()
+        .flat_map(|definition| &mut definition.beds)
+        .find(|bed| bed.id == ContentId::new(id))
+        .expect("shipped bed")
+}
+
+#[test]
+fn shipped_beds_keep_their_identities_areas_and_points() {
+    let expected: [(&str, AreaId, [f32; 3], [f32; 3]); 5] = [
+        (
+            "starting_tent_bed",
+            AreaId::NivalisBasin,
+            [9.45, -0.12, -4.40],
+            [9.7, 0.08, -2.72],
+        ),
+        (
+            "crossing_inn_bed",
+            AreaId::NivalisBasin,
+            [-117.5, -0.87, 514.0],
+            [-116.6, -0.24, 514.0],
+        ),
+        (
+            "ilo_camp_bed",
+            AreaId::NivalisBasin,
+            [-112.45, -0.82, 165.4],
+            [-111.7, -0.24, 165.4],
+        ),
+        (
+            "clara_abbey_bed",
+            AreaId::ClaraAbbey,
+            [-89.6, 15.64, 730.4],
+            [-90.9, 16.24, 730.0],
+        ),
+        (
+            "trapper_camp_bed",
+            AreaId::TrapperRidge,
+            [41.8, 7.64, 455.0],
+            [43.0, 8.24, 455.6],
+        ),
+    ];
+    let areas = shipped();
+    assert_eq!(
+        areas
+            .areas
+            .iter()
+            .map(|area| area.beds.len())
+            .sum::<usize>(),
+        expected.len()
+    );
+    for (id, area, anchor, arrival) in expected {
+        let bed = areas.bed(ContentId::new(id)).expect(id);
+        assert_eq!(bed.area, area, "{id}");
+        assert_vec3_close(bed.anchor, anchor, id);
+        assert_vec3_close(bed.arrival, arrival, id);
+    }
+}
+
+#[test]
+fn moving_or_adding_a_bed_resolves_from_the_catalog_alone() {
+    let mut areas = shipped();
+    let id = ContentId::new("clara_abbey_bed");
+    let before = areas.bed(id).expect("shipped bed").anchor;
+    let arrival = areas.bed(id).expect("shipped bed").arrival;
+    bed_mut(&mut areas, "clara_abbey_bed").anchor_local[0] += 3.0;
+    let moved = areas.bed(id).expect("moved bed");
+    assert_vec3_close(
+        moved.anchor,
+        [before[0] + 3.0, before[1], before[2]],
+        "anchor",
+    );
+    assert_vec3_close(
+        moved.arrival,
+        [arrival[0] + 3.0, arrival[1], arrival[2]],
+        "arrival",
+    );
+
+    // No Area is loaded here, so a new ID resolves from its record alone.
+    area_mut(&mut areas, AreaId::WormNest)
+        .beds
+        .push(BedDefinition {
+            id: ContentId::new("new_bed"),
+            name: "New bed".to_owned(),
+            anchor_local: [1.0, 2.0, 3.0],
+            arrival_offset: [0.5, 0.0, 0.0],
+        });
+    areas.validate().expect("an added bed validates");
+    let added = areas.bed(ContentId::new("new_bed")).expect("added bed");
+    assert_eq!(added.area, AreaId::WormNest);
+    assert_vec3_close(added.anchor, [-97.0, -10.0, -65.0], "new anchor");
+    assert_vec3_close(added.arrival, [-96.5, -10.0, -65.0], "new arrival");
+    assert!(areas.bed(ContentId::new("no_such_bed")).is_none());
+}
+
+#[test]
+fn invalid_beds_are_rejected() {
+    type Case = (&'static str, fn(&mut Areas), &'static [&'static str]);
+    let cases: [Case; 7] = [
+        (
+            "duplicate across Areas",
+            |areas| {
+                let bed = bed_mut(areas, "starting_tent_bed").clone();
+                area_mut(areas, AreaId::WormNest).beds.push(bed);
+            },
+            &["duplicate bed", "starting_tent_bed"],
+        ),
+        (
+            "blank name",
+            |areas| bed_mut(areas, "ilo_camp_bed").name = " ".to_owned(),
+            &["ilo_camp_bed", "name"],
+        ),
+        (
+            "nonfinite anchor",
+            |areas| bed_mut(areas, "ilo_camp_bed").anchor_local[1] = f32::NAN,
+            &["anchor_local"],
+        ),
+        (
+            "nonfinite offset",
+            |areas| bed_mut(areas, "ilo_camp_bed").arrival_offset[2] = f32::INFINITY,
+            &["arrival_offset"],
+        ),
+        (
+            "anchor overflow",
+            |areas| {
+                area_mut(areas, AreaId::ClaraAbbey).origin[0] = f32::MAX;
+                bed_mut(areas, "clara_abbey_bed").anchor_local[0] = f32::MAX;
+            },
+            &["overflowed"],
+        ),
+        (
+            "arrival overflow",
+            |areas| {
+                let bed = bed_mut(areas, "ilo_camp_bed");
+                bed.anchor_local[0] = f32::MAX;
+                bed.arrival_offset[0] = f32::MAX;
+            },
+            &["ilo_camp_bed", "overflowed"],
+        ),
+        (
+            "wrong owner",
+            |areas| {
+                let bed = bed_mut(areas, "crossing_inn_bed").clone();
+                let nivalis = area_mut(areas, AreaId::NivalisBasin);
+                nivalis.beds.retain(|other| other.id != bed.id);
+                area_mut(areas, AreaId::ClaraAbbey).beds.push(bed);
+            },
+            &["crossing_inn_bed", "nivalis_basin"],
+        ),
+    ];
+    for (name, break_it, needles) in cases {
+        let mut areas = shipped();
+        break_it(&mut areas);
+        let error = areas.validate().expect_err(name);
+        for needle in needles {
+            assert!(error.contains(needle), "{name}: {error}");
+        }
+    }
+
+    for hook in [STARTING_TENT_BED, CROSSING_INN_BED] {
+        let mut areas = shipped();
+        area_mut(&mut areas, AreaId::NivalisBasin)
+            .beds
+            .retain(|bed| bed.id != hook);
+        let error = areas.validate().expect_err("required bed");
+        assert!(error.contains(hook.as_str()), "{error}");
+    }
+
+    let record = |id: &str, extra: &str| {
+        format!(
+            r#"(id: "{id}", name: "Bed", anchor_local: (0.0, 0.0, 0.0), arrival_offset: (0.0, 0.0, 0.0){extra})"#
+        )
+    };
+    assert!(ron::from_str::<BedDefinition>(&record("a_bed", "")).is_ok());
+    for (id, extra) in [("Bad Bed", ""), ("a_bed", ", yaw: 0.0")] {
+        assert!(
+            ron::from_str::<BedDefinition>(&record(id, extra)).is_err(),
+            "{id}{extra}"
+        );
     }
 }

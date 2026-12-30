@@ -14,6 +14,11 @@
             lighting: surface_trail,
             sheltered_lighting: Some(surface_cavern),
             map_sheet: true,
+            beds: [
+                (id: "starting_tent_bed", name: "Starting tent bed", anchor_local: (9.45, -0.12, -4.40), arrival_offset: (0.25, 0.20, 1.68)),
+                (id: "crossing_inn_bed", name: "Inn bed", anchor_local: (-117.5, -0.87, 514.0), arrival_offset: (0.9, 0.63, 0.0)),
+                (id: "ilo_camp_bed", name: "Travelers' cot", anchor_local: (-112.45, -0.82, 165.4), arrival_offset: (0.75, 0.58, 0.0)),
+            ],
         ),
         (
             id: "old_relay",
@@ -60,6 +65,9 @@
             lighting: high_ice,
             sheltered_lighting: Some(abbey_interior),
             map_sheet: true,
+            beds: [
+                (id: "clara_abbey_bed", name: "Clara Abbey guest bed", anchor_local: (20.4, 15.64, 185.4), arrival_offset: (-1.3, 0.6, -0.4)),
+            ],
         ),
         (
             id: "trapper_ridge",
@@ -72,6 +80,9 @@
             backdrop: Some("models/outpost.glb"),
             lighting: fractured_ice,
             map_sheet: true,
+            beds: [
+                (id: "trapper_camp_bed", name: "Trapper camp cot", anchor_local: (88.8, 7.64, -26.0), arrival_offset: (1.2, 0.6, 0.6)),
+            ],
         ),
     ],
     transitions: [

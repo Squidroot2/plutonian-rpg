@@ -812,7 +812,7 @@ fn auditor_resumes_walking_to_nivalis_after_an_area_round_trip() {
         .resource_mut::<crate::world::transfer::Transfer>()
         .request(crate::world::transfer::Arrival {
             area: AreaId::NivalisBasin,
-            probe: crate::world::WorldLayout::Campaign.initial_spawn(),
+            probe: crate::world::WorldLayout::Campaign.initial_spawn(&crate::content::test_areas()),
             yaw: None,
             notice: crate::dialogue::NoticeId::WormNestBurrowObstructed,
             effect: None,

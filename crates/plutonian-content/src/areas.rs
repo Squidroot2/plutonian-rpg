@@ -62,6 +62,24 @@ const HOOKS: [(AreaId, &str); 3] = [
     (AreaId::TrapperRidge, "the Trapper's pass"),
 ];
 
+/// The bed a new Campaign starts beside, and where a reset without a
+/// checkpoint returns the player.
+pub const STARTING_TENT_BED: ContentId = ContentId::new("starting_tent_bed");
+
+/// The crossing inn's bed, which the inn policy refuses until its quest
+/// hand-in.
+pub const CROSSING_INN_BED: ContentId = ContentId::new("crossing_inn_bed");
+
+/// Beds Rust mechanics name, with the Area each one has to stand in.
+const BED_HOOKS: [(ContentId, AreaId, &str); 2] = [
+    (
+        STARTING_TENT_BED,
+        AreaId::NivalisBasin,
+        "the Campaign start",
+    ),
+    (CROSSING_INN_BED, AreaId::NivalisBasin, "the inn policy"),
+];
+
 /// Identity of a lighting profile authored on an Area or resolved at runtime.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -115,6 +133,31 @@ pub struct AreaScene {
     pub collision: String,
 }
 
+/// A checkpoint bed authored on its Area.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BedDefinition {
+    /// Stable identity stored in saves, unique across all Areas.
+    pub id: ContentId,
+    /// Debug name of the bed.
+    pub name: String,
+    /// Interaction point, in metres relative to the Area's `origin`.
+    pub anchor_local: [f32; 3],
+    /// Vector from the interaction point to where the player wakes.
+    pub arrival_offset: [f32; 3],
+}
+
+/// A checkpoint bed with its owning Area and world-space points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ResolvedBed<'a> {
+    pub area: AreaId,
+    pub name: &'a str,
+    /// World-space interaction point.
+    pub anchor: [f32; 3],
+    /// World-space point where the player wakes.
+    pub arrival: [f32; 3],
+}
+
 /// The facts that make one Area different from another. Shared code reads
 /// these instead of matching on the Area; unique behavior stays in Rust
 /// and selects Areas by the constants above.
@@ -147,6 +190,9 @@ pub struct AreaDefinition {
     /// Whether this Area has a map sheet. Outdoor Areas always do.
     #[serde(default)]
     pub map_sheet: bool,
+    /// Checkpoint beds standing in this Area.
+    #[serde(default)]
+    pub beds: Vec<BedDefinition>,
 }
 
 /// One end of a border or doorway: using `portal`'s mouth while in `area`
@@ -191,6 +237,23 @@ impl AreaDefinition {
             self.origin[2] + local[2],
         ];
         is_finite_array(world).then_some(world)
+    }
+
+    /// Place one of this Area's beds in the world. Returns `None` when any
+    /// input or either sum is non-finite.
+    fn resolve_bed<'a>(&self, bed: &'a BedDefinition) -> Option<ResolvedBed<'a>> {
+        let anchor = self.local_to_world(bed.anchor_local)?;
+        let arrival = [
+            anchor[0] + bed.arrival_offset[0],
+            anchor[1] + bed.arrival_offset[1],
+            anchor[2] + bed.arrival_offset[2],
+        ];
+        is_finite_array(arrival).then_some(ResolvedBed {
+            area: self.id,
+            name: &bed.name,
+            anchor,
+            arrival,
+        })
     }
 }
 
@@ -354,6 +417,15 @@ impl Areas {
             .unwrap_or_else(|| panic!("Area catalog has no definition for Area {area}"))
     }
 
+    /// The checkpoint bed `id` names, placed in the world from the catalog
+    /// alone, whether or not its Area is loaded.
+    pub fn bed(&self, id: ContentId) -> Option<ResolvedBed<'_>> {
+        self.areas.iter().find_map(|definition| {
+            let bed = definition.beds.iter().find(|bed| bed.id == id)?;
+            definition.resolve_bed(bed)
+        })
+    }
+
     pub fn ids(&self) -> impl Iterator<Item = AreaId> + '_ {
         self.areas.iter().map(|definition| definition.id)
     }
@@ -506,6 +578,7 @@ impl Areas {
     pub fn validate(&self) -> Result<(), String> {
         let ids = self.validate_definitions()?;
         self.validate_entrance_chains()?;
+        self.validate_beds()?;
         self.validate_transitions(&ids)?;
         self.validate_story_bindings()
     }
@@ -663,6 +736,39 @@ impl Areas {
             }
         }
         Ok(ids)
+    }
+
+    fn validate_beds(&self) -> Result<(), String> {
+        let mut ids = BTreeSet::new();
+        for definition in &self.areas {
+            let area = definition.id;
+            for bed in &definition.beds {
+                let id = bed.id;
+                if !ids.insert(id) {
+                    return Err(format!("Area {area}: duplicate bed {id}"));
+                }
+                if bed.name.trim().is_empty() {
+                    return Err(format!("Area {area}: bed {id}: missing name"));
+                }
+                for (field, value) in [
+                    ("anchor_local", bed.anchor_local),
+                    ("arrival_offset", bed.arrival_offset),
+                ] {
+                    if !is_finite_array(value) {
+                        return Err(format!("Area {area}: bed {id}: invalid {field}"));
+                    }
+                }
+                if definition.resolve_bed(bed).is_none() {
+                    return Err(format!("Area {area}: bed {id}: world position overflowed"));
+                }
+            }
+        }
+        for (id, owner, hook) in BED_HOOKS {
+            if self.bed(id).is_none_or(|bed| bed.area != owner) {
+                return Err(format!("Area {owner}: missing bed {id} required by {hook}"));
+            }
+        }
+        Ok(())
     }
 
     /// Every interior's entrance chain must reach an outdoor Area.

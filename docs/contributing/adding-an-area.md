@@ -48,7 +48,13 @@ with `AreaId` constants the catalog must supply.
    When both Areas have a map sheet, the transition also puts a border mark on each,
    placed where the way back lands.
 4. Ship the terrain as the catalog scenes.
-   Area-specific fixtures (beds, gates, lights, encounters with their own
+   A checkpoint bed is a record in the Area's `beds` list:
+   an `id` unique across all Areas, a debug `name`,
+   the interaction point `anchor_local` in the Area's local metres,
+   and the `arrival_offset` from that point to where the player wakes.
+   Spawn it from its fixture observer with `spawn_checkpoint_bed`.
+   Saves store the `id`, so renaming one retires every save made there.
+   Area-specific fixtures (gates, lights, encounters with their own
    spawn logic) keep their Rust observers keyed to the new `AreaId` constant,
    following the pattern of the existing Areas.
    Everything generic — terrain loading and readiness, navigation,

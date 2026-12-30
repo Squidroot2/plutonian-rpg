@@ -183,7 +183,8 @@ fn assert_checkpoint_bed(app: &App, bed: ContentId) {
 fn assert_at_checkpoint_bed(app: &App, bed: ContentId) {
     assert_checkpoint_bed(app, bed);
     let world = app.world();
-    let origin = checkpoint_origin(bed).expect("valid checkpoint bed origin");
+    let origin =
+        checkpoint_origin(&crate::content::test_areas(), bed).expect("valid checkpoint bed origin");
     assert_eq!(world.actor_data::<Player>().area, origin.area);
     assert!(world.actor_data::<Player>().grounded);
     let pos = world.actor_data::<Transform>().translation;
@@ -693,7 +694,7 @@ fn unlock_and_arrive_at_inn(app: &mut App) -> (Vec3, CharacterProgress, Experien
     step_until(app, 100, |world| {
         world.resource::<QuestJournal>().pending_completion_xp() == 0
     });
-    let inn_approach = checkpoint_origin(CROSSING_INN_BED)
+    let inn_approach = checkpoint_origin(&crate::content::test_areas(), CROSSING_INN_BED)
         .expect("inn checkpoint origin")
         .arrival;
     place_player(app, inn_approach);

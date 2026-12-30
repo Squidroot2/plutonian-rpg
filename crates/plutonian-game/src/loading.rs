@@ -528,7 +528,7 @@ fn load(
     // Must stay coupled to `WorldLayout::session_origin`: any layout whose spawn
     // origin needs Area assets has to request them here or terrain observers return early.
     if *layout == WorldLayout::Campaign {
-        assets.request_area(&areas, layout.session_origin(&run).area, &server);
+        assets.request_area(&areas, layout.session_origin(&areas, &run).area, &server);
     }
     commands.insert_resource(assets);
 }

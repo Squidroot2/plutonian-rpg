@@ -13,10 +13,15 @@ extern crate self as plutonian_content;
 mod areas;
 mod catalog;
 mod composition;
+mod constraints;
 mod diagnostic;
 mod id;
+mod items;
 mod locations;
+mod meals;
 mod mechanics;
+mod npc_id;
+mod pickup;
 mod powers;
 mod skills;
 mod statuses;
@@ -24,9 +29,10 @@ mod statuses;
 pub mod test_support;
 
 pub use areas::{
-    AreaDefinition, AreaId, AreaKind, AreaScene, AreaTransition, Areas, LightingProfileId,
-    REQUIRED_STORY_BINDINGS, RequiredStoryBinding, ResolvedTransition, SheetBorder, ShippedMouth,
-    StoryEffect, TransitionEnd, validate_transition_portals,
+    AreaDefinition, AreaId, AreaKind, AreaScene, AreaTransition, Areas, BedDefinition,
+    CROSSING_INN_BED, LightingProfileId, REQUIRED_STORY_BINDINGS, RequiredStoryBinding,
+    ResolvedBed, ResolvedTransition, STARTING_TENT_BED, SheetBorder, ShippedMouth, StoryEffect,
+    TransitionEnd, validate_transition_portals,
 };
 pub use catalog::{
     Catalog, catalog_relative_path, is_model_path, parse_ron, positive, read_catalog, read_ron,
@@ -35,13 +41,24 @@ pub use composition::{
     Entry, ModularCatalog, SourcePath, assemble, compose_from_root, listed_in, parse_entry,
     parse_module,
 };
+pub use constraints::{
+    EquipRefusal, allows_copies, check_equip, checked_total, kind_limit, new_entry_count,
+    next_key_after_add,
+};
 pub use diagnostic::{CatalogDiagnostic, DiagnosticSeverity};
 pub use id::ContentId;
+pub use items::{
+    ConsumableEffect, GearDefinition, ItemDefinition, ItemKind, Items, RangedDetails, RangedStats,
+    WeaponStats,
+};
 pub use locations::{
     Landmark, LandmarkKind, LocationDefinition, LocationId, LocationKind, Locations, RegionBounds,
     RegionDefinition,
 };
+pub use meals::{MealEffects, PoolBonus};
 pub use mechanics::{AttributeId, EquipmentSlot, Handedness, MAX_RANK, MIN_RANK, WeaponKind};
+pub use npc_id::NpcId;
+pub use pickup::Pickup;
 pub use powers::{PowerDefinition, PowerTargeting, Powers};
 pub use skills::{
     AttributeRequirement, HATCH_INSPECT_REQUIREMENT, HasSkill, MIN_MODIFIER_PERCENT,
