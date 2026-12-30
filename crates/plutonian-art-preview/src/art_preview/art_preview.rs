@@ -11,14 +11,19 @@ use bevy::{
 use plutonian_rpg::runtime::{
     add_desktop_rendering,
     camera::world_camera,
+    content::{Areas, read_catalog},
     loading::PendingScene,
     world::{
-        WorldLayout, configure_scene_lighting, filter_relief_maps, spawn_lights,
-        spawn_outpost_lights,
+        configure_scene_lighting, filter_relief_maps, spawn_outpost_preview_lights,
+        spawn_sky_lights,
     },
 };
 use scene::{LoadQueue, spawn_loaded_scenes};
-use std::{ffi::OsString, fmt::Display, path::PathBuf};
+use std::{
+    ffi::OsString,
+    fmt::Display,
+    path::{Path, PathBuf},
+};
 
 const CAPTURE_TIMEOUT_SECS: f32 = 90.0;
 // Let the sampled poses and mounted meshes go through animation, propagation, and rendering.
@@ -44,6 +49,9 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
     }
     let (model, shot, output) = recipe::select(args)?;
     let interior = matches!(shot.mount, recipe::Mount::Interior);
+    let preview_areas = (!interior)
+        .then(|| load_preview_areas(Path::new("data")))
+        .transpose()?;
 
     let mut app = App::new();
     app.register_asset_source(
@@ -95,9 +103,9 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
             // An interior shot keeps only its imported fixture lights
             // (bound by `configure_scene_lighting` below) over the dim
             // underground ambient; the Outpost and surface lights stay off.
-            if !interior {
-                spawn_outpost_lights(&mut commands);
-                spawn_lights(&mut commands, WorldLayout::Campaign);
+            if let Some(areas) = preview_areas.as_ref() {
+                spawn_sky_lights(&mut commands);
+                spawn_outpost_preview_lights(&mut commands, areas);
             }
         })
         .add_systems(
@@ -171,4 +179,49 @@ fn capture_timeout(time: Res<Time<Real>>, mut exit: MessageWriter<AppExit>) {
 pub(super) fn fail(exit: &mut MessageWriter<AppExit>, error: impl Display) {
     error!("{error}");
     exit.write(AppExit::error());
+}
+
+fn load_preview_areas(data_root: &Path) -> Result<Areas, String> {
+    let areas: Areas = read_catalog(data_root).map_err(|diagnostic| diagnostic.to_string())?;
+    areas.validate()?;
+    Ok(areas)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use plutonian_rpg::runtime::content::AreaId;
+
+    #[test]
+    fn exterior_preview_selects_only_marked_nivalis_lights_plus_sky_pair() {
+        let data_root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data"));
+        let areas = load_preview_areas(data_root).expect("repository Area catalog loads");
+        let expected_preview_sites = areas
+            .get(AreaId::NivalisBasin)
+            .expect("Nivalis Basin")
+            .point_lights
+            .iter()
+            .filter(|site| site.outpost_preview)
+            .count();
+
+        let mut app = App::new();
+        app.add_systems(Startup, move |mut commands: Commands| {
+            spawn_sky_lights(&mut commands);
+            spawn_outpost_preview_lights(&mut commands, &areas);
+        });
+        app.update();
+
+        let directional = app
+            .world_mut()
+            .query::<&DirectionalLight>()
+            .iter(app.world())
+            .count();
+        let points = app
+            .world_mut()
+            .query::<&PointLight>()
+            .iter(app.world())
+            .count();
+        assert_eq!(directional, 2);
+        assert_eq!(points, expected_preview_sites);
+    }
 }
