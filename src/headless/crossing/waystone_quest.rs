@@ -8,7 +8,7 @@ use crate::{
         ContentId, ItemKind, Items, NpcId, PlacedPickup, Placements, RecipeStation, test_items,
         test_placements,
     },
-    crafting::{CraftAmount, CraftRequest, ILO_BENCH_SITE, KnownRecipes},
+    crafting::{CraftAmount, CraftRequest, KnownRecipes},
     crossing::{REPAIRABLE_WAYSTONES, WaystoneRepairs, WaystoneState},
     dialogue::{Dialogue, DialogueCatalog, NoticeId, Screen},
     experience::{Experience, test_support::earned},
@@ -213,13 +213,18 @@ fn hunt_sawjaw_and_loot_membrane(app: &mut App, encounter_id: &str) {
 }
 
 fn craft_batteries_at_ilos_bench(app: &mut App, count: u32) {
+    let cot = cot_approach();
+    let bench = app
+        .world_mut()
+        .query::<(&RecipeStation, &Transform)>()
+        .iter(app.world())
+        .filter(|(kind, _)| **kind == RecipeStation::CraftingStation)
+        .map(|(_, transform)| transform.translation)
+        .min_by(|a, b| a.distance_squared(cot).total_cmp(&b.distance_squared(cot)))
+        .expect("Ilo's camp has a live crafting station");
     place_player(
         app,
-        Vec3::new(
-            ILO_BENCH_SITE.x + 1.3,
-            FLATS_FLOOR + PLAYER_GROUND_OFFSET,
-            ILO_BENCH_SITE.z,
-        ),
+        Vec3::new(bench.x + 1.3, FLATS_FLOOR + PLAYER_GROUND_OFFSET, bench.z),
     );
     assert!(
         matches!(

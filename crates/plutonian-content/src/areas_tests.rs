@@ -1108,3 +1108,87 @@ fn invalid_beds_are_rejected() {
         );
     }
 }
+
+#[test]
+fn station_sites_default_empty_and_reject_invalid_records_with_context() {
+    let base = shipped();
+    let without_stations = r#"(
+        id: "empty_stations",
+        hud_label: "EMPTY",
+        scenes: [(visual: "models/old_relay.glb", collision: "models/old_relay_collision.glb")],
+        lighting: old_relay,
+    )"#;
+    let parsed: AreaDefinition =
+        crate::parse_ron(without_stations.as_bytes()).expect("stations defaults to empty");
+    assert!(parsed.stations.is_empty());
+
+    let invalid_kind = crate::parse_ron::<AreaStationDefinition>(
+        br#"(kind: Forge, ground_local: (0.0, 0.0, 0.0))"#,
+    )
+    .expect_err("unknown station kind rejected");
+    assert!(invalid_kind.to_string().contains("Forge"), "{invalid_kind}");
+
+    let extra_field = crate::parse_ron::<AreaStationDefinition>(
+        br#"(kind: CookingPot, ground_local: (0.0, 0.0, 0.0), id: "pot")"#,
+    )
+    .expect_err("unknown station field rejected");
+    assert!(extra_field.to_string().contains("id"), "{extra_field}");
+
+    let cases: Vec<(&str, Box<dyn Fn(&mut Areas)>, &[&str])> = vec![
+        (
+            "nonfinite local coordinate",
+            Box::new(|areas| {
+                area_mut(areas, AreaId::NivalisBasin).stations[0].ground_local[1] = f32::NAN;
+            }),
+            &["nivalis_basin", "stations[0].ground_local", "finite"],
+        ),
+        (
+            "world coordinate overflow",
+            Box::new(|areas| {
+                let ridge = area_mut(areas, AreaId::TrapperRidge);
+                ridge.origin[0] = f32::MAX;
+                ridge.stations[0].ground_local[0] = f32::MAX;
+            }),
+            &["trapper_ridge", "stations[0].ground_local", "overflowed"],
+        ),
+        (
+            "duplicate identical site",
+            Box::new(|areas| {
+                let ridge = area_mut(areas, AreaId::TrapperRidge);
+                let duplicate = ridge.stations[0];
+                ridge.stations.push(duplicate);
+            }),
+            &["trapper_ridge", "stations[1].ground_local", "duplicate"],
+        ),
+        (
+            "duplicate location with different kind",
+            Box::new(|areas| {
+                let ridge = area_mut(areas, AreaId::TrapperRidge);
+                let site = ridge.stations[0].ground_local;
+                ridge.stations.push(AreaStationDefinition {
+                    kind: RecipeStation::CookingPot,
+                    ground_local: site,
+                });
+            }),
+            &["trapper_ridge", "stations[1].ground_local", "duplicate"],
+        ),
+    ];
+
+    for (label, mutate, needles) in cases {
+        let mut broken = base.clone();
+        mutate(&mut broken);
+        let error = broken.validate().expect_err(label);
+        for needle in needles {
+            assert!(
+                error.contains(needle),
+                "{label}: expected {needle:?} in {error}"
+            );
+        }
+    }
+
+    let mut empty_list = base;
+    area_mut(&mut empty_list, AreaId::TrapperRidge)
+        .stations
+        .clear();
+    empty_list.validate().expect("empty station list validates");
+}

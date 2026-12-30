@@ -20,8 +20,8 @@ use crate::{
     player::PLAYER_GROUND_OFFSET,
     save::{RESPAWN_DAYS, RespawnClock},
     trapper_ridge::{
-        BURROW_MOUTH_LOCAL, CAMP_BENCH_LOCAL, CAMP_LOCAL, PASS_EXIT_LOCAL, PASS_LANDING_LOCAL,
-        PASS_MOUTH, PASS_RETURN, SNARE_RIG_LOCAL, SnareRig, SnareRigVisual,
+        BURROW_MOUTH_LOCAL, CAMP_LOCAL, PASS_EXIT_LOCAL, PASS_LANDING_LOCAL, PASS_MOUTH,
+        PASS_RETURN, SNARE_RIG_LOCAL, SnareRig, SnareRigVisual,
     },
 };
 use std::f32::consts::FRAC_PI_2;
@@ -221,11 +221,22 @@ fn the_ridge_camp_and_snare_site_are_one_walk_that_discovers_each_place_once() {
 fn the_camp_station_crafts_on_a_first_visit() {
     let mut app = playing_game();
     RIDGE.enter(&mut app);
-    let stand = area_point(
-        app.world(),
-        AreaId::TrapperRidge,
-        CAMP_BENCH_LOCAL + Vec3::new(0.0, PLAYER_GROUND_OFFSET + 0.05, 1.3),
-    );
+    let camp = area_point(app.world(), AreaId::TrapperRidge, CAMP_LOCAL);
+    let ridge_instance = instance_of(app.world_mut(), AreaId::TrapperRidge);
+    let bench = app
+        .world_mut()
+        .query::<(&RecipeStation, &Transform, &crate::world::AreaMember)>()
+        .iter(app.world())
+        .filter(|(kind, _, member)| {
+            **kind == RecipeStation::CraftingStation && member.0 == ridge_instance
+        })
+        .map(|(_, transform, _)| transform.translation)
+        .min_by(|a, b| {
+            a.distance_squared(camp)
+                .total_cmp(&b.distance_squared(camp))
+        })
+        .expect("Trapper's Ridge has a live crafting station");
+    let stand = Vec3::new(bench.x, camp.y + PLAYER_GROUND_OFFSET + 0.05, bench.z + 1.3);
     place_player(&mut app, stand);
     let nearby = app.world().resource::<Nearby>().0;
     let Some((station, InteractionTarget::Craft(RecipeStation::CraftingStation))) = nearby else {

@@ -19,6 +19,13 @@
                 (id: "crossing_inn_bed", name: "Inn bed", anchor_local: (-117.5, -0.87, 514.0), arrival_offset: (0.9, 0.63, 0.0)),
                 (id: "ilo_camp_bed", name: "Travelers' cot", anchor_local: (-112.45, -0.82, 165.4), arrival_offset: (0.75, 0.58, 0.0)),
             ],
+            stations: [
+                (kind: CraftingStation, ground_local: (11.65, -0.825, -4.65)),
+                (kind: CraftingStation, ground_local: (-11.25, -1.01548, 5.60)),
+                (kind: CraftingStation, ground_local: (-107.6, -1.46, 163.2)),
+                (kind: CookingPot, ground_local: (11.30, -0.825, -1.30)),
+                (kind: CookingPot, ground_local: (-11.55, -1.01548, 9.95)),
+            ],
             point_lights: [
                 // Former Campaign surface fills (outpost preview subset).
                 (profile: "nivalis_surface_warm", position_local: (-7.0, 3.0, 2.0), lumens: 52000.0, range_m: 13.0, outpost_preview: true),
@@ -145,6 +152,9 @@
             map_sheet: true,
             beds: [
                 (id: "trapper_camp_bed", name: "Trapper camp cot", anchor_local: (88.8, 7.64, -26.0), arrival_offset: (1.2, 0.6, 0.6)),
+            ],
+            stations: [
+                (kind: CraftingStation, ground_local: (101.6, 7.0, -26.0)),
             ],
         ),
     ],
