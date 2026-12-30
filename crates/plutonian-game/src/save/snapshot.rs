@@ -98,8 +98,7 @@ impl Snapshot {
     }
 
     pub(super) fn is_valid(&self) -> bool {
-        checkpoint_origin(self.checkpoint_bed).is_some()
-            && self.valid_state()
+        self.valid_state()
             && self.actors.is_valid(
                 self.progression.level(),
                 self.journal.has_occurred(QuestAction::CaravanArrived),
@@ -270,6 +269,12 @@ impl Snapshot {
             recipes,
             skills,
         } = catalogs;
+        if areas.bed(self.checkpoint_bed).is_none() {
+            return Err(format!(
+                "Save references unknown checkpoint bed {}",
+                self.checkpoint_bed
+            ));
+        }
         // Area keys name catalog Areas, never positions or labels: an
         // unknown key (a retired Area) rejects the checkpoint here,
         // during resolution, instead of seeding records that the next

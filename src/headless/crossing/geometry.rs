@@ -65,7 +65,7 @@ pub(super) fn check_flats_route_and_lookout(
         .find(|location| location.id == ContentId::new("inn"))
         .expect("shipped inn")
         .position;
-    let aisle = checkpoint_origin(CROSSING_INN_BED)
+    let aisle = checkpoint_origin(&crate::content::test_areas(), CROSSING_INN_BED)
         .expect("inn checkpoint")
         .arrival;
     // Cross behind the benches and turn through the guest doorway.
@@ -1215,7 +1215,7 @@ fn check_inn_bedrooms_and_auditor_door(app: &mut App) {
     use crate::quest::{QuestAction, QuestJournal};
     use bevy::ecs::system::RunSystemOnce;
 
-    let aisle = checkpoint_origin(CROSSING_INN_BED)
+    let aisle = checkpoint_origin(&crate::content::test_areas(), CROSSING_INN_BED)
         .expect("inn checkpoint")
         .arrival;
     app.world_mut()
@@ -1348,7 +1348,7 @@ fn check_storeroom_roach_isolation_and_wake(app: &mut App) {
         );
     }
 
-    let guest_aisle = checkpoint_origin(CROSSING_INN_BED)
+    let guest_aisle = checkpoint_origin(&crate::content::test_areas(), CROSSING_INN_BED)
         .expect("inn checkpoint")
         .arrival;
     for (label, spot) in [
@@ -1464,7 +1464,7 @@ fn crossing_inn_storeroom_and_cellar_hatch_have_matching_collision_and_isolation
     check_storeroom_roach_isolation_and_wake(&mut app);
     check_inn_bedrooms_and_auditor_door(&mut app);
 
-    let aisle = checkpoint_origin(CROSSING_INN_BED)
+    let aisle = checkpoint_origin(&crate::content::test_areas(), CROSSING_INN_BED)
         .expect("inn checkpoint")
         .arrival;
     place_player(&mut app, aisle);

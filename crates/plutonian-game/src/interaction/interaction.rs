@@ -5,7 +5,7 @@ use crate::{
     blocking::BlockStance,
     combat::{CombatState, CombatSystems, Dead},
     consumables::DrinkCycle,
-    content::{BackgroundId, CollectedPickups, ContentId, PlacedPickup, RecipeStation},
+    content::{Areas, BackgroundId, CollectedPickups, ContentId, PlacedPickup, RecipeStation},
     controls::{Control, Keybinds},
     crafting::ActiveCraftingStation,
     crossing::{
@@ -28,10 +28,7 @@ use crate::{
     powers::{CastCycle, KnownPowers},
     quest::{QuestAction, QuestJournal},
     ranged::{Aiming, RangedCycle},
-    save::{
-        ActiveBed, Bed, CROSSING_INN_BED, CheckpointBed, RespawnClock, SaveNotice,
-        checkpoint_origin,
-    },
+    save::{ActiveBed, Bed, CROSSING_INN_BED, CheckpointBed, RespawnClock, SaveNotice},
     skills::{HasSkill, SkillRanks},
     storage::{ChestId, WeaponRack},
     trading::{ActiveMerchant, Merchant, ShopUnlocks},
@@ -323,6 +320,7 @@ impl CandidateItem<'_, '_> {
 
     fn interaction(
         &self,
+        areas: &Areas,
         area: AreaId,
         caravan_parked: bool,
         player_pos: Vec3,
@@ -413,9 +411,9 @@ impl CandidateItem<'_, '_> {
         // the refusal; the sleep systems refuse the execution as well.
         // Plain beds belong to the resident instance via `belongs_to`.
         } else if self.bed
-            && self.checkpoint.is_none_or(|bed| {
-                checkpoint_origin(bed.0).is_some_and(|origin| origin.area == area)
-            })
+            && self
+                .checkpoint
+                .is_none_or(|bed| areas.bed(bed.0).is_some_and(|bed| bed.area == area))
         {
             (InteractionTarget::Bed, 0.0)
         } else {
@@ -462,7 +460,7 @@ pub(crate) fn find_target(
     >,
     caravans: Query<(&Caravan, Option<&AreaMember>)>,
     instances: Query<&AreaInstance>,
-    (quest, waystones): (Res<QuestJournal>, Res<WaystoneRepairs>),
+    (quest, waystones, areas): (Res<QuestJournal>, Res<WaystoneRepairs>, Res<Areas>),
     catalog: Res<DialogueCatalog>,
     dialogue: Res<Dialogue>,
     spatial: SpatialQuery,
@@ -494,6 +492,7 @@ pub(crate) fn find_target(
         }
         count(Counter::InteractionEligibilityChecks);
         let Some((interaction, point)) = candidate.interaction(
+            &areas,
             player.area,
             caravan_parked,
             transform.translation,
@@ -569,12 +568,14 @@ pub fn target_sightline(
                   quest: Res<QuestJournal>,
                   catalog: Res<DialogueCatalog>,
                   waystones: Res<WaystoneRepairs>,
+                  areas: Res<Areas>,
                   spatial: SpatialQuery| {
                 let (entity, pose, player, skills) = *player;
                 let caravan_parked = caravan_parked_and_ready(&caravans, &instances);
                 let candidate = targets.get(target).map_err(|_| "target is missing")?;
                 let (_, point) = candidate
                     .interaction(
+                        &areas,
                         player.area,
                         caravan_parked,
                         pose.translation,
@@ -752,9 +753,8 @@ fn trigger_waystone_repair(commands: &mut Commands, entity: Entity, from: Waysto
 
 fn interact(
     (keys, mouse): (Res<ButtonInput<KeyCode>>, Res<ButtonInput<MouseButton>>),
-    bindings: Res<Keybinds>,
-    items: Res<crate::content::Items>,
-    nearby: Res<Nearby>,
+    (bindings, nearby): (Res<Keybinds>, Res<Nearby>),
+    (items, areas): (Res<crate::content::Items>, Res<Areas>),
     mut dialogue: ResMut<Dialogue>,
     mut quest: ResMut<QuestJournal>,
     (mut inventory, mut collected): (PlayerWrite<Inventory>, ResMut<CollectedPickups>),
@@ -807,12 +807,12 @@ fn interact(
         let (Ok(player_row), Ok(candidate)) = (player.single_mut(), targets.get(entity)) else {
             return;
         };
-        let player_area = player_row.1.area;
-        let player_pos = player_row.2.translation;
+        let (player_area, player_pos) = (player_row.1.area, player_row.2.translation);
         let caravan_parked = caravan_parked_and_ready(&caravans, &instances);
         if !candidate.belongs_to(player_area, &instances)
             || candidate
                 .interaction(
+                    &areas,
                     player_area,
                     caravan_parked,
                     player_pos,

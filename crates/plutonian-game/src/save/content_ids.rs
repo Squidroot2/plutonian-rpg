@@ -106,12 +106,6 @@ fn parse_waystones(states: BTreeMap<String, WaystoneState>) -> io::Result<Waysto
     ))
 }
 
-fn parse_checkpoint_bed(id: &str) -> io::Result<ContentId> {
-    let bed = ContentId::parse(id).map_err(invalid_save)?;
-    checkpoint_origin(bed).ok_or_else(|| invalid_save(format!("Unknown checkpoint bed {bed}")))?;
-    Ok(bed)
-}
-
 fn string_inventory(inventory: &Inventory) -> Inventory<String> {
     Inventory {
         next_key: inventory.next_key,
@@ -309,7 +303,7 @@ pub(super) fn from_stored(stored: StoredCheckpoint) -> io::Result<Snapshot> {
     } = stored;
     Ok(Snapshot {
         player_name,
-        checkpoint_bed: parse_checkpoint_bed(&checkpoint_bed)?,
+        checkpoint_bed: ContentId::parse(&checkpoint_bed).map_err(invalid_save)?,
         background,
         order_rank,
         appearance: parse_appearance(&appearance)?,

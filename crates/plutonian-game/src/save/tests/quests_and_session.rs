@@ -104,7 +104,7 @@ fn new_session_records_seed_the_absent_surface_from_the_checkpoint() {
 }
 
 #[test]
-fn save_with_unknown_checkpoint_bed_is_unreadable() {
+fn unknown_checkpoint_bed_stays_inspectable_but_cannot_load_or_be_written() {
     let dir = TestDirectory::new();
     let (mut world, bed, _, _) = bed_world(dir.path());
     interact_with(&mut world, bed);
@@ -112,38 +112,50 @@ fn save_with_unknown_checkpoint_bed_is_unreadable() {
     let mut snapshot = read_save(&file).expect("valid checkpoint");
     snapshot.checkpoint_bed = ContentId::new("no_such_bed");
     write_unchecked_save(&file, &snapshot);
+    let bytes = fs::read(&file).expect("retired-bed save");
 
-    let error = read_save(&file)
-        .err()
-        .expect("unknown checkpoint bed is rejected");
-    assert!(error.to_string().contains("no_such_bed"), "{error}");
+    // Raw inspection and listing are structural.
+    let document = crate::save::read_document(&file).expect("a well-formed key decodes");
+    assert_eq!(document["checkpoint_bed"], "no_such_bed");
     let mut slot = SaveSlot::open(Some(dir.0.clone()));
-    assert!(
-        slot.entries[0].name.is_some(),
-        "listing previews the header without judging the payload"
-    );
+    assert!(slot.entries[0].name.is_some());
+
+    // Loading resolves the key and leaves the active run alone.
     let mut run = RunSave::default();
-    assert!(
-        !slot.load_into(
-            0,
-            &mut run,
-            SaveCatalogs {
-                areas: &crate::content::test_areas(),
-                items: test_items(),
-                shops: crate::content::test_shops(),
-                npcs: &crate::content::test_npcs(),
-                placements: crate::content::test_placements(),
-                powers: crate::content::test_powers(),
-                recipes: crate::content::test_recipes(),
-                skills: crate::content::test_skills(),
-            },
-        ),
-        "unknown checkpoint bed cannot be loaded through the slot"
-    );
-    assert!(
-        run.checkpoint().is_none(),
-        "no fallback checkpoint is loaded"
-    );
+    let areas = crate::content::test_areas();
+    let npcs = crate::content::test_npcs();
+    assert!(!slot.load_into(
+        0,
+        &mut run,
+        test_save_catalogs(&areas, &npcs, crate::content::test_skills()),
+    ));
+    let error = slot.error().expect("the refusal is explained");
+    assert!(error.contains("no_such_bed"), "{error}");
+    assert!(run.checkpoint().is_none());
+
+    let input = dir.0.join("fixture.json");
+    fs::write(&input, document.to_string()).expect("write fixture");
+    let output = dir.0.join("refused.save");
+    let error = crate::save::create_from_json(&input, &output)
+        .expect_err("an unknown bed cannot become a fixture save");
+    assert!(error.to_string().contains("no_such_bed"), "{error}");
+    assert!(!output.exists());
+
+    // A live bed with that identity writes nothing.
+    let stray = world
+        .spawn(CheckpointBed(ContentId::new("no_such_bed")))
+        .id();
+    let saves = SaveSlot::open(Some(dir.0.clone())).entries.len();
+    interact_with(&mut world, stray);
+    assert_eq!(SaveSlot::open(Some(dir.0.clone())).entries.len(), saves);
+    assert_eq!(fs::read(&file).expect("save is kept"), bytes);
+
+    // A malformed key is a decoding failure.
+    let mut stored = content_ids::to_stored(&snapshot);
+    stored.player.checkpoint_bed = "No Such Bed".into();
+    save_io::write_checkpoint(&file, &stored).expect("write malformed key");
+    let error = crate::save::read_document(&file).expect_err("malformed key");
+    assert!(error.to_string().contains("No Such Bed"), "{error}");
 }
 
 #[test]

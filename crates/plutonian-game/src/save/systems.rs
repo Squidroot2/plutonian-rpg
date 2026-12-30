@@ -1,6 +1,6 @@
 use super::capture::{EncounterToSave, ResidentNpcToSave};
 use super::*;
-use crate::dialogue::DialogueCatalog;
+use crate::{content::Areas, dialogue::DialogueCatalog};
 
 #[derive(Event)]
 pub struct SleepCommitted(pub PlutonianDate);
@@ -219,13 +219,14 @@ fn apply_projected_rest(
 fn select_checkpoint_bed(
     requested: &[(Entity, Option<ValidatedAllocation>)],
     beds: &Query<&CheckpointBed>,
+    areas: &Areas,
     area: AreaId,
 ) -> Option<(ContentId, Option<ValidatedAllocation>)> {
     requested.iter().find_map(|(entity, allocation)| {
         beds.get(*entity)
             .ok()
             .map(|bed| bed.0)
-            .filter(|id| checkpoint_origin(*id).is_some_and(|origin| origin.area == area))
+            .filter(|id| areas.bed(*id).is_some_and(|bed| bed.area == area))
             .map(|id| (id, allocation.clone()))
     })
 }
@@ -378,13 +379,14 @@ pub(crate) fn save_at_bed(
     encounters: Query<EncounterToSave>,
     pickups: Query<(&Pickup, &Transform, &PickupArea), Without<PlacedPickup>>,
     caravan: Query<ResidentNpcToSave, (Without<Nemi>, Without<Player>)>,
-    (next, mut collected, placements, npcs, skills, items): (
+    (next, mut collected, placements, npcs, skills, items, areas): (
         Res<NextState<GameState>>,
         ResMut<CollectedPickups>,
         Res<Placements>,
         Res<Npcs>,
         Res<Skills>,
         Res<Items>,
+        Res<Areas>,
     ),
     (mut journal, chests, weapon_rack, dungeon, waystones, mut hostility, shop_unlocks, catalog): (
         ResMut<QuestJournal>,
@@ -452,7 +454,8 @@ pub(crate) fn save_at_bed(
     else {
         return;
     };
-    let Some((checkpoint_bed, allocation)) = select_checkpoint_bed(&requested, &beds, player.area)
+    let Some((checkpoint_bed, allocation)) =
+        select_checkpoint_bed(&requested, &beds, &areas, player.area)
     else {
         return;
     };
@@ -723,12 +726,13 @@ fn commit_sleep_effects(
 /// checkpoint identities belong nowhere, so they never match.
 pub fn bed_area(
     entity: Entity,
+    areas: &Areas,
     beds: &Query<(Option<&CheckpointBed>, Option<&AreaMember>), With<Bed>>,
     instances: &Query<&AreaInstance>,
 ) -> Option<AreaId> {
     let (checkpoint, member) = beds.get(entity).ok()?;
     if let Some(checkpoint) = checkpoint {
-        return checkpoint_origin(checkpoint.0).map(|origin| origin.area);
+        return areas.bed(checkpoint.0).map(|bed| bed.area);
     }
     member
         .and_then(|member| instances.get(member.0).ok())
@@ -767,6 +771,7 @@ pub(super) fn sleep_without_saving(
     corpses: Query<(Entity, &CorpseLoot, &EncounterClass), With<Dead>>,
     mut living_npcs: Query<&mut Health, (Without<Dead>, Without<Player>)>,
     (
+        areas,
         placements,
         mut collected,
         mut live,
@@ -775,6 +780,7 @@ pub(super) fn sleep_without_saving(
         mut hostility,
         mut pickup_renewals,
     ): (
+        Res<Areas>,
         Res<Placements>,
         ResMut<CollectedPickups>,
         ResMut<LiveAreaRecords>,
@@ -812,7 +818,7 @@ pub(super) fn sleep_without_saving(
     // Only a bed in the player's current Area may apply sleep effects.
     let Some((request, allocation)) = requested
         .iter()
-        .find(|(entity, _)| bed_area(*entity, &beds, &instances) == Some(player.area))
+        .find(|(entity, _)| bed_area(*entity, &areas, &beds, &instances) == Some(player.area))
     else {
         return;
     };
@@ -956,11 +962,13 @@ pub fn reset_session(world: &mut World) {
         world.insert_resource(WaystoneRepairs::default());
     }
     let startup = checkpoint.as_deref().map_or_else(AreaId::default, |save| {
-        checkpoint_origin(save.checkpoint_bed)
-            .expect("validated checkpoint bed resolves to an origin")
+        world
+            .resource::<Areas>()
+            .bed(save.checkpoint_bed)
+            .expect("validated checkpoint bed is in the Area catalog")
             .area
     });
-    let area_ids: Vec<AreaId> = world.resource::<crate::content::Areas>().ids().collect();
+    let area_ids: Vec<AreaId> = world.resource::<Areas>().ids().collect();
     world.insert_resource(LiveAreaRecords::for_new_session(
         checkpoint.as_deref(),
         world.resource::<Npcs>(),

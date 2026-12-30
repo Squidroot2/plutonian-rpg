@@ -237,7 +237,7 @@ fn clear_the_inn(app: &mut App) -> Result<(), String> {
 fn sleep_at_the_inn(app: &mut App) -> Result<(), String> {
     wait_for_combat_clear(app)?;
     close_dialogue(app);
-    let approach = checkpoint_origin(CROSSING_INN_BED)
+    let approach = checkpoint_origin(&crate::content::test_areas(), CROSSING_INN_BED)
         .ok_or("the inn bed has no checkpoint origin")?
         .arrival;
     sleep_through_menu(app, approach, "inn bed", SleepMenuChoice::SleepAndSave);

@@ -207,6 +207,7 @@ pub(super) struct WorldDrive<'w, 's> {
     banners: Query<'w, 's, &'static Children, With<LevelBanner>>,
     texts: Query<'w, 's, &'static Text>,
     menu: Res<'w, PlayerMenu>,
+    areas: Res<'w, plutonian_game::content::Areas>,
     tutorials: ResMut<'w, TutorialTips>,
     nearby: Res<'w, Nearby>,
     next: Res<'w, NextState<GameState>>,
@@ -252,7 +253,7 @@ fn drive_outpost_and_death(ctx: &mut WorldDrive) {
     let position = transform.translation;
     match ctx.phase.clone() {
         WorldCheck::StartingTent if controller.grounded => {
-            assert!(position.distance(WorldLayout::Campaign.initial_spawn()) < 0.04);
+            assert!(position.distance(WorldLayout::Campaign.initial_spawn(&ctx.areas)) < 0.04);
             assert!((ctx.orbit.yaw - std::f32::consts::FRAC_PI_2).abs() < 0.01);
             *ctx.phase = WorldCheck::TentPhoto(capture(&mut ctx.commands, "starting-tent"));
         }
@@ -707,7 +708,7 @@ fn drive_defeat_player(ctx: &mut WorldDrive) {
         return;
     }
     defeat(&mut ctx.hits, *entity);
-    let origin = checkpoint_origin(STARTING_TENT_BED)
+    let origin = checkpoint_origin(&ctx.areas, STARTING_TENT_BED)
         .expect("tent checkpoint origin")
         .arrival;
     *ctx.phase = WorldCheck::ContinueAfterDeath {

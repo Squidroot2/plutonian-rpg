@@ -4,8 +4,8 @@ use crate::{
     camera::Orbit,
     config::DirectionalShadowQuality,
     content::{
-        ActorCapability, ActorKind, BackgroundId, Backgrounds, Items, NpcId, Npcs, Powers, Recipes,
-        Skills,
+        ActorCapability, ActorKind, Areas, BackgroundId, Backgrounds, Items, NpcId, Npcs, Powers,
+        Recipes, Skills,
     },
     equipment::bind_equipment_attachments,
     experience::Experience,
@@ -18,7 +18,7 @@ use crate::{
         PLUTONIAN_COLLIDER_RADIUS_M, Player, SavedProgress, bind_actor_animation,
     },
     quest::Beacon,
-    save::{CheckpointBed, CheckpointOrigin, RunSave, STARTING_TENT_BED, checkpoint_origin},
+    save::{CheckpointOrigin, RunSave, STARTING_TENT_BED, checkpoint_origin, spawn_checkpoint_bed},
     skills::SkillRanks,
     statuses::{ActorStatuses, StatusProfile},
 };
@@ -46,22 +46,25 @@ impl WorldLayout {
         }
     }
     /// Loading and spawning must agree on the destination. The arena has no beds.
-    pub(crate) fn session_origin(self, run: &RunSave) -> CheckpointOrigin {
-        match (self, run.checkpoint()) {
-            (Self::Campaign, Some(save)) => checkpoint_origin(save.checkpoint_bed)
-                .expect("validated checkpoint bed resolves to an origin"),
-            _ => CheckpointOrigin {
+    pub(crate) fn session_origin(self, areas: &Areas, run: &RunSave) -> CheckpointOrigin {
+        match self {
+            Self::Campaign => {
+                let bed = run
+                    .checkpoint()
+                    .map_or(STARTING_TENT_BED, |save| save.checkpoint_bed);
+                checkpoint_origin(areas, bed)
+                    .expect("the tent bed is required and saved beds are validated")
+            }
+            Self::SmokeArena => CheckpointOrigin {
                 area: AreaId::default(),
-                arrival: self.initial_spawn(),
+                arrival: self.start(),
             },
         }
     }
 
-    pub fn initial_spawn(self) -> Vec3 {
-        match self {
-            Self::Campaign => Vec3::new(9.7, 0.08, -2.72),
-            Self::SmokeArena => self.start(),
-        }
+    /// Where a new session puts the player.
+    pub fn initial_spawn(self, areas: &Areas) -> Vec3 {
+        self.session_origin(areas, &RunSave::default()).arrival
     }
     pub fn keeper(self) -> Vec3 {
         match self {
@@ -202,7 +205,7 @@ fn spawn_world(
     new_name: Res<crate::player::NewPlayerName>,
     new_background: Res<crate::player::NewBackground>,
     new_appearance: Res<crate::player::NewAppearance>,
-    items: Res<Items>,
+    (items, areas): (Res<Items>, Res<Areas>),
     powers: Res<Powers>,
     recipes: Res<Recipes>,
     skills: Res<Skills>,
@@ -286,7 +289,7 @@ fn spawn_world(
         },
         |save| save.recipes.clone(),
     );
-    let origin = layout.session_origin(&run);
+    let origin = layout.session_origin(&areas, &run);
     visited_areas.enter(origin.area);
     spawn_player(
         &mut commands,
@@ -333,7 +336,7 @@ fn spawn_surface(
     gltfs: Res<Assets<Gltf>>,
     layout: Res<WorldLayout>,
     journal: Res<crate::quest::QuestJournal>,
-    items: Res<Items>,
+    (items, areas): (Res<Items>, Res<Areas>),
     npcs: Res<Npcs>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -342,7 +345,7 @@ fn spawn_surface(
         return;
     }
     if assets.area_scenes(AreaId::NivalisBasin).is_some() {
-        spawn_outpost(&mut commands);
+        spawn_outpost(&mut commands, &areas);
         crate::crafting::stations::spawn(&mut commands, &mut meshes, &mut materials);
         crate::worm_nest::spawn_surface_entrance(&mut commands);
     } else {
@@ -363,14 +366,8 @@ fn spawn_surface(
     commands.trigger(crate::quest::SpawnBeaconLens(layout.beacon()));
 }
 
-fn spawn_outpost(commands: &mut Commands) {
-    commands.spawn((
-        SessionEntity,
-        CheckpointBed(STARTING_TENT_BED),
-        Name::new("Starting tent bed"),
-        // The interaction point sits just above the mattress on its aisle side.
-        Transform::from_xyz(9.45, -0.12, -4.40),
-    ));
+fn spawn_outpost(commands: &mut Commands, areas: &Areas) {
+    spawn_checkpoint_bed(commands, areas, STARTING_TENT_BED);
     spawn_outpost_lights(commands);
 }
 

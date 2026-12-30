@@ -9,7 +9,7 @@ use crate::{
     dialogue::NoticeId,
     dungeon::{PortalMouth, ShippedMouth},
     loading::GameAssets,
-    save::{CheckpointBed, TRAPPER_CAMP_BED},
+    save::{TRAPPER_CAMP_BED, spawn_checkpoint_bed},
     world::{AreaId, SessionEntity, SpawnAreaContent, WorldLayout, sky::NightSky},
 };
 use bevy::{gltf::Gltf, prelude::*};
@@ -34,8 +34,6 @@ pub const PASS_LANDING_LOCAL: Vec3 = Vec3::ZERO;
 pub const PASS_EXIT_LOCAL: Vec3 = Vec3::new(-5.4, 0.0, 0.0);
 /// Middle of the Trapper's camp.
 pub const CAMP_LOCAL: Vec3 = Vec3::new(98.0, 7.0, -14.0);
-/// Interaction anchor over the open cot in the camp's lean-to.
-pub const CAMP_COT_LOCAL: Vec3 = Vec3::new(88.8, 7.64, -26.0);
 /// Floor under the camp's crafting station.
 pub const CAMP_BENCH_LOCAL: Vec3 = Vec3::new(101.6, 7.0, -26.0);
 /// Threshold of the Tholin Burrow's closed exterior mouth.
@@ -43,15 +41,8 @@ pub const BURROW_MOUTH_LOCAL: Vec3 = Vec3::new(119.0, 6.0, -50.6);
 /// Shared anchor of both snare rig states, on the basin floor under the core.
 pub const SNARE_RIG_LOCAL: Vec3 = Vec3::new(190.0, 1.0, 46.0);
 
-/// Where the player wakes: the clear groundsheet on the cot's east side.
-const CAMP_COT_ARRIVAL_OFFSET: Vec3 = Vec3::new(1.2, 0.6, 0.6);
 /// The horizon follows the middle of the walkable ground.
 const SKY_CENTER_LOCAL: Vec3 = Vec3::new(100.0, 0.0, 15.0);
-
-/// Where a checkpoint at the camp cot returns the player.
-pub(crate) fn camp_cot_arrival() -> Vec3 {
-    ORIGIN + CAMP_COT_LOCAL + CAMP_COT_ARRIVAL_OFFSET
-}
 
 /// Which of the rig's two authored visuals is on show. Both stand on the same
 /// footings, so their collision does not change.
@@ -112,7 +103,7 @@ fn spawn_ridge(
     assets: Res<GameAssets>,
     models: Res<Assets<Gltf>>,
     sky: NightSky,
-    layout: Res<WorldLayout>,
+    (layout, areas): (Res<WorldLayout>, Res<crate::content::Areas>),
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut commands: Commands,
@@ -144,12 +135,7 @@ fn spawn_ridge(
         Name::new("Trapper pass return"),
         Transform::from_translation(ORIGIN + PASS_EXIT_LOCAL),
     ));
-    commands.spawn((
-        SessionEntity,
-        CheckpointBed(TRAPPER_CAMP_BED),
-        Name::new("Trapper camp cot"),
-        Transform::from_translation(ORIGIN + CAMP_COT_LOCAL),
-    ));
+    spawn_checkpoint_bed(&mut commands, &areas, TRAPPER_CAMP_BED);
     commands.spawn((
         SessionEntity,
         SnareRig::default(),

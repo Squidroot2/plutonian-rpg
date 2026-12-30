@@ -7,7 +7,7 @@
 
 use crate::{
     loading::GameAssets,
-    save::{CLARA_ABBEY_BED, CheckpointBed},
+    save::{CLARA_ABBEY_BED, spawn_checkpoint_bed},
     world::{AreaId, SessionEntity, SpawnAreaContent, WorldLayout, sky::NightSky},
 };
 use bevy::{gltf::Gltf, prelude::*};
@@ -32,22 +32,13 @@ pub const PASS_LANDING_LOCAL: Vec3 = Vec3::ZERO;
 pub const PASS_EXIT_LOCAL: Vec3 = Vec3::new(0.0, 0.0, -5.4);
 /// Middle of the abbey's central hall, between the hearth and the dais.
 pub const HALL_LOCAL: Vec3 = Vec3::new(0.0, 15.04, 178.0);
-/// Interaction anchor over the travelers' guest bed.
-pub const GUEST_BED_LOCAL: Vec3 = Vec3::new(20.4, 15.64, 185.4);
 /// Middle of the Clan hunting camp on the outer shelf.
 pub const CAMP_LOCAL: Vec3 = Vec3::new(50.0, 7.5, 238.0);
 /// Readable Clan hunting note beside the northern lit focus rig.
 pub const CAMP_NOTE_LOCAL: Vec3 = Vec3::new(52.4, 7.5, 230.0);
 
-/// Where the player wakes: the clear floor on the bed's west side.
-const GUEST_BED_ARRIVAL_OFFSET: Vec3 = Vec3::new(-1.3, 0.6, -0.4);
 /// The horizon follows the middle of the walkable ground.
 const SKY_CENTER_LOCAL: Vec3 = Vec3::new(20.0, 0.0, 120.0);
-
-/// Where a checkpoint at the guest bed returns the player.
-pub(crate) fn guest_bed_arrival() -> Vec3 {
-    ORIGIN + GUEST_BED_LOCAL + GUEST_BED_ARRIVAL_OFFSET
-}
 
 pub struct ClaraAbbeyPlugin;
 
@@ -86,7 +77,7 @@ fn spawn_high_ice(
     assets: Res<GameAssets>,
     models: Res<Assets<Gltf>>,
     sky: NightSky,
-    layout: Res<WorldLayout>,
+    (layout, areas): (Res<WorldLayout>, Res<crate::content::Areas>),
     mut commands: Commands,
 ) {
     if event.area != AreaId::ClaraAbbey || *layout != WorldLayout::Campaign {
@@ -110,12 +101,7 @@ fn spawn_high_ice(
         Name::new("Clara pass return"),
         Transform::from_translation(ORIGIN + PASS_EXIT_LOCAL),
     ));
-    commands.spawn((
-        SessionEntity,
-        CheckpointBed(CLARA_ABBEY_BED),
-        Name::new("Clara Abbey guest bed"),
-        Transform::from_translation(ORIGIN + GUEST_BED_LOCAL),
-    ));
+    spawn_checkpoint_bed(&mut commands, &areas, CLARA_ABBEY_BED);
     commands.spawn((
         SessionEntity,
         Name::new("Clan hunting note"),

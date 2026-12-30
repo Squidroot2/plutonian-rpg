@@ -1,8 +1,6 @@
 use super::outdoor_area::{Shot, Tour};
 use crate::{
-    clara_abbey::{
-        CAMP_LOCAL, GUEST_BED_LOCAL, HALL_LOCAL, ORIGIN, PASS_LANDING_LOCAL, PASS_MOUTH,
-    },
+    clara_abbey::{CAMP_LOCAL, HALL_LOCAL, ORIGIN, PASS_LANDING_LOCAL, PASS_MOUTH},
     dungeon::ShippedMouth,
     world::AreaId,
 };
@@ -86,11 +84,7 @@ const HIGH_ICE_SHOTS: [Shot; 10] = [
     Shot {
         file: "clara-guest-room.png",
         probe: Vec3::new(17.0, 17.4, 180.0),
-        look_at: Vec3::new(
-            GUEST_BED_LOCAL.x - 3.0,
-            GUEST_BED_LOCAL.y + 0.4,
-            GUEST_BED_LOCAL.z,
-        ),
+        look_at: Vec3::new(17.4, 16.04, 185.4),
         pitch: 0.20,
         distance: 3.2,
         ..Shot::DEFAULT

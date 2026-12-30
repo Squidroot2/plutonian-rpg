@@ -4,6 +4,8 @@ The save system persists selected gameplay state as bed checkpoints
 and rebuilds the ECS session from it rather than serializing the live world.
 Each checkpoint records the stable identity of the bed where it was saved,
 resolving through authored content to that bed's Area and a safe arrival pose.
+A save naming a bed the content no longer has still lists,
+but loading it is refused with the missing key.
 
 [Content authoring](content-authoring.md) defines how checkpoints refer to authored content
 and how to handle missing identities.

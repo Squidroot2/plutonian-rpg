@@ -35,13 +35,14 @@ const ILO_CAMP_LOCATION_ID: ContentId = ContentId::new("ilos_camp");
 const FLATS_FLOOR_Y: f32 = -1.46;
 
 fn cot_approach() -> Vec3 {
-    checkpoint_origin(ILO_CAMP_BED)
+    checkpoint_origin(&crate::content::test_areas(), ILO_CAMP_BED)
         .expect("Ilo's camp cot resolves to a Nivalis Basin origin")
         .arrival
 }
 
 fn assert_at_cot_origin(app: &App) {
-    let origin = checkpoint_origin(ILO_CAMP_BED).expect("Ilo's camp cot origin");
+    let origin = checkpoint_origin(&crate::content::test_areas(), ILO_CAMP_BED)
+        .expect("Ilo's camp cot origin");
     assert_eq!(app.world().actor_data::<Player>().area, origin.area);
     let pose = app.world().actor_data::<Transform>().translation;
     assert!(

@@ -89,6 +89,24 @@ pub fn read_document(path: &Path) -> io::Result<serde_json::Value> {
 
 /// Validate a current-version fixture against the shipped catalogs before writing it atomically.
 pub fn create_from_json(input: &Path, output: &Path) -> io::Result<()> {
+    create_fixture(input, output, |_| {})
+}
+
+/// [`create_from_json`] with test records added to the Area catalog.
+#[cfg(any(test, feature = "test-support"))]
+pub fn create_from_json_with_areas(
+    input: &Path,
+    output: &Path,
+    patch: fn(&mut crate::content::Areas),
+) -> io::Result<()> {
+    create_fixture(input, output, patch)
+}
+
+fn create_fixture(
+    input: &Path,
+    output: &Path,
+    patch_areas: fn(&mut crate::content::Areas),
+) -> io::Result<()> {
     use crate::{
         content::{self, CatalogSelection},
         world::WorldLayout,
@@ -113,8 +131,9 @@ pub fn create_from_json(input: &Path, output: &Path) -> io::Result<()> {
 
     let data = bevy::asset::io::file::FileAssetReader::get_base_path()
         .join(crate::paths::desktop_roots().1);
-    let catalogs =
+    let mut catalogs =
         content::load_catalogs(&data, CatalogSelection::FIXTURE).map_err(io::Error::other)?;
+    patch_areas(&mut catalogs.areas);
     validate_fixture_placements(&snapshot, &catalogs.placements)?;
     // Loading can move gear to the bag. Validate those changes on a copy so the
     // written save still describes the state provided by the fixture.

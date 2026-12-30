@@ -827,6 +827,7 @@ mod tests {
         let mut definition = areas.expect(AreaId::ClaraAbbey).clone();
         definition.id = TEST_AREA;
         definition.hud_label = "TEST AREA".to_owned();
+        definition.beds.clear();
         areas.areas.push(definition);
         let end = |area, portal: &str| TransitionEnd {
             area,
