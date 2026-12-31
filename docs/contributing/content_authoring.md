@@ -442,6 +442,14 @@ so a stored key opens nothing until it is retrieved,
 while a carried key opens it
 even when the quest behind it was never accepted or has failed.
 
+## Changing a single catalog
+
+1. Edit the RON file, or add a module and list it in that catalog's manifest.
+2. Run the validator. It reads `data/` at run time,
+   so a RON change needs no rebuild.
+3. Fix the first error it reports and run it again until it passes.
+4. Play the path you changed, or cover it with a test.
+
 ## Validation
 
 ```sh
@@ -449,14 +457,120 @@ cargo run --locked -p plutonian-validate
 ```
 
 It loads every catalog the way the game does
-and names the file, entry and field of a broken reference.
-It prints one `Validated <path>` line per catalog
-only after every catalog and cross-reference has passed,
-so a failure prints no `Validated` lines at all:
+and prints one `Validated <path>` line per catalog
+only after every catalog and cross-reference has passed.
+It builds without the game, so it needs no graphics or audio libraries.
+
+To check a copy of the data without touching the shipped files,
+point it at another data root:
+
+```sh
+cp -r data /tmp/my-data
+cargo run --locked -p plutonian-validate -- --data-root /tmp/my-data
+```
+
+The root holds the whole layout in [File layout](#file-layout), not only the files you changed.
+
+### Diagnostics
+
+A failure prints no `Validated` lines at all:
 the first error goes to stderr and the exit code is nonzero.
-It cannot tell whether the player can reach a speaker or finish a quest,
-so play the path you added,
+Later faults stay hidden until that one is fixed.
+A line starting `warning:` does not fail the run.
+
+An error starts with the file it belongs to, relative to the data root,
+and names the entry and field.
+For a split catalog that is the module that wrote the definition,
+not the manifest.
+A listed module that cannot be read is reported by its full path,
+with the manifest that lists it.
+
+### A worked reference check
+
+The `greet_the_caravan` quest starts when a fact is recorded.
+In a copied data root, change that reference in `quests/caravan.quest.ron`
+to a fact that does not exist:
+
+```ron
+starts_when: [HasFact("no_such_fact")],
+```
+
+Validating that root fails with:
+
+```text
+quests/caravan.quest.ron: Quest greet_the_caravan field starts_when: HasFact: Unknown fact no_such_fact
+```
+
+Read it left to right: open `quests/caravan.quest.ron`,
+find the quest `greet_the_caravan`, then its `starts_when` condition.
+Either correct the key or declare the fact in a module listed by `facts/catalog.fact.ron`.
+
+### What it cannot tell you
+
+These checks are static.
+They cannot tell whether the player can reach a speaker or finish a quest,
+whether a route stop is walkable,
+or whether a position has ground beneath it.
+Models and rigs are checked separately by `cargo run --locked -p plutonian-assets`.
+So play the path you added,
 or cover it with a test like `data_only_merchant_quest_and_world_change_lifecycle`
 in [the merchant tests](../../crates/plutonian-game/src/save/tests/merchants.rs),
 which adds a placed merchant, a quest and a door condition from data,
 then restores a save.
+
+## Maintaining the validation pipeline
+
+This section is for changing the rules in Rust, not for authoring content.
+
+[`validation.rs`](../../crates/plutonian-content/src/validation.rs) owns every cross-catalog rule.
+Rules are grouped into stages, and each stage's inputs name the catalogs it reads.
+A new catalog gets a `CATALOGS` entry naming the stage that brings it in.
+
+| Stage | Owns the rules of |
+| --- | --- |
+| `Common` | Areas, items, shops, enemies, placements, NPCs, powers, recipes, locations, backgrounds |
+| `Skills` | The skill graph and the recipe and inspect requirements on it |
+| `Statuses` | Statuses, against powers and items |
+| `Story` | Quest references to other catalogs |
+| `Dialogue` | Dialogue references |
+| `WorldRules` | World rule references |
+
+`CatalogSelection` is the set of stages a caller runs:
+
+| Profile | Stages | Used by |
+| --- | --- | --- |
+| `ALL` | Every stage | `plutonian-validate` |
+| `SAVE` | `Common`, `Skills` | What a checkpoint restore needs; only tests load it today |
+| `SIM` | `Common`, `Story` | `plutonian-sim` |
+| `FIXTURE` | `Common`, `Skills`, `Story` | `plutonian-save` creating a save from a JSON fixture |
+
+The game loads its catalogs as Bevy assets
+and calls the same stages through `validate_catalogs`, `validate_story_catalogs` and `validate_session_catalogs`.
+Checks local to one assembled split catalog run during composition instead.
+
+`plutonian-content` has a `bevy` feature that only adds derives,
+such as `Asset`, `Resource` and `Reflect`, to the catalog types.
+The game enables it.
+Parsing and diagnostics never depend on it,
+so no rule may be written behind that feature.
+
+### Isolated validation in CI
+
+A workspace build unifies features,
+so it can succeed while the validator has quietly regained a gameplay or engine dependency.
+The `Catalog validation` job checks the two packages on their own:
+
+```sh
+python3 scripts/catalog/check_dependency_graph.py
+cargo test --locked -p plutonian-content
+cargo test --locked -p plutonian-validate
+cargo run --locked -p plutonian-validate
+```
+
+The graph check reads the normal, build and dev dependencies of each package.
+It rejects other workspace packages and the engine, rendering, windowing, audio and navigation crates it lists.
+It sees only default features and the host platform's dependencies (Linux in CI),
+and it rejects engine crates by name,
+so a new kind of engine dependency must be added to the script.
+To find what pulls in a rejected crate, run
+`cargo tree --locked -p <package> -i <name>`.

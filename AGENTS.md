@@ -9,6 +9,8 @@ and the root package (`plutonian-rpg`) constructs the app (`src/lib.rs`), parses
 `crates/plutonian-content` holds the engine-free code that gameplay and tools share:
 authored catalog types, how they are read and validated,
 and the pure rules that play and validation must agree on.
+It and `plutonian-validate` must stay free of the game and engine crates,
+[which CI checks](docs/contributing/content_authoring.md#isolated-validation-in-ci).
 `crates/plutonian-asset-contracts` holds the engine-free asset contracts that gameplay and the asset checker share.
 Tool crates also live under `crates/` (`plutonian-assets`, `plutonian-save`, `plutonian-validate`, `plutonian-art-preview`).
 Unit tests live beside their systems, and `src/smoke/` holds desktop scenarios.
