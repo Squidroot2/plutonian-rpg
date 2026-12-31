@@ -1,11 +1,10 @@
-pub(crate) use super::rules::DialogueReferences;
-use super::rules::{self, Condition, Outcome};
+use super::rules;
 use crate::{
     GameState,
-    attributes::{AttributeId, AttributeRanks, MAX_RANK, PriceMultiplier},
+    attributes::{AttributeId, AttributeRanks, PriceMultiplier},
     combat::{ConfirmedHit, Dead},
     content::BackgroundId,
-    content::composition::{ModularCatalog, SourcePath, register_modular},
+    content::composition::register_modular,
     content::{Items, NpcId},
     controls::{Control, Keybinds},
     crafting::KnownRecipes,
@@ -14,16 +13,20 @@ use crate::{
     order::OrderRank,
     player::Player,
     powers::KnownPowers,
-    quest::{QuestJournal, QuestPredicate},
-    skills::{HasSkill, SkillRanks},
+    quest::QuestJournal,
+    skills::SkillRanks,
     trading::{ActiveMerchant, Merchant, Scrip, ShopUnlocks},
     world::AreaId,
 };
 use avian3d::prelude::SpatialQuery;
 use bevy::prelude::*;
-use serde::Deserialize;
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use strum::VariantArray;
+use std::collections::VecDeque;
+
+pub(crate) use plutonian_content::DialogueReferences;
+use plutonian_content::{BedRefusalOutcome, DialogueReply};
+pub use plutonian_content::{
+    DialogueCatalog, DialogueProfile as Profile, DialogueTopic as Topic, NoticeId,
+};
 
 pub struct DialoguePlugin;
 
@@ -60,385 +63,51 @@ pub(crate) fn interrupt_on_player_hit(
     }
 }
 
-#[derive(Asset, TypePath, Resource, Clone, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct DialogueCatalog {
-    #[serde(default)]
-    profiles: Vec<Profile>,
-    #[serde(default)]
-    notices: Vec<NoticeLine>,
-    #[serde(default)]
-    bed_refusals: Vec<BedRefusal>,
+/// The refusal notice for the crossing inn bed, or `None` when the
+/// first matching authored refusal leaves the bed available.
+/// Read-only: evaluating a refusal never records journal state,
+/// advances time, or saves. A validated catalog ends with an
+/// unconditional `Available` fallback, so the decision is total;
+/// an unvalidated catalog with no match also decides available.
+pub fn inn_bed_refusal(catalog: &DialogueCatalog, journal: &QuestJournal) -> Option<NoticeId> {
+    for refusal in &catalog.bed_refusals {
+        if refusal.when.as_ref().is_none_or(|when| journal.holds(when)) {
+            return match refusal.outcome {
+                BedRefusalOutcome::Refuse(notice) => Some(notice),
+                BedRefusalOutcome::Available => None,
+            };
+        }
+    }
+    None
 }
 
-#[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct NoticeLine {
-    id: NoticeId,
-    text: String,
-    #[serde(skip)]
-    source: SourcePath,
+/// Whether the topic's own rules offer it, apart from its Charm requirement,
+/// which shows the topic disabled instead of hiding it.
+/// Unlike Charm, an unmet skill requirement hides the topic entirely.
+fn is_offered(topic: &Topic, context: &DialogueContextRef<'_>) -> bool {
+    topic
+        .requires_skill
+        .is_none_or(|required| context.skills.satisfies(required))
+        && rules::all_hold(&topic.when, context)
+        && (context.can_trade || !matches!(topic.reply, DialogueReply::Trade))
 }
 
-/// One ordered outcome for the crossing inn bed: the first refusal whose
-/// conditions hold decides, so authors order the list deliberately.
-/// Omitting `when` makes the entry unconditional; validation requires
-/// the shipped fallback to be an unconditional `Available` last entry
-/// and rejects anything after an unconditional entry.
-#[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct BedRefusal {
-    id: String,
-    #[serde(default)]
-    when: Option<QuestPredicate>,
-    outcome: BedRefusalOutcome,
-    #[serde(skip)]
-    source: SourcePath,
+pub fn available_topics<'a>(
+    profile: &'a Profile,
+    context: &DialogueContextRef<'_>,
+) -> impl Iterator<Item = &'a Topic> {
+    profile
+        .topics
+        .iter()
+        .filter(move |topic| is_offered(topic, context))
 }
 
-/// Whether a matched inn bed refusal shuts the bed with a notice or
-/// leaves it available. A refusal notice's text stays in the notices.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-enum BedRefusalOutcome {
-    Refuse(NoticeId),
-    Available,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, VariantArray)]
-#[serde(rename_all = "snake_case")]
-pub enum NoticeId {
-    AreaFallRecoveryUnavailable,
-    BeaconCoreRecoveredSolo,
-    BeaconCoreRecoveredBeforeMeeting,
-    BeaconCoreRecoveredAfterMeeting,
-    BeaconRestored,
-    BeaconSocketEmpty,
-    OldRelaySurveyLog,
-    OldRelayHatchMarkings,
-    OldRelaySealedHatch,
-    OldRelayArchiveGateOpen,
-    PassageObstructed,
-    OldRelayHatchObstructed,
-    WormNestBurrowObstructed,
-    InnCellarLockedHatch,
-    InnBedTalkToKeeper,
-    InnBedStoreroomRemains,
-    InnBedCellarRemains,
-    InnBedReturnToKeeper,
-    InnBedKeeperGone,
-    InnCellarHatchObstructed,
-    WaystoneHousingEmpty,
-    WaystoneScrapFull,
-    ClaraPassObstructed,
-    TrapperPassObstructed,
-    IloCountBook,
-    ClanHuntingNote,
-    QuestMainThreadBroken,
-}
-
-impl NoticeId {
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::AreaFallRecoveryUnavailable => "area_fall_recovery_unavailable",
-            Self::BeaconCoreRecoveredSolo => "beacon_core_recovered_solo",
-            Self::BeaconCoreRecoveredBeforeMeeting => "beacon_core_recovered_before_meeting",
-            Self::BeaconCoreRecoveredAfterMeeting => "beacon_core_recovered_after_meeting",
-            Self::BeaconRestored => "beacon_restored",
-            Self::BeaconSocketEmpty => "beacon_socket_empty",
-            Self::OldRelaySurveyLog => "old_relay_survey_log",
-            Self::OldRelayHatchMarkings => "old_relay_hatch_markings",
-            Self::OldRelaySealedHatch => "old_relay_sealed_hatch",
-            Self::OldRelayArchiveGateOpen => "old_relay_archive_gate_open",
-            Self::PassageObstructed => "passage_obstructed",
-            Self::OldRelayHatchObstructed => "old_relay_hatch_obstructed",
-            Self::WormNestBurrowObstructed => "worm_nest_burrow_obstructed",
-            Self::InnCellarLockedHatch => "inn_cellar_locked_hatch",
-            Self::InnBedTalkToKeeper => "inn_bed_talk_to_keeper",
-            Self::InnBedStoreroomRemains => "inn_bed_storeroom_remains",
-            Self::InnBedCellarRemains => "inn_bed_cellar_remains",
-            Self::InnBedReturnToKeeper => "inn_bed_return_to_keeper",
-            Self::InnBedKeeperGone => "inn_bed_keeper_gone",
-            Self::InnCellarHatchObstructed => "inn_cellar_hatch_obstructed",
-            Self::WaystoneHousingEmpty => "waystone_housing_empty",
-            Self::WaystoneScrapFull => "waystone_scrap_full",
-            Self::ClaraPassObstructed => "clara_pass_obstructed",
-            Self::TrapperPassObstructed => "trapper_pass_obstructed",
-            Self::IloCountBook => "ilo_count_book",
-            Self::ClanHuntingNote => "clan_hunting_note",
-            Self::QuestMainThreadBroken => "quest_main_thread_broken",
-        }
-    }
-}
-
-fn validate_notices(lines: &[NoticeLine]) -> Result<(), String> {
-    let mut sources = BTreeMap::new();
-    for line in lines {
-        if let Some(first) = sources.insert(line.id, &line.source) {
-            return Err(format!(
-                "Duplicate notice ID {} in {first} and {}",
-                line.id.key(),
-                line.source
-            ));
-        }
-        if line.text.trim().is_empty() {
-            return Err(format!(
-                "{}: Blank text for notices/{}",
-                line.source,
-                line.id.key()
-            ));
-        }
-        rules::reject_hardcoded_quest_banner(&line.text)
-            .map_err(|error| format!("{}: notices/{} {error}", line.source, line.id.key()))?;
-    }
-    for id in NoticeId::VARIANTS {
-        if !sources.contains_key(id) {
-            return Err(format!(
-                "{}: Missing notice {}",
-                DialogueCatalog::PATH,
-                id.key()
-            ));
-        }
-    }
-    Ok(())
-}
-
-fn validate_bed_refusals(refusals: &[BedRefusal]) -> Result<(), String> {
-    if refusals.is_empty() {
-        return Err(format!(
-            "{}: Missing inn bed refusals",
-            DialogueCatalog::PATH
-        ));
-    }
-    let mut ids = BTreeSet::new();
-    let mut unconditional: Option<&str> = None;
-    for refusal in refusals {
-        if let Some(first) = unconditional {
-            return Err(format!(
-                "{}: Inn bed refusal {} is unreachable after unconditional {first}",
-                refusal.source, refusal.id
-            ));
-        }
-        if refusal.id.trim().is_empty() || !ids.insert(refusal.id.as_str()) {
-            return Err(format!(
-                "{}: Inn bed refusal has a blank or duplicate ID {:?}",
-                refusal.source, refusal.id
-            ));
-        }
-        if let Some(when) = &refusal.when {
-            when.validate_shape().map_err(|error| {
-                format!(
-                    "{}: Inn bed refusal {} field when: {error}",
-                    refusal.source, refusal.id
-                )
-            })?;
-        } else {
-            unconditional = Some(&refusal.id);
-        }
-    }
-    let last = refusals.last().expect("non-empty refusal list");
-    if last.when.is_some() || last.outcome != BedRefusalOutcome::Available {
-        return Err(format!(
-            "{}: Inn bed refusals need an unconditional available fallback last, but {} refuses or has conditions",
-            last.source, last.id
-        ));
-    }
-    Ok(())
-}
-
-#[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Profile {
-    id: NpcId,
-    pub name: String,
-    #[serde(default)]
-    refusal: Option<String>,
-    topics: Vec<Topic>,
-    #[serde(skip)]
-    source: SourcePath,
-}
-
-#[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Topic {
-    pub id: String,
-    pub(crate) label: String,
-    #[serde(default)]
-    pub opening: String,
-    #[serde(default)]
-    pub(crate) min_charm: Option<u8>,
-    #[serde(default)]
-    pub(crate) requires_skill: Option<HasSkill>,
-    /// The topic is offered only while every condition holds.
-    #[serde(default)]
-    when: Vec<Condition>,
-    reply: Reply,
-}
-
-#[derive(Clone, Deserialize)]
-enum Reply {
-    Text(String),
-    /// The first outcome whose conditions hold applies its effects and replies.
-    Outcomes(Vec<Outcome>),
-    Trade,
-}
-
-impl DialogueCatalog {
-    pub(crate) const PATH: &str = "dialogue/catalog.dialogue.ron";
-
-    pub fn profile(&self, id: NpcId) -> Option<&Profile> {
-        self.profiles.iter().find(|profile| profile.id == id)
-    }
-
-    pub fn notice_text(&self, id: NoticeId) -> &str {
-        self.notices
-            .iter()
-            .find(|line| line.id == id)
-            .map(|line| line.text.as_str())
-            .expect("dialogue loading must validate every notice ID")
-    }
-
-    /// The refusal notice for the crossing inn bed, or `None` when the
-    /// first matching authored refusal leaves the bed available.
-    /// Read-only: evaluating a refusal never records journal state,
-    /// advances time, or saves. A validated catalog ends with an
-    /// unconditional `Available` fallback, so the decision is total;
-    /// an unvalidated catalog with no match also decides available.
-    pub fn inn_bed_refusal(&self, journal: &QuestJournal) -> Option<NoticeId> {
-        for refusal in &self.bed_refusals {
-            if refusal.when.as_ref().is_none_or(|when| journal.holds(when)) {
-                return match refusal.outcome {
-                    BedRefusalOutcome::Refuse(notice) => Some(notice),
-                    BedRefusalOutcome::Available => None,
-                };
-            }
-        }
-        None
-    }
-
-    /// Every topic and outcome in precedence order.
-    #[cfg(test)]
-    pub(crate) fn authored_order(&self) -> Vec<String> {
-        let mut order = Vec::new();
-        for profile in &self.profiles {
-            for topic in &profile.topics {
-                let key = format!("{}/{}", profile.id.key(), topic.id);
-                if let Reply::Outcomes(outcomes) = &topic.reply {
-                    order.extend(outcomes.iter().map(|entry| format!("{key}/{}", entry.id)));
-                } else {
-                    order.push(key);
-                }
-            }
-        }
-        order
-    }
-
-    /// The data-root-relative file that authored the speaker's profile.
-    pub fn source_of(&self, id: NpcId) -> Option<&str> {
-        self.profile(id).map(|profile| profile.source.as_str())
-    }
-
-    pub(crate) fn validate_content(&self) -> Result<(), String> {
-        validate_notices(&self.notices)?;
-        validate_bed_refusals(&self.bed_refusals)?;
-        let mut profiles = BTreeMap::new();
-        for profile in &self.profiles {
-            if let Some(first) = profiles.insert(profile.id, &profile.source) {
-                return Err(format!(
-                    "Duplicate speaker ID {} in {first} and {}",
-                    profile.id.key(),
-                    profile.source
-                ));
-            }
-            profile
-                .validate_content()
-                .map_err(|error| format!("{}: {error}", profile.source))?;
-        }
-        Ok(())
-    }
-
-    /// Check every ID that topics borrow from another catalog.
-    pub(crate) fn validate_references(
-        &self,
-        references: DialogueReferences<'_>,
-    ) -> Result<(), String> {
-        let npcs = references.npcs;
-        let encounter_speakers: BTreeSet<_> = references.placements.encounter_speakers().collect();
-        if let Some(profile) = self
-            .profiles
-            .iter()
-            .find(|p| !npcs.contains(p.id) && !encounter_speakers.contains(&p.id))
-        {
-            return Err(format!(
-                "{}: Speaker {} field id names unknown NPC or encounter speaker {}",
-                profile.source, profile.name, profile.id
-            ));
-        }
-        if let Some(id) = npcs
-            .ids()
-            .chain(encounter_speakers.iter().copied())
-            .find(|&id| self.profile(id).is_none())
-        {
-            return Err(format!("{}: Missing speaker profile for {id}", Self::PATH));
-        }
-        for refusal in &self.bed_refusals {
-            if let Some(when) = &refusal.when {
-                when.validate(
-                    references.quests,
-                    npcs,
-                    references.facts,
-                    references.locations,
-                )
-                .map_err(|error| {
-                    format!(
-                        "{}: Inn bed refusal {} field when: {error}",
-                        refusal.source, refusal.id
-                    )
-                })?;
-            }
-        }
-        for profile in &self.profiles {
-            for topic in &profile.topics {
-                topic
-                    .validate_references(references, profile.id)
-                    .map_err(|error| {
-                        format!(
-                            "{}: Topic {}/{} {error}",
-                            profile.source,
-                            profile.id.key(),
-                            topic.id
-                        )
-                    })?;
-            }
-        }
-        Ok(())
-    }
-}
-
-impl ModularCatalog for DialogueCatalog {
-    const PATH: &'static str = Self::PATH;
-    const EXTENSION: &'static str = "dialogue.ron";
-
-    fn set_source(&mut self, source: &SourcePath) {
-        for profile in &mut self.profiles {
-            profile.source = source.clone();
-        }
-        for notice in &mut self.notices {
-            notice.source = source.clone();
-        }
-        for refusal in &mut self.bed_refusals {
-            refusal.source = source.clone();
-        }
-    }
-
-    fn append(&mut self, later: Self) {
-        self.profiles.extend(later.profiles);
-        self.notices.extend(later.notices);
-        self.bed_refusals.extend(later.bed_refusals);
-    }
-
-    fn validate_assembled(&self) -> Result<(), String> {
-        self.validate_content()
-    }
+pub(crate) fn first_eligible_topic<'a>(
+    profile: &'a Profile,
+    context: &DialogueContextRef<'_>,
+    charm: u8,
+) -> Option<&'a Topic> {
+    available_topics(profile, context).find(|topic| topic.charm_requirement_met(charm))
 }
 
 /// Borrows the live game state that dialogue conditions read.
@@ -499,147 +168,6 @@ impl DialogueContextMut<'_> {
             can_trade: self.can_trade,
             guards_hostile: self.guards_hostile,
         }
-    }
-}
-
-impl Topic {
-    fn validate_content(&self) -> Result<(), String> {
-        if self.label.trim().is_empty() {
-            return Err("needs a label".into());
-        }
-        rules::reject_hardcoded_quest_banner(&self.opening)?;
-        if self
-            .min_charm
-            .is_some_and(|rank| !(1..=MAX_RANK).contains(&rank))
-        {
-            return Err(format!("has invalid min_charm (must be 1..={MAX_RANK})"));
-        }
-        rules::validate_conditions(&self.when)?;
-        match &self.reply {
-            Reply::Text(text) if text.trim().is_empty() => Err("needs a reply".into()),
-            Reply::Text(text) => rules::reject_hardcoded_quest_banner(text),
-            Reply::Trade => Ok(()),
-            Reply::Outcomes(outcomes) => rules::validate_outcomes(outcomes, &self.when),
-        }
-    }
-
-    fn validate_references(
-        &self,
-        references: DialogueReferences<'_>,
-        speaker: NpcId,
-    ) -> Result<(), String> {
-        if let Some(requirement) = self.requires_skill {
-            requirement
-                .validate(references.skills)
-                .map_err(|error| format!("requires skill: {error}"))?;
-        }
-        rules::validate_condition_references(&self.when, references)?;
-        match &self.reply {
-            Reply::Outcomes(outcomes) => {
-                rules::validate_outcome_references(outcomes, references, speaker)
-            }
-            Reply::Text(_) | Reply::Trade => Ok(()),
-        }
-    }
-
-    /// Whether the topic's own rules offer it, apart from its Charm requirement,
-    /// which shows the topic disabled instead of hiding it.
-    fn is_offered(&self, context: &DialogueContextRef<'_>) -> bool {
-        self.skill_requirement_met(context.skills)
-            && rules::all_hold(&self.when, context)
-            && (context.can_trade || !matches!(self.reply, Reply::Trade))
-    }
-
-    pub fn charm_requirement_met(&self, charm: u8) -> bool {
-        self.min_charm.is_none_or(|required| charm >= required)
-    }
-
-    /// Whether the confirmed ranks meet this topic's optional skill
-    /// requirement. Unlike Charm, an unmet skill requirement hides the
-    /// topic entirely instead of showing it disabled.
-    pub fn skill_requirement_met(&self, skills: &SkillRanks) -> bool {
-        self.requires_skill
-            .is_none_or(|required| skills.satisfies(required))
-    }
-
-    pub fn display_label(&self) -> String {
-        match self.min_charm {
-            Some(required) => format!("[Charm {required}] {}", self.label),
-            None => self.label.clone(),
-        }
-    }
-}
-
-impl Profile {
-    fn validate_content(&self) -> Result<(), String> {
-        if self.name.trim().is_empty()
-            || self.topics.is_empty()
-            || self
-                .refusal
-                .as_ref()
-                .is_some_and(|text| text.trim().is_empty())
-        {
-            return Err(format!(
-                "Speaker {} needs a name and topics, and any refusal must have text",
-                self.id.key()
-            ));
-        }
-        if let Some(refusal) = &self.refusal {
-            rules::reject_hardcoded_quest_banner(refusal)
-                .map_err(|error| format!("Speaker {} refusal {error}", self.id.key()))?;
-        }
-        let mut topics = BTreeSet::new();
-        for topic in &self.topics {
-            if topic.id.trim().is_empty() || !topics.insert(&topic.id) {
-                return Err(format!(
-                    "Blank or duplicate topic ID {:?} for {}",
-                    topic.id,
-                    self.id.key()
-                ));
-            }
-            topic
-                .validate_content()
-                .map_err(|error| format!("Topic {}/{} {error}", self.id.key(), topic.id))?;
-        }
-        Ok(())
-    }
-
-    /// The authored text of one outcome, for checking which one a conversation reached.
-    pub fn outcome_text(&self, topic: &str, outcome: &str) -> &str {
-        let Some(Reply::Outcomes(outcomes)) = self.topic(topic).map(|topic| &topic.reply) else {
-            panic!("{} has no topic {topic} with outcomes", self.name);
-        };
-        outcomes
-            .iter()
-            .find(|entry| entry.id == outcome)
-            .map(|entry| entry.text.as_str())
-            .unwrap_or_else(|| panic!("{}/{topic} has no outcome {outcome}", self.name))
-    }
-
-    pub(crate) fn topic(&self, id: &str) -> Option<&Topic> {
-        self.topics.iter().find(|topic| topic.id == id)
-    }
-
-    pub fn refusal(&self) -> Option<&str> {
-        self.refusal.as_deref()
-    }
-
-    pub fn available_topics<'a>(
-        &'a self,
-        context: &DialogueContextRef<'_>,
-    ) -> impl Iterator<Item = &'a Topic> {
-        self.topics
-            .iter()
-            .filter(move |topic| topic.is_offered(context))
-    }
-
-    pub(crate) fn first_eligible_topic<'a>(
-        &'a self,
-        context: &DialogueContextRef<'_>,
-        charm: u8,
-    ) -> Option<&'a Topic> {
-        self.available_topics(context)
-            .find(|topic| topic.charm_requirement_met(charm))
     }
 }
 
@@ -806,7 +334,7 @@ impl Dialogue {
         }
         self.selected_topic = first_topic.map(|topic| topic.id.clone());
         let page = if speaker.availability == Availability::Refuses {
-            let Some(text) = profile.refusal.clone() else {
+            let Some(text) = profile.refusal().map(str::to_owned) else {
                 return;
             };
             Page::Refusal(text)
@@ -1015,10 +543,9 @@ pub fn handle_input(
         }
         Page::Reply(_) if advance || matches!(clicked, Some(Choice::Continue)) => {
             let context = context.as_read_only();
-            let first = definition.first_eligible_topic(&context, charm_rank);
+            let first = first_eligible_topic(definition, &context, charm_rank);
             if let Some(id) = dialogue.selected_topic()
-                && !definition
-                    .available_topics(&context)
+                && !available_topics(definition, &context)
                     .any(|topic| topic.id == id && topic.charm_requirement_met(charm_rank))
             {
                 dialogue.selected_topic = first.map(|topic| topic.id.clone());
@@ -1060,7 +587,7 @@ fn handle_topics(
     active_merchant: &mut ActiveMerchant,
     next_state: &mut NextState<GameState>,
 ) {
-    let topics: Vec<_> = profile.available_topics(&context.as_read_only()).collect();
+    let topics: Vec<_> = available_topics(profile, &context.as_read_only()).collect();
     let selection = dialogue.selected_topic();
     let selected = selection.map_or(Some(topics.len()), |id| {
         topics.iter().position(|topic| topic.id == id)
@@ -1081,18 +608,20 @@ fn handle_topics(
                     .find(|topic| topic.id == id && topic.charm_requirement_met(charm))
                 {
                     let reply = match &topic.reply {
-                        Reply::Text(text) => text.clone(),
-                        Reply::Outcomes(outcomes) => match rules::resolve(outcomes, context) {
-                            Some(outcome) => outcome.text.clone(),
-                            // The selection went stale or its effects cannot all
-                            // apply: withhold the success reply and refresh the
-                            // choices instead of trying another outcome.
-                            None => {
-                                dialogue.set_page(speaker, profile_id, Page::Topics);
-                                return;
+                        DialogueReply::Text(text) => text.clone(),
+                        DialogueReply::Outcomes(outcomes) => {
+                            match rules::resolve(outcomes, context) {
+                                Some(outcome) => outcome.text.clone(),
+                                // The selection went stale or its effects cannot all
+                                // apply: withhold the success reply and refresh the
+                                // choices instead of trying another outcome.
+                                None => {
+                                    dialogue.set_page(speaker, profile_id, Page::Topics);
+                                    return;
+                                }
                             }
-                        },
-                        Reply::Trade => {
+                        }
+                        DialogueReply::Trade => {
                             dialogue.selected_topic = Some(id);
                             dialogue.request_close();
                             active_merchant.0 = Some(speaker);
@@ -1154,10 +683,10 @@ pub(crate) fn choose_topic(
         .profile(speaker)
         .and_then(|profile| profile.topic(topic))
         .expect("the catalogue must carry the chosen topic");
-    if !topic.is_offered(&context.as_read_only()) {
+    if !is_offered(topic, &context.as_read_only()) {
         return None;
     }
-    let Reply::Outcomes(outcomes) = &topic.reply else {
+    let DialogueReply::Outcomes(outcomes) = &topic.reply else {
         panic!("{} must resolve through outcomes", topic.id);
     };
     rules::resolve(outcomes, context).map(|outcome| outcome.id.clone())
@@ -1178,10 +707,10 @@ pub fn choose_shipped_topic(
         .profile(speaker)
         .and_then(|profile| profile.topic(topic))
         .expect("the shipped catalogue must carry the chosen topic");
-    if !topic.is_offered(&context.as_read_only()) {
+    if !is_offered(topic, &context.as_read_only()) {
         return None;
     }
-    let Reply::Outcomes(outcomes) = &topic.reply else {
+    let DialogueReply::Outcomes(outcomes) = &topic.reply else {
         panic!("{} must resolve through outcomes", topic.id);
     };
     rules::resolve(outcomes, context).map(|outcome| outcome.id.clone())
@@ -1197,6 +726,9 @@ mod tests {
             FactCatalog, FactId, INN_INFESTATION, INN_INFESTATION_CELLAR_OBJECTIVE,
             INN_INFESTATION_STOREROOM_OBJECTIVE, QuestCatalog, test_journal,
         },
+    };
+    use plutonian_content::{
+        DialogueCondition, DialogueOutcome, validate_outcome_references, validate_outcomes,
     };
 
     fn shipped_references() -> DialogueReferences<'static> {
@@ -1215,16 +747,6 @@ mod tests {
             locations: crate::content::test_locations(),
             placements: crate::content::test_placements(),
         }
-    }
-
-    /// Validate the shipped catalogue with one of Nemi's topics replaced.
-    fn validate_with_topic(authored: &str) -> Result<(), String> {
-        let topic = ron::from_str(authored)
-            .unwrap_or_else(|error| panic!("fixture topic must parse: {error}\n{authored}"));
-        let mut catalog = test_catalog();
-        profile_mut(&mut catalog, NpcId::Nemi).topics = vec![topic];
-        catalog.validate_content()?;
-        catalog.validate_references(shipped_references())
     }
 
     fn inn_accept(journal: &mut QuestJournal) {
@@ -1316,7 +838,11 @@ mod tests {
         ] {
             let journal = journal_at(stage);
             let revision = journal.revision();
-            assert_eq!(catalog.inn_bed_refusal(&journal), expected, "stage {stage}");
+            assert_eq!(
+                inn_bed_refusal(&catalog, &journal),
+                expected,
+                "stage {stage}"
+            );
             assert_eq!(
                 journal.revision(),
                 revision,
@@ -1344,7 +870,7 @@ mod tests {
         inn_completed(&mut journal);
         journal.record_npc_death(NpcId::Innkeeper, "Innkeeper");
         assert_eq!(
-            catalog.inn_bed_refusal(&journal),
+            inn_bed_refusal(&catalog, &journal),
             Some(NoticeId::InnBedKeeperGone)
         );
 
@@ -1359,305 +885,9 @@ mod tests {
         let mut journal = test_journal();
         inn_accept(&mut journal);
         assert_eq!(
-            catalog.inn_bed_refusal(&journal),
+            inn_bed_refusal(&catalog, &journal),
             Some(NoticeId::InnBedCellarRemains)
         );
-
-        let cases: Vec<(&str, Box<dyn Fn(&mut DialogueCatalog)>, &[&str])> = vec![
-            (
-                "missing fallback",
-                Box::new(|catalog: &mut DialogueCatalog| {
-                    catalog.bed_refusals.pop();
-                }),
-                &["available fallback"],
-            ),
-            (
-                "refusing fallback",
-                Box::new(|catalog: &mut DialogueCatalog| {
-                    catalog.bed_refusals.last_mut().expect("fallback").outcome =
-                        BedRefusalOutcome::Refuse(NoticeId::InnBedTalkToKeeper);
-                }),
-                &["available fallback"],
-            ),
-            (
-                "unreachable after fallback",
-                Box::new(|catalog: &mut DialogueCatalog| {
-                    let extra = catalog.bed_refusals[0].clone();
-                    catalog.bed_refusals.push(extra);
-                }),
-                &["unreachable", "available"],
-            ),
-            (
-                "duplicate refusal ID",
-                Box::new(|catalog: &mut DialogueCatalog| {
-                    catalog.bed_refusals[1].id = catalog.bed_refusals[0].id.clone();
-                }),
-                &["blank or duplicate"],
-            ),
-            (
-                "unknown keeper",
-                Box::new(|catalog: &mut DialogueCatalog| {
-                    let refusal = catalog
-                        .bed_refusals
-                        .iter_mut()
-                        .find(|refusal| refusal.id == "keeper_gone")
-                        .expect("shipped keeper-gone refusal");
-                    refusal.when = Some(QuestPredicate::NpcDead(NpcId::new("missing_keeper")));
-                }),
-                &["keeper_gone", "missing_keeper"],
-            ),
-            (
-                "unknown quest",
-                Box::new(|catalog: &mut DialogueCatalog| {
-                    let refusal = catalog
-                        .bed_refusals
-                        .iter_mut()
-                        .find(|refusal| refusal.id == "talk_to_keeper")
-                        .expect("shipped talk refusal");
-                    refusal.when = Some(QuestPredicate::QuestUnstarted(
-                        crate::quest::QuestId::new("missing_quest"),
-                    ));
-                }),
-                &["talk_to_keeper", "missing_quest"],
-            ),
-            (
-                "objective without a defeat requirement",
-                Box::new(|catalog: &mut DialogueCatalog| {
-                    let refusal = catalog
-                        .bed_refusals
-                        .iter_mut()
-                        .find(|refusal| refusal.id == "return_to_keeper")
-                        .expect("shipped return refusal");
-                    refusal.when = Some(QuestPredicate::Defeated {
-                        quest: INN_INFESTATION,
-                        objective: "report_keeper".to_owned(),
-                    });
-                }),
-                &["return_to_keeper", "report_keeper"],
-            ),
-        ];
-        for (label, mutate, needles) in cases {
-            let mut catalog = test_catalog();
-            mutate(&mut catalog);
-            let error = catalog
-                .validate_content()
-                .and_then(|()| catalog.validate_references(shipped_references()))
-                .expect_err("invalid inn bed refusals must be rejected");
-            for needle in needles {
-                assert!(
-                    error.contains(needle),
-                    "{label}: expected {needle:?} in {error}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn shared_predicates_validate_shape_and_references_in_dialogue() {
-        let empty = ron::from_str("Predicate(Not(Any([])))").expect("predicate parses");
-        let error = rules::validate_conditions(&[empty]).expect_err("content rejects empty Any");
-        assert!(error.contains("empty Any or All"), "{error}");
-
-        for (condition, expected) in [
-            (r#"Predicate(Not(QuestCompleted("last_light")))"#, None),
-            (
-                r#"Predicate(All([Not(QuestActive("missing_quest"))]))"#,
-                Some(
-                    "field Predicate.All[0].Not.QuestActive has an invalid quest reference: missing_quest",
-                ),
-            ),
-            (
-                r#"Predicate(HasFact("missing_fact"))"#,
-                Some("field Predicate.HasFact: Unknown fact missing_fact"),
-            ),
-        ] {
-            let authored =
-                format!(r#"(id: "t", label: "Ask", when: [{condition}], reply: Text("Done."))"#);
-            let result = validate_with_topic(&authored);
-            if let Some(expected) = expected {
-                let error = result.expect_err("unknown reference");
-                assert!(error.contains(expected), "{error}");
-            } else {
-                result.expect("known reference");
-            }
-        }
-    }
-
-    #[test]
-    fn malformed_rules_fail_validation_and_name_the_topic() {
-        let topic = |when: &str, outcomes: &str| {
-            format!(r#"(id: "t", label: "Ask", when: [{when}], reply: Outcomes([{outcomes}]))"#)
-        };
-        let plain = r#"(id: "done", text: "Done.")"#;
-        let applying =
-            |effects: &str| format!(r#"(id: "done", effects: [{effects}], text: "Done.")"#);
-        let core = r#"HasItem(item: "beacon_core", count: 1)"#;
-        let take_core = applying(r#"TakeItem(item: "beacon_core", count: 1)"#);
-        let give_core = applying(r#"EnsureItem(item: "beacon_core", count: 1)"#);
-        let give_battery = applying(r#"GiveItem(item: "battery", count: 1)"#);
-
-        for valid in [
-            topic(
-                r#"Not(Remembered(Greeted("ilo"))), Not(HasFact("met_ilo"))"#,
-                &applying(r#"Emit(Greeted("ilo")), RecordFact("met_ilo")"#),
-            ),
-            topic("", plain),
-            topic(core, &take_core),
-            topic(
-                &format!("Any([All([CanTrade, {core}]), {core}])"),
-                &take_core,
-            ),
-            topic(r#"CanCarry(item: "beacon_core", count: 1)"#, &give_core),
-            topic(r#"CanCarry(item: "battery", count: 1)"#, &give_battery),
-        ] {
-            assert_eq!(validate_with_topic(&valid), Ok(()), "{valid}");
-        }
-
-        let cases = [
-            // Shape: a reply is always reachable and always says something.
-            (topic("", ""), "at least one outcome"),
-            (
-                topic("", r#"(id: "a", when: [CanTrade], text: "A.")"#),
-                "unconditional final outcome",
-            ),
-            (
-                topic("", &format!(r#"(id: "a", text: "A."), {plain}"#)),
-                "unreachable",
-            ),
-            (
-                topic(
-                    "",
-                    &format!(r#"(id: "done", when: [CanTrade], text: "A."), {plain}"#),
-                ),
-                "duplicate outcome",
-            ),
-            (topic("", r#"(id: "done", text: " ")"#), "blank text"),
-            (topic("Not(Any([]))", plain), "empty Any or All"),
-            // Safety: an effect that moves items is proved possible first.
-            (topic("", &take_core), "without a HasItem"),
-            (
-                topic(&format!("Not({core})"), &take_core),
-                "without a HasItem",
-            ),
-            (
-                topic(&format!("Any([CanTrade, {core}])"), &take_core),
-                "without a HasItem",
-            ),
-            (
-                topic(r#"CanCarry(item: "beacon_core", count: 1)"#, &take_core),
-                "without a HasItem",
-            ),
-            (topic("", &give_battery), "without a HasItem"),
-            (
-                topic(r#"HasItem(item: "battery", count: 1)"#, &give_battery),
-                "without a HasItem",
-            ),
-            (
-                topic(
-                    r#"HasItem(item: "scrap", count: 1)"#,
-                    &applying(r#"TakeItem(item: "scrap", count: 2)"#),
-                ),
-                "without a HasItem",
-            ),
-            (
-                topic(
-                    r#"HasItem(item: "scrap", count: 1)"#,
-                    &applying(
-                        r#"TakeItem(item: "scrap", count: 1), SellItem(item: "scrap", count: 1)"#,
-                    ),
-                ),
-                "more than once",
-            ),
-            (
-                topic(r#"HasItem(item: "beacon_core", count: 2)"#, plain),
-                "needs a count",
-            ),
-            // References: every borrowed ID exists and can matter.
-            (
-                topic(r#"QuestActive("no_such_quest")"#, plain),
-                "no_such_quest",
-            ),
-            (
-                topic(
-                    r#"CanStart(quest: "last_light", action: AttackedNemi)"#,
-                    plain,
-                ),
-                "can never hold",
-            ),
-            (topic("Not(Expects(AttackedNemi))", plain), "can never hold"),
-            (
-                topic(r#"HasItem(item: "no_such_item", count: 1)"#, plain),
-                "no_such_item",
-            ),
-            (
-                topic("", &applying(r#"LearnRecipe("no_such_recipe")"#)),
-                "no_such_recipe",
-            ),
-            (
-                topic(
-                    core,
-                    &applying(r#"SellItem(item: "beacon_core", count: 1)"#),
-                ),
-                "no trade value",
-            ),
-            (
-                topic(r#"KnowsPower("no_such_power")"#, plain),
-                "no_such_power",
-            ),
-            (
-                topic(r#"Remembered(Greeted("missing_npc"))"#, plain),
-                "field Remembered: Greeted names unknown NPC missing_npc",
-            ),
-            (
-                topic("", &applying(r#"Emit(Greeted("missing_npc"))"#)),
-                "effect Emit: Greeted names unknown NPC missing_npc",
-            ),
-            (
-                topic(r#"HasFact("missing_fact")"#, plain),
-                "field HasFact: Unknown fact missing_fact",
-            ),
-            (
-                topic("", &applying(r#"RecordFact("missing_fact")"#)),
-                "effect RecordFact: Unknown fact missing_fact",
-            ),
-            (topic("OrderRankAtLeast(none)", plain), "always holds"),
-            (
-                r#"(id: "t", label: "Ask", requires_skill: Some((id: "missing_perk", minimum_rank: 1)), reply: Text("Yes."))"#
-                    .to_owned(),
-                "requires skill: unknown skill missing_perk",
-            ),
-        ];
-        for (authored, expected) in cases {
-            let error = validate_with_topic(&authored).expect_err(&authored);
-            assert!(
-                error.contains("nemi/t") && error.contains(expected),
-                "{authored}\nexpected {expected:?}, got: {error}"
-            );
-        }
-    }
-
-    /// Transfer effects validate against the speaking profile:
-    /// only the item's initial holder may perform the handover,
-    /// and a transferable copy moves through no other effect.
-    /// (`validate_with_topic` authors on Nemi's profile.)
-    #[test]
-    fn transfer_effects_validate_the_speaker_as_holder() {
-        for (effect, expected) in [
-            (
-                r#"TransferUniqueItem(item: "cellar_key")"#,
-                "held by innkeeper, not by speaker nemi",
-            ),
-            (
-                r#"GiveItem(item: "cellar_key", count: 1)"#,
-                "use TransferUniqueItem",
-            ),
-        ] {
-            let authored = format!(
-                r#"(id: "t", label: "Ask", when: [CanCarry(item: "cellar_key", count: 1)], reply: Outcomes([(id: "done", effects: [{effect}], text: "Done.")]))"#
-            );
-            let error = validate_with_topic(&authored).expect_err(effect);
-            assert!(error.contains(expected), "{effect}: {error}");
-        }
     }
 
     /// The vocabulary Order lessons are authored with, resolved live:
@@ -1665,7 +895,7 @@ mod tests {
     /// promotion, and a manual handover that a full backpack refuses.
     #[test]
     fn lesson_rules_read_and_promote_order_standing() {
-        let outcomes: Vec<rules::Outcome> = ron::from_str(
+        let outcomes: Vec<DialogueOutcome> = ron::from_str(
             r#"[
                 (id: "known", when: [KnowsPower("heal")], text: "Known."),
                 (id: "ranked", when: [OrderRankAtLeast(novice)], text: "Ranked."),
@@ -1682,10 +912,10 @@ mod tests {
             ]"#,
         )
         .expect("lesson outcomes parse");
-        rules::validate_outcomes(&outcomes, &[]).expect("lesson outcomes are safe");
-        rules::validate_outcome_references(&outcomes, shipped_references(), NpcId::Nemi)
+        validate_outcomes(&outcomes, &[]).expect("lesson outcomes are safe");
+        validate_outcome_references(&outcomes, shipped_references(), NpcId::Nemi)
             .expect("lesson outcomes name catalogued content");
-        let mystic: Vec<rules::Condition> =
+        let mystic: Vec<DialogueCondition> =
             ron::from_str("[Background(mystic)]").expect("background condition parses");
 
         let items = crate::content::test_items();
@@ -1788,7 +1018,7 @@ mod tests {
     /// state unchanged. Making room lets the retry succeed once.
     #[test]
     fn transfer_and_grant_that_together_overflow_the_bag_apply_nothing() {
-        let outcomes: Vec<rules::Outcome> = ron::from_str(
+        let outcomes: Vec<DialogueOutcome> = ron::from_str(
             r#"[(
                 id: "handover",
                 effects: [
@@ -1898,94 +1128,6 @@ mod tests {
     }
 
     #[test]
-    fn unknown_actions_and_shops_fail_deserialization() {
-        for unknown in [
-            "when: [Occurred(NoSuchAction)],",
-            "when: [NoSuchCondition],",
-        ] {
-            let authored = format!(r#"(id: "t", label: "Ask", {unknown} reply: Text("Yes."))"#);
-            assert!(ron::from_str::<Topic>(&authored).is_err(), "{authored}");
-        }
-        let shop = r#"(id: "t", label: "Ask", reply: Outcomes([
-            (id: "done", effects: [UnlockShop(nemi)], text: "Done."),
-        ]))"#;
-        assert!(ron::from_str::<Topic>(shop).is_err());
-        let unknown_shop = r#"(id: "t", label: "Ask", reply: Outcomes([
-            (id: "done", effects: [UnlockShop("nemi")], text: "Done."),
-        ]))"#;
-        let error = validate_with_topic(unknown_shop)
-            .expect_err("an NPC key without a matching shop must fail validation");
-        assert!(
-            error.contains("UnlockShop") && error.contains("unknown shop nemi"),
-            "{error}"
-        );
-    }
-
-    #[test]
-    fn duplicate_and_blank_authored_lines_report_their_ids() {
-        let mut catalog = test_catalog();
-        let first = catalog.notices[0].clone();
-        catalog.notices.push(first.clone());
-        let error = catalog
-            .validate_content()
-            .expect_err("duplicate notice IDs must fail loading");
-        assert!(error.contains(first.id.key()));
-        catalog.notices.pop();
-
-        catalog.notices[0].text.clear();
-        let blank_id = catalog.notices[0].id;
-        let error = catalog
-            .validate_content()
-            .expect_err("blank notice text must fail loading");
-        assert!(error.contains(blank_id.key()));
-        catalog.notices[0].text = first.text.clone();
-
-        let unknown: Result<DialogueCatalog, _> =
-            ron::from_str("(profiles: [], notices: [(id: not_a_notice, text: \"x\")])");
-        assert!(
-            unknown.is_err(),
-            "unknown notice IDs must fail deserialization"
-        );
-
-        catalog
-            .notices
-            .retain(|line| line.id != NoticeId::OldRelaySurveyLog);
-        let error = catalog
-            .validate_content()
-            .expect_err("a missing notice must fail loading");
-        assert!(error.contains(NoticeId::OldRelaySurveyLog.key()), "{error}");
-
-        let mut catalog = test_catalog();
-        let nemi = profile_mut(&mut catalog, NpcId::Nemi).clone();
-        catalog.profiles.push(nemi);
-        let error = catalog
-            .validate_content()
-            .expect_err("duplicate speaker profiles must fail loading");
-        assert!(error.contains("Duplicate") && error.contains("nemi"));
-
-        let mut catalog = test_catalog();
-        catalog.profiles.retain(|profile| profile.id != NpcId::Vey);
-        let error = catalog
-            .validate_references(shipped_references())
-            .expect_err("a missing speaker profile must fail loading");
-        assert!(error.contains("Missing") && error.contains("vey"));
-
-        let mut catalog = test_catalog();
-        let vey = profile_mut(&mut catalog, NpcId::Vey);
-        let speaker_name = vey.name.clone();
-        vey.id = NpcId::new("missing_speaker");
-        let error = catalog
-            .validate_references(shipped_references())
-            .expect_err("a profile for nobody must fail loading");
-        assert!(
-            error.contains(&format!("Speaker {speaker_name}"))
-                && error.contains("field id")
-                && error.contains("missing_speaker"),
-            "{error}"
-        );
-    }
-
-    #[test]
     fn queued_notices_follow_the_showing_one_in_order() {
         use bevy::ecs::system::RunSystemOnce;
 
@@ -2053,7 +1195,7 @@ mod tests {
             )"#,
         )
         .expect("fixture topic parses");
-        let Reply::Outcomes(outcomes) = topic.reply else {
+        let DialogueReply::Outcomes(outcomes) = topic.reply else {
             panic!("fixture topic uses outcomes");
         };
         let resolved = world
@@ -2133,7 +1275,12 @@ mod tests {
             )"#,
         )
         .expect("profile parses");
-        profile.validate_content().expect("item guard is valid");
+        DialogueCatalog {
+            profiles: vec![profile.clone()],
+            ..test_catalog()
+        }
+        .validate_content()
+        .expect("item guard is valid");
         let gate = profile.topics[0].requires_skill.expect("skill gate");
         let mut world = World::new();
         let items = crate::content::test_items().clone();
@@ -2174,7 +1321,8 @@ mod tests {
                     assert!(!journal.has_fact(crate::quest::TALKED_TO_NEMI));
                     skills.set_rank(gate.id, gate.minimum_rank);
                     let speaker = Speaker::new(NpcId::Nemi, AreaId::NivalisBasin, 0.0);
-                    let offered = profile.first_eligible_topic(
+                    let offered = first_eligible_topic(
+                        &profile,
                         &DialogueContextRef {
                             journal: &journal,
                             inventory,
@@ -2304,7 +1452,7 @@ mod tests {
     fn resolve_in(
         world: &mut World,
         player: Entity,
-        outcomes: &[rules::Outcome],
+        outcomes: &[DialogueOutcome],
         charm: PriceMultiplier,
     ) -> Option<String> {
         let skills = SkillRanks::default();
@@ -2399,11 +1547,11 @@ mod tests {
         ));
     }
 
-    fn authored_outcomes(authored: &str) -> Vec<rules::Outcome> {
-        let outcomes: Vec<rules::Outcome> =
+    fn authored_outcomes(authored: &str) -> Vec<DialogueOutcome> {
+        let outcomes: Vec<DialogueOutcome> =
             ron::from_str(authored).expect("fixture outcomes parse");
-        rules::validate_outcomes(&outcomes, &[]).expect("fixture outcomes are safe");
-        rules::validate_outcome_references(&outcomes, shipped_references(), NpcId::Nemi)
+        validate_outcomes(&outcomes, &[]).expect("fixture outcomes are safe");
+        validate_outcome_references(&outcomes, shipped_references(), NpcId::Nemi)
             .expect("fixture outcomes name catalogued content");
         outcomes
     }
@@ -2674,9 +1822,12 @@ mod tests {
             )"#,
         )
         .expect("profile parses");
-        profile
-            .validate_content()
-            .expect("fixture guards are valid");
+        DialogueCatalog {
+            profiles: vec![profile.clone()],
+            ..test_catalog()
+        }
+        .validate_content()
+        .expect("fixture guards are valid");
 
         let mut world = World::new();
         let items = crate::content::test_items().clone();
@@ -2780,7 +1931,7 @@ mod tests {
     }
 
     #[test]
-    fn charm_gated_topic_validates_and_formats_requirement() {
+    fn charm_gated_topic_formats_its_requirement_and_is_skipped_when_unmet() {
         let mut catalog = test_catalog();
         profile_mut(&mut catalog, NpcId::Nemi).topics = vec![
             Topic {
@@ -2790,7 +1941,7 @@ mod tests {
                 min_charm: Some(10),
                 requires_skill: None,
                 when: Vec::new(),
-                reply: Reply::Text("Fine, here is the truth.".to_owned()),
+                reply: DialogueReply::Text("Fine, here is the truth.".to_owned()),
             },
             Topic {
                 id: "route".to_owned(),
@@ -2799,7 +1950,7 @@ mod tests {
                 min_charm: None,
                 requires_skill: None,
                 when: Vec::new(),
-                reply: Reply::Text("Follow the blue lamps.".to_owned()),
+                reply: DialogueReply::Text("Follow the blue lamps.".to_owned()),
             },
         ];
         assert!(catalog.validate_content().is_ok());
@@ -2829,91 +1980,12 @@ mod tests {
             guards_hostile: false,
         };
         assert_eq!(
-            profile
-                .first_eligible_topic(&context, 9)
-                .map(|topic| topic.id.as_str()),
+            first_eligible_topic(profile, &context, 9).map(|topic| topic.id.as_str()),
             Some("route")
         );
         assert_eq!(
-            profile
-                .first_eligible_topic(&context, 10)
-                .map(|topic| topic.id.as_str()),
+            first_eligible_topic(profile, &context, 10).map(|topic| topic.id.as_str()),
             Some("persuade")
         );
-
-        profile_mut(&mut catalog, NpcId::Nemi).topics[0].min_charm = Some(0);
-        assert!(catalog.validate_content().is_err());
-        profile_mut(&mut catalog, NpcId::Nemi).topics[0].min_charm = Some(MAX_RANK + 1);
-        assert!(catalog.validate_content().is_err());
-    }
-
-    #[test]
-    fn rejects_hardcoded_quest_banners_in_dialogue_text() {
-        for (slot, sample, should_pass) in [
-            ("outcome", "Good work.\n\nQUEST STARTED / TEST", false),
-            ("outcome", "Well done.\n\nQUEST COMPLETE / TEST", false),
-            ("outcome", "Too late.\n\nquest failed / test", false),
-            ("outcome", "Notes saved.\n\nRECIPE LEARNED / BATTERY", false),
-            ("reply", "Keep moving.\n\nQUEST STARTED / TEST", false),
-            ("reply", "Done.\n\nQUEST COMPLETE / TEST", false),
-            ("reply", "Saved.\n\nrecipe learned / battery", false),
-            ("opening", "Listen.\n\nQUEST STARTED / TEST", false),
-            ("opening", "Listen.\n\nRECIPE LEARNED / TEST", false),
-            ("refusal", "Not now.\n\nQUEST FAILED / TEST", false),
-            ("refusal", "Not now.\n\nRECIPE LEARNED / TEST", false),
-            ("notice", "Alert.\n\nQUEST COMPLETE / TEST", false),
-            ("notice", "Alert.\n\nRECIPE LEARNED / TEST", false),
-            ("notice", "Clean text with no suffix.", true),
-        ] {
-            let mut catalog = test_catalog();
-            match slot {
-                "outcome" => {
-                    let topic = profile_mut(&mut catalog, NpcId::Nemi)
-                        .topics
-                        .iter_mut()
-                        .find(|topic| matches!(topic.reply, Reply::Outcomes(_)))
-                        .expect("outcome topic");
-                    if let Reply::Outcomes(outcomes) = &mut topic.reply {
-                        outcomes[0].text = sample.into();
-                    }
-                }
-                "reply" => {
-                    let topic = profile_mut(&mut catalog, NpcId::Nemi)
-                        .topics
-                        .iter_mut()
-                        .find(|topic| matches!(topic.reply, Reply::Text(_)))
-                        .expect("text reply topic");
-                    topic.reply = Reply::Text(sample.into());
-                }
-                "opening" => {
-                    profile_mut(&mut catalog, NpcId::Nemi).topics[0].opening = sample.into();
-                }
-                "refusal" => {
-                    profile_mut(&mut catalog, NpcId::Nemi).refusal = Some(sample.into());
-                }
-                "notice" => {
-                    catalog.notices[0].text = sample.into();
-                }
-                _ => unreachable!("unexpected slot {slot}"),
-            }
-            let result = catalog.validate_content();
-            assert_eq!(
-                result.is_ok(),
-                should_pass,
-                "slot={slot} sample={sample:?} result={result:?}"
-            );
-            if !should_pass {
-                let error = result.expect_err("expected banner rejection");
-                let expected = if sample.to_ascii_uppercase().contains("RECIPE LEARNED /") {
-                    "hardcodes recipe banner"
-                } else {
-                    "hardcodes quest banner"
-                };
-                assert!(
-                    error.contains(expected),
-                    "unexpected error for slot={slot} sample={sample:?}: {error}"
-                );
-            }
-        }
     }
 }

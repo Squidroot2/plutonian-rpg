@@ -911,8 +911,7 @@ pub(super) fn offered_topics(world: &World, npc: NpcId) -> Vec<String> {
         can_trade,
         guards_hostile,
     };
-    profile
-        .available_topics(&context)
+    dialogue::available_topics(profile, &context)
         .map(|topic| topic.id.clone())
         .collect()
 }

@@ -1,7 +1,8 @@
 //! Conversations and world notices.
 //!
-//! `dialogue` owns the authored catalog, the open conversation, and its input.
-//! `rules` owns the conditions and effects topics are authored with.
+//! `dialogue` owns topic selection, the open conversation, and its input.
+//! `rules` evaluates and applies the authored conditions and effects,
+//! whose definitions live in `plutonian-content`.
 mod dialogue;
 mod rules;
 pub use dialogue::*;
