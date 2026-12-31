@@ -9,7 +9,7 @@
         outpost_only: true,
         requires_beacon: true,
         depends_on: ["isera", "vey", "tovan", "orla"],
-        starts_when: [HasFact("accepted_greet_caravan")],
+        starts_when: [Predicate(HasFact("accepted_greet_caravan"))],
         first_objective: "greet_isera",
         objectives: [
             (
@@ -18,7 +18,7 @@
                 directions: "Find Isera in Nivalis now the caravan has parked and choose Greetings when you speak with him.",
                 transitions: [
                     (when: Event(Greeted("isera")), to: Objective("greet_vey")),
-                    (when: Remembered(Greeted("isera")), to: Objective("greet_vey"), credit_early: true),
+                    (when: Predicate(Remembered(Greeted("isera"))), to: Objective("greet_vey"), credit_early: true),
                 ],
             ),
             (
@@ -27,7 +27,7 @@
                 directions: "Find Vey in Nivalis now the caravan has parked and choose Greetings when you speak with him.",
                 transitions: [
                     (when: Event(Greeted("vey")), to: Objective("greet_tovan")),
-                    (when: Remembered(Greeted("vey")), to: Objective("greet_tovan"), credit_early: true),
+                    (when: Predicate(Remembered(Greeted("vey"))), to: Objective("greet_tovan"), credit_early: true),
                 ],
             ),
             (
@@ -36,7 +36,7 @@
                 directions: "Find Tovan in Nivalis now the caravan has parked and choose Greetings when you speak with him.",
                 transitions: [
                     (when: Event(Greeted("tovan")), to: Objective("greet_orla")),
-                    (when: Remembered(Greeted("tovan")), to: Objective("greet_orla"), credit_early: true),
+                    (when: Predicate(Remembered(Greeted("tovan"))), to: Objective("greet_orla"), credit_early: true),
                 ],
             ),
             (
@@ -45,7 +45,7 @@
                 directions: "Find Orla in Nivalis now the caravan has parked and choose Greetings when you speak with him.",
                 transitions: [
                     (when: Event(Greeted("orla")), to: Complete),
-                    (when: Remembered(Greeted("orla")), to: Complete, credit_early: true),
+                    (when: Predicate(Remembered(Greeted("orla"))), to: Complete, credit_early: true),
                 ],
             ),
         ],
@@ -59,7 +59,7 @@
         outpost_only: true,
         requires_beacon: true,
         depends_on: ["tovan"],
-        starts_when: [HasFact("accepted_tovan_mycelium")],
+        starts_when: [Predicate(HasFact("accepted_tovan_mycelium"))],
         first_objective: "bring_mycelium",
         objectives: [
             (
@@ -67,7 +67,7 @@
                 title: "Bring five Mycelium to Tovan",
                 carry_goal: Some((item: "mycelium", quantity: 5)),
                 directions: "Bring five Mycelium in your backpack to Tovan in the tall-roofed workshop southwest of the beacon. Hushcaps in the caverns respawn after six quiet days if you need more samples.",
-                transitions: [(when: HasFact("showed_tovan_mycelium"), to: Complete)],
+                transitions: [(when: Predicate(HasFact("showed_tovan_mycelium")), to: Complete)],
             ),
         ],
         completion: "Tovan examined and bought your five Mycelium samples, and opened his workshop supplies for trade.",
@@ -80,7 +80,7 @@
         outpost_only: true,
         requires_beacon: true,
         depends_on: ["tovan"],
-        starts_when: [HasFact("accepted_tovan_crafting")],
+        starts_when: [Predicate(HasFact("accepted_tovan_crafting"))],
         first_objective: "craft_potions",
         objectives: [
             (
@@ -93,7 +93,7 @@
                 id: "report_crafting",
                 title: "Report back to Tovan",
                 directions: "Tell Tovan you made the potions. They're yours to keep.",
-                transitions: [(when: HasFact("reported_tovan_crafting"), to: Complete)],
+                transitions: [(when: Predicate(HasFact("reported_tovan_crafting")), to: Complete)],
             ),
         ],
         completion: "You made your own healing potions and reported back to Tovan.",
@@ -106,7 +106,7 @@
         outpost_only: true,
         requires_beacon: true,
         depends_on: ["orla"],
-        starts_when: [HasFact("accepted_orla_cooking")],
+        starts_when: [Predicate(HasFact("accepted_orla_cooking"))],
         first_objective: "cook_braised_worm",
         objectives: [
             (
@@ -125,7 +125,7 @@
                 id: "report_cooking",
                 title: "Report back to Orla",
                 directions: "Tell Orla you tried the braised worm. Any dishes left over are yours to keep.",
-                transitions: [(when: HasFact("reported_orla_cooking"), to: Complete)],
+                transitions: [(when: Predicate(HasFact("reported_orla_cooking")), to: Complete)],
             ),
         ],
         completion: "You cooked and ate braised worm and told Orla how it turned out.",

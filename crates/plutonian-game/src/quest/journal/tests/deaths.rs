@@ -59,7 +59,9 @@ fn critical_untaken_quest_triggers_doom_without_journal_entry_when_depended_npc_
     let mut catalog = test_journal().catalog;
     catalog.quests_mut().push(quest_with_dependency(
         QuestId::new("tovan_critical"),
-        vec![Condition::HasFact(TALKED_TO_NEMI)],
+        vec![Condition::Predicate(QuestPredicate::HasFact(
+            TALKED_TO_NEMI,
+        ))],
         true,
     ));
     catalog.validate().expect("valid critical quest");

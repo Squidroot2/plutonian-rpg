@@ -2,8 +2,8 @@
 //! The journal that progresses them lives in gameplay.
 
 use crate::{
-    ContentId, FactCatalog, FactId, ItemKind, Items, LocationId, Locations, ModularCatalog, NpcId,
-    Npcs, Placements, Powers, QuestAction, QuestEvent, QuestPredicate, SourcePath,
+    ContentId, FactCatalog, FactId, ItemKind, Items, Locations, ModularCatalog, NpcId, Npcs,
+    Placements, Powers, QuestAction, QuestEvent, QuestPredicate, SourcePath,
     facts::validate_milestone_facts,
 };
 use serde::Deserialize;
@@ -77,13 +77,9 @@ pub struct DefeatRequirement {
 pub enum Condition {
     SessionStart,
     Action(QuestAction),
-    Occurred(QuestAction),
     Event(QuestEvent),
-    Remembered(QuestEvent),
-    HasFact(FactId),
-    LocationDiscovered(LocationId),
-    QuestCompleted(QuestId),
-    QuestFailed(QuestId),
+    /// A check of quest state or remembered history, re-evaluated
+    /// whenever the journal settles.
     Predicate(QuestPredicate),
     /// A fresh consumption of this edible item, recorded only after
     /// eating succeeds. Like `Crafted`, it counts only while its
@@ -112,44 +108,23 @@ pub enum Condition {
 impl Condition {
     fn is_persistent(&self) -> bool {
         matches!(self, Self::Predicate(_) | Self::Defeated { .. })
-            || self.legacy_predicate().is_some()
     }
 
     /// Whether this condition is settled history a quest may credit early:
-    /// a remembered form, or a defeat requirement whose window lets it be
+    /// a remembered leaf, or a defeat requirement whose window lets it be
     /// satisfied before its objective becomes current.
     fn is_history_leaf(&self) -> bool {
         match self {
             Self::Defeated { window, .. } => *window != DefeatWindow::CurrentObjective,
-            _ => self
-                .with_predicate(QuestPredicate::is_history_leaf)
-                .unwrap_or(false),
+            Self::Predicate(predicate) => predicate.is_history_leaf(),
+            _ => false,
         }
     }
 
-    pub fn with_predicate<T>(&self, use_predicate: impl FnOnce(&QuestPredicate) -> T) -> Option<T> {
-        match self {
-            Self::Predicate(predicate) => Some(use_predicate(predicate)),
-            legacy => legacy.legacy_predicate().as_ref().map(use_predicate),
-        }
-    }
-
-    /// Whether this condition is exactly `HasFact(fact)`, however it was written.
+    /// Whether this condition is exactly `Predicate(HasFact(fact))`. A boolean
+    /// group mentioning the fact does not promise that recording it is enough.
     pub fn is_fact(&self, fact: FactId) -> bool {
-        self.with_predicate(|predicate| *predicate == QuestPredicate::HasFact(fact))
-            .unwrap_or(false)
-    }
-
-    fn legacy_predicate(&self) -> Option<QuestPredicate> {
-        Some(match *self {
-            Self::Occurred(action) => QuestPredicate::Occurred(action),
-            Self::Remembered(event) => QuestPredicate::Remembered(event),
-            Self::HasFact(fact) => QuestPredicate::HasFact(fact),
-            Self::LocationDiscovered(location) => QuestPredicate::LocationDiscovered(location),
-            Self::QuestCompleted(id) => QuestPredicate::QuestCompleted(id),
-            Self::QuestFailed(id) => QuestPredicate::QuestFailed(id),
-            _ => return None,
-        })
+        matches!(self, Self::Predicate(QuestPredicate::HasFact(required)) if *required == fact)
     }
 }
 
@@ -455,10 +430,10 @@ impl QuestDefinition {
             }
         }
         for (field, condition) in self.conditions() {
-            if let Some(result) = condition.with_predicate(|predicate| {
-                predicate.validate_quests(&|id| ids.contains(&id) && id != self.id)
-            }) {
-                result.map_err(|error| format!("Quest {} field {field} {error}", self.id))?;
+            if let Condition::Predicate(predicate) = condition {
+                predicate
+                    .validate_quests(&|id| ids.contains(&id) && id != self.id)
+                    .map_err(|error| format!("Quest {} field {field} {error}", self.id))?;
             }
         }
 
@@ -667,11 +642,10 @@ impl QuestCatalog {
                     Condition::LearnedPower(power) | Condition::CastPower(power) => {
                         powers.get(power).map(|_| ())
                     }
-                    _ => condition
-                        .with_predicate(|predicate| {
-                            predicate.validate(self, npcs, facts, locations)
-                        })
-                        .unwrap_or(Ok(())),
+                    Condition::Predicate(ref predicate) => {
+                        predicate.validate(self, npcs, facts, locations)
+                    }
+                    _ => Ok(()),
                 };
                 result.map_err(|error| {
                     format!(

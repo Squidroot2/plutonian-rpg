@@ -340,7 +340,7 @@ mod tests {
             interrupts: [(on: AttackedNemi, reason: "Alpha interrupted.")],
             objectives: [
                 (id: "a_first", title: "Alpha first step", directions: "Alpha first directions.",
-                 transitions: [(when: HasFact("talked_to_nemi"), to: Objective("a_second"))]),
+                 transitions: [(when: Predicate(HasFact("talked_to_nemi")), to: Objective("a_second"))]),
                 (id: "a_second", title: "Alpha second step", directions: "Alpha second directions.",
                  transitions: [(when: Action(RecoveredCore), to: Complete)]),
             ],
@@ -364,7 +364,7 @@ mod tests {
             summary: "Gamma summary.",
             completion: "Gamma complete.",
             completion_xp: 10,
-            starts_when: [LocationDiscovered("worm_nest")],
+            starts_when: [Predicate(LocationDiscovered("worm_nest"))],
             first_objective: "g_only",
             objectives: [
                 (id: "g_only", title: "Gamma only step", directions: "Gamma directions.",
@@ -377,7 +377,7 @@ mod tests {
             summary: "Delta summary.",
             completion: "Delta complete.",
             completion_xp: 10,
-            starts_when: [LocationDiscovered("overlook")],
+            starts_when: [Predicate(LocationDiscovered("overlook"))],
             first_objective: "d_only",
             objectives: [
                 (id: "d_only", title: "Delta only step", directions: "Delta directions.",

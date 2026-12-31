@@ -67,7 +67,9 @@ fn immediately_resolving_quest(id: QuestId, to: Destination) -> QuestDefinition 
         depends_on: Vec::new(),
         critical: false,
         guard_hostility: None,
-        starts_when: vec![Condition::LocationDiscovered(ContentId::new("inn"))],
+        starts_when: vec![Condition::Predicate(QuestPredicate::LocationDiscovered(
+            ContentId::new("inn"),
+        ))],
         first_objective: "step".into(),
         interrupts: Vec::new(),
         objectives: vec![Objective {
@@ -76,7 +78,9 @@ fn immediately_resolving_quest(id: QuestId, to: Destination) -> QuestDefinition 
             directions: "Directions".into(),
             carry_goal: None,
             transitions: vec![Transition {
-                when: Condition::LocationDiscovered(ContentId::new("inn")),
+                when: Condition::Predicate(QuestPredicate::LocationDiscovered(ContentId::new(
+                    "inn",
+                ))),
                 to,
                 credit: true,
                 credit_early: false,
@@ -114,13 +118,17 @@ fn simultaneous_starts_track_in_catalog_order_and_evict_the_oldest() {
             ),
             tracking_quest(
                 QuestId::new("tracking_gamma"),
-                vec![Condition::LocationDiscovered(ContentId::new("inn"))],
+                vec![Condition::Predicate(QuestPredicate::LocationDiscovered(
+                    ContentId::new("inn"),
+                ))],
                 QuestAction::RanToBeacon,
                 QuestAction::EnteredWormNest,
             ),
             tracking_quest(
                 QuestId::new("tracking_delta"),
-                vec![Condition::LocationDiscovered(ContentId::new("inn"))],
+                vec![Condition::Predicate(QuestPredicate::LocationDiscovered(
+                    ContentId::new("inn"),
+                ))],
                 QuestAction::SightedBroodmother,
                 QuestAction::JumpedNarrowFissure,
             ),
@@ -174,7 +182,9 @@ fn tracking_a_fourth_quest_manually_evicts_the_oldest_tracked_quest() {
             ),
             tracking_quest(
                 QuestId::new("tracking_gamma"),
-                vec![Condition::LocationDiscovered(ContentId::new("inn"))],
+                vec![Condition::Predicate(QuestPredicate::LocationDiscovered(
+                    ContentId::new("inn"),
+                ))],
                 QuestAction::RanToBeacon,
                 QuestAction::EnteredWormNest,
             ),
@@ -321,13 +331,17 @@ fn auto_tracking_preference_only_affects_future_activations() {
         vec![
             tracking_quest(
                 QuestId::new("tracking_gamma"),
-                vec![Condition::LocationDiscovered(ContentId::new("inn"))],
+                vec![Condition::Predicate(QuestPredicate::LocationDiscovered(
+                    ContentId::new("inn"),
+                ))],
                 QuestAction::RanToBeacon,
                 QuestAction::EnteredWormNest,
             ),
             tracking_quest(
                 QuestId::new("tracking_delta"),
-                vec![Condition::HasFact(FactId::new("asked_about_waystones"))],
+                vec![Condition::Predicate(QuestPredicate::HasFact(FactId::new(
+                    "asked_about_waystones",
+                )))],
                 QuestAction::SightedBroodmother,
                 QuestAction::JumpedNarrowFissure,
             ),
@@ -411,7 +425,9 @@ fn objective_advancement_never_reorders_or_tracks_a_quest() {
     let mut untracked = journal_with_tracking_quests(
         vec![tracking_quest(
             QuestId::new("tracking_gamma"),
-            vec![Condition::LocationDiscovered(ContentId::new("inn"))],
+            vec![Condition::Predicate(QuestPredicate::LocationDiscovered(
+                ContentId::new("inn"),
+            ))],
             QuestAction::RanToBeacon,
             QuestAction::EnteredWormNest,
         )],
@@ -451,7 +467,9 @@ fn completion_removes_a_tracked_quest_without_backfilling() {
             ),
             tracking_quest(
                 QuestId::new("tracking_gamma"),
-                vec![Condition::LocationDiscovered(ContentId::new("inn"))],
+                vec![Condition::Predicate(QuestPredicate::LocationDiscovered(
+                    ContentId::new("inn"),
+                ))],
                 QuestAction::RanToBeacon,
                 QuestAction::EnteredWormNest,
             ),
@@ -645,7 +663,9 @@ fn a_manually_unchecked_quest_stays_unchecked_when_restored_with_auto_tracking_o
     let mut journal = journal_with_tracking_quests(
         vec![tracking_quest(
             QuestId::new("tracking_gamma"),
-            vec![Condition::LocationDiscovered(ContentId::new("inn"))],
+            vec![Condition::Predicate(QuestPredicate::LocationDiscovered(
+                ContentId::new("inn"),
+            ))],
             QuestAction::RanToBeacon,
             QuestAction::EnteredWormNest,
         )],

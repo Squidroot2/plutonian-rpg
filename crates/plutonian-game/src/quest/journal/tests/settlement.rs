@@ -38,9 +38,9 @@ fn a_death_predicate_settles_at_the_death_without_a_dependent_failure() {
 fn earlier_discoveries_settle_on_sync_without_repaying_xp() {
     let quest = defeat_fixture_quest(
         "after_discovery",
-        r#"LocationDiscovered("inn")"#,
+        r#"Predicate(LocationDiscovered("inn"))"#,
         r#"(id: "prep", title: "Prep", directions: "Go.",
-            transitions: [(when: LocationDiscovered("inn"), to: Complete)])"#,
+            transitions: [(when: Predicate(LocationDiscovered("inn")), to: Complete)])"#,
     );
     let id = quest.id;
 
@@ -187,7 +187,7 @@ fn early_credit_fixture_validates_and_settle_credits_before_activation() {
                 Destination::Objective("finish".into()),
             ),
             Transition {
-                when: Condition::Occurred(QuestAction::RecoveredCore),
+                when: Condition::Predicate(QuestPredicate::Occurred(QuestAction::RecoveredCore)),
                 to: Destination::Objective("finish".into()),
                 credit: true,
                 credit_early: true,
@@ -200,7 +200,7 @@ fn early_credit_fixture_validates_and_settle_credits_before_activation() {
             graph_objective(
                 "step",
                 vec![graph_transition(
-                    Condition::HasFact(TALKED_TO_NEMI),
+                    Condition::Predicate(QuestPredicate::HasFact(TALKED_TO_NEMI)),
                     Destination::Objective("recover".into()),
                 )],
             ),
@@ -208,7 +208,9 @@ fn early_credit_fixture_validates_and_settle_credits_before_activation() {
             graph_objective(
                 "finish",
                 vec![graph_transition(
-                    Condition::HasFact(FactId::new("returned_beacon_core")),
+                    Condition::Predicate(QuestPredicate::HasFact(FactId::new(
+                        "returned_beacon_core",
+                    ))),
                     Destination::Complete,
                 )],
             ),
@@ -341,5 +343,40 @@ fn a_one_drain_chain_settles_the_same_way_in_any_definition_order() {
         assert_eq!(restored.revision(), revision);
         assert_eq!(restored.take_completion_xp(), 0);
         assert!(restored.pending_transitions().is_empty());
+    }
+}
+
+#[test]
+fn only_a_direct_fact_predicate_counts_as_a_fact_trigger() {
+    let fact = FactId::new("fact_trigger");
+    for (check, direct) in [
+        (r#"HasFact("fact_trigger")"#, true),
+        (r#"All([HasFact("fact_trigger")])"#, false),
+        (r#"Any([HasFact("fact_trigger")])"#, false),
+    ] {
+        let quest = defeat_fixture_quest(
+            "trigger_fixture",
+            &format!("Predicate({check})"),
+            &format!(
+                r#"(id: "prep", title: "Prep", directions: "Go.",
+                    transitions: [(when: Predicate({check}), to: Complete)])"#
+            ),
+        );
+        let id = quest.id;
+        // The catalog answers are what dialogue validation reads.
+        let mut catalog = test_journal().catalog;
+        catalog.quests_mut().push(quest.clone());
+        assert_eq!(catalog.starts_on_fact(id, fact), direct, "{check}");
+        assert_eq!(catalog.awaits_fact(fact), direct, "{check}");
+
+        let mut journal = fixture_journal(vec![quest.clone()]);
+        assert_eq!(journal.can_start_on_fact(id, fact), direct, "{check}");
+
+        // Waiting on the fact: the same quest, started some other way.
+        let mut waiting = quest;
+        waiting.starts_when = vec![Condition::SessionStart];
+        journal = fixture_journal(vec![waiting]);
+        assert_eq!(journal.status(id), Some(QuestStatus::Active));
+        assert_eq!(journal.expects_fact(fact), direct, "{check}");
     }
 }

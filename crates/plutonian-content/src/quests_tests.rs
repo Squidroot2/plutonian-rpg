@@ -32,7 +32,9 @@ fn catalog_validates_shipped_definitions_and_rejects_invalid_ones() {
     let mut catalog = shipped.clone();
     catalog.0[1]
         .starts_when
-        .push(Condition::QuestCompleted(QuestId::new("missing")));
+        .push(Condition::Predicate(QuestPredicate::QuestCompleted(
+            QuestId::new("missing"),
+        )));
     let error = catalog.validate().expect_err("unknown ID");
     for needle in [catalog.0[1].id.key(), "starts_when", "missing"] {
         assert!(error.contains(needle), "{needle}: {error}");
@@ -87,7 +89,7 @@ fn location_and_food_references_fail_validation_by_name() {
             "unknown location",
             defeat_fixture_quest(
                 "bad_location",
-                r#"LocationDiscovered("nowhere")"#,
+                r#"Predicate(LocationDiscovered("nowhere"))"#,
                 r#"(id: "prep", title: "Prep", directions: "Go.",
                     transitions: [(when: Action(RanToBeacon), to: Complete)])"#,
             ),
@@ -262,33 +264,103 @@ fn predicate_defeat_references_require_a_defeat_objective() {
 }
 
 #[test]
-fn early_credit_requires_a_crediting_occurred_transition() {
-    let mut catalog = shipped_quests();
-    catalog.0[0].objectives[1].transitions[0].credit_early = true;
-    assert!(
-        catalog
-            .validate()
-            .expect_err("early credit requires an occurred transition")
-            .contains("credit_early")
-    );
+fn early_credit_is_limited_to_crediting_history_leaves() {
+    let edge = |when: &str, extra: &str| format!("(when: {when}, to: Complete{extra})");
+    let early = ", credit_early: true";
+    let defeat = |window: &str| format!(r#"Defeated(placements: ["place_a"], window: {window})"#);
+    let mut cases = vec![
+        (edge("Predicate(Occurred(RecoveredCore))", early), true),
+        (
+            edge(r#"Predicate(Remembered(Greeted("ilo")))"#, early),
+            true,
+        ),
+        (edge(r#"Predicate(HasFact("met_ilo"))"#, early), true),
+        (edge(r#"Predicate(LocationDiscovered("inn"))"#, early), true),
+        (edge(&defeat("Always"), early), true),
+        (edge(&defeat("FromQuestStart"), early), true),
+        (edge(&defeat("CurrentObjective"), early), false),
+        (
+            edge(r#"Predicate(All([HasFact("met_ilo")]))"#, early),
+            false,
+        ),
+        (
+            edge(r#"Predicate(Any([HasFact("met_ilo")]))"#, early),
+            false,
+        ),
+        (edge(r#"Predicate(Not(HasFact("met_ilo")))"#, early), false),
+        (edge(r#"Predicate(QuestCompleted("other"))"#, early), false),
+        (edge("Action(RecoveredCore)", early), false),
+    ];
+    let fact = r#"Predicate(HasFact("met_ilo"))"#;
+    cases.push((edge(fact, ", credit_early: true, credit: false"), false));
+    cases.push((
+        format!(r#"(when: {fact}, to: Fail("Lost"), credit_early: true)"#),
+        false,
+    ));
+    for (transition, legal) in cases {
+        let quest = defeat_fixture_quest(
+            "early",
+            "SessionStart",
+            &format!(
+                r#"(id: "prep", title: "Prep", directions: "Go.", transitions: [{transition}])"#
+            ),
+        );
+        let result = quest.validate(&BTreeSet::from([quest.id, QuestId::new("other")]));
+        if legal {
+            result.unwrap_or_else(|error| panic!("{transition}: {error}"));
+        } else {
+            let error = result.expect_err(&transition);
+            assert!(error.contains("credit_early"), "{transition}: {error}");
+        }
+    }
+}
 
-    catalog.0[0].objectives[1].transitions[0].credit_early = false;
-    catalog.0[0].objectives[1].transitions[1].credit = false;
-    assert!(
-        catalog
-            .validate()
-            .expect_err("early credit requires a transition that grants credit")
-            .contains("credit_early")
-    );
+#[test]
+fn history_checks_must_be_written_as_predicates() {
+    for check in [
+        "Occurred(RecoveredCore)",
+        r#"Remembered(Greeted("nemi"))"#,
+        r#"HasFact("talked_to_nemi")"#,
+        r#"LocationDiscovered("inn")"#,
+        r#"QuestCompleted("last_light")"#,
+        r#"QuestFailed("last_light")"#,
+    ] {
+        let direct = format!("(when: {check}, to: Complete)");
+        ron::from_str::<crate::Transition>(&direct)
+            .err()
+            .unwrap_or_else(|| panic!("{check} must be rejected"));
+        let explicit = format!("Predicate({check})");
+        let catalog = assemble(vec![
+            shipped_quests(),
+            module("quests/explicit.quest.ron", "explicit", &explicit),
+        ])
+        .expect("the explicit form assembles");
+        check_references(&catalog).unwrap_or_else(|error| panic!("{explicit}: {error}"));
+    }
+}
 
-    catalog.0[0].objectives[1].transitions[1].credit = true;
-    catalog.0[0].objectives[1].transitions[1].to = Destination::Fail("Example outcome".into());
-    assert!(
-        catalog
-            .validate()
-            .expect_err("a failure transition cannot grant early credit")
-            .contains("credit_early")
-    );
+#[test]
+fn predicate_mistakes_fail_at_their_source_and_field() {
+    for (when, needle) in [
+        (r#"Predicate(QuestCompleted("subject"))"#, "QuestCompleted"),
+        (r#"LearnedPower("missing_power")"#, "missing_power"),
+        (r#"CastPower("missing_power")"#, "missing_power"),
+    ] {
+        let result = assemble(vec![
+            shipped_quests(),
+            module("quests/bad.quest.ron", "subject", when),
+        ])
+        .and_then(|catalog| check_references(&catalog));
+        let error = result.expect_err(when);
+        for needle in [
+            "quests/bad.quest.ron",
+            "subject",
+            "objectives.wait.transitions.when",
+            needle,
+        ] {
+            assert!(error.contains(needle), "{when}: {needle}: {error}");
+        }
+    }
 }
 
 /// A quest whose objectives only loop, with no terminal transition.
@@ -299,7 +371,7 @@ fn graph_loop_quest() -> QuestDefinition {
             graph_objective(
                 "step",
                 vec![graph_transition(
-                    Condition::HasFact(TALKED_TO_NEMI),
+                    Condition::Predicate(QuestPredicate::HasFact(TALKED_TO_NEMI)),
                     Destination::Objective("loop".into()),
                 )],
             ),
@@ -329,7 +401,7 @@ fn disconnected_objectives_and_entered_traps_are_rejected_structurally() {
             graph_objective(
                 "step",
                 vec![graph_transition(
-                    Condition::HasFact(TALKED_TO_NEMI),
+                    Condition::Predicate(QuestPredicate::HasFact(TALKED_TO_NEMI)),
                     Destination::Complete,
                 )],
             ),
@@ -356,7 +428,7 @@ fn disconnected_objectives_and_entered_traps_are_rejected_structurally() {
             graph_objective(
                 "step",
                 vec![graph_transition(
-                    Condition::HasFact(TALKED_TO_NEMI),
+                    Condition::Predicate(QuestPredicate::HasFact(TALKED_TO_NEMI)),
                     Destination::Complete,
                 )],
             ),
@@ -392,7 +464,7 @@ fn disconnected_objectives_and_entered_traps_are_rejected_structurally() {
             graph_objective(
                 "step",
                 vec![graph_transition(
-                    Condition::HasFact(TALKED_TO_NEMI),
+                    Condition::Predicate(QuestPredicate::HasFact(TALKED_TO_NEMI)),
                     Destination::Objective("loop_a".into()),
                 )],
             ),
@@ -431,7 +503,7 @@ fn branching_looping_and_universally_exitable_quests_keep_legal_exits() {
                 "step",
                 vec![
                     graph_transition(
-                        Condition::HasFact(TALKED_TO_NEMI),
+                        Condition::Predicate(QuestPredicate::HasFact(TALKED_TO_NEMI)),
                         Destination::Objective("mid".into()),
                     ),
                     graph_transition(
@@ -466,7 +538,7 @@ fn branching_looping_and_universally_exitable_quests_keep_legal_exits() {
             graph_objective(
                 "step",
                 vec![graph_transition(
-                    Condition::HasFact(TALKED_TO_NEMI),
+                    Condition::Predicate(QuestPredicate::HasFact(TALKED_TO_NEMI)),
                     Destination::Objective("loop".into()),
                 )],
             ),
@@ -539,8 +611,11 @@ fn module(path: &str, id: &str, when: &str) -> QuestCatalog {
 #[test]
 fn references_across_modules_resolve_forward_and_reject_missing_facts() {
     for (when, expected) in [
-        (r#"QuestCompleted("later")"#, None),
-        (r#"HasFact("never_declared")"#, Some("never_declared")),
+        (r#"Predicate(QuestCompleted("later"))"#, None),
+        (
+            r#"Predicate(HasFact("never_declared"))"#,
+            Some("never_declared"),
+        ),
     ] {
         let catalog = assemble(vec![
             shipped_quests(),
@@ -568,7 +643,7 @@ fn a_cycle_of_persistent_transitions_is_rejected() {
             graph_objective(
                 "first",
                 vec![graph_transition(
-                    Condition::HasFact(FactId::new("one")),
+                    Condition::Predicate(QuestPredicate::HasFact(FactId::new("one"))),
                     Destination::Objective("second".into()),
                 )],
             ),
@@ -576,7 +651,7 @@ fn a_cycle_of_persistent_transitions_is_rejected() {
                 "second",
                 vec![
                     graph_transition(
-                        Condition::HasFact(FactId::new("two")),
+                        Condition::Predicate(QuestPredicate::HasFact(FactId::new("two"))),
                         Destination::Objective("first".into()),
                     ),
                     graph_transition(
