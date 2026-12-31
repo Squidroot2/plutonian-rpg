@@ -554,23 +554,14 @@ The game enables it.
 Parsing and diagnostics never depend on it,
 so no rule may be written behind that feature.
 
-### Isolated validation in CI
+### Keeping it engine-free
 
-A workspace build unifies features,
-so it can succeed while the validator has quietly regained a gameplay or engine dependency.
-The `Catalog validation` job checks the two packages on their own:
+`plutonian-content` and `plutonian-validate` should not depend on the game or engine crates,
+so authoring stays quick to build and needs no desktop libraries.
+CI does not check this, so watch for it when reviewing changes to either `Cargo.toml`.
+To test the two crates on their own:
 
 ```sh
-python3 scripts/catalog/check_dependency_graph.py
 cargo test --locked -p plutonian-content
 cargo test --locked -p plutonian-validate
-cargo run --locked -p plutonian-validate
 ```
-
-The graph check reads the normal, build and dev dependencies of each package.
-It rejects other workspace packages and the engine, rendering, windowing, audio and navigation crates it lists.
-It sees only default features and the host platform's dependencies (Linux in CI),
-and it rejects engine crates by name,
-so a new kind of engine dependency must be added to the script.
-To find what pulls in a rejected crate, run
-`cargo tree --locked -p <package> -i <name>`.

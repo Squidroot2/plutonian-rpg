@@ -246,8 +246,6 @@ Reject ambiguous writers instead of relying on system execution order.
 The game and [offline validator](../../crates/plutonian-validate/src/main.rs) use the same composition and validation rules.
 [`plutonian-content`](../../crates/plutonian-content/src/validation.rs) owns them,
 so the validator builds without the game or its engine.
-CI holds it to that,
-as described under [isolated validation](../contributing/content_authoring.md#isolated-validation-in-ci).
 Tools selecting only part of the data must include the dependencies needed to resolve it.
 Collect definitions before checking references so forward references work.
 Check kinds, ownership, capabilities, condition contexts and effect guards before publishing the catalog.

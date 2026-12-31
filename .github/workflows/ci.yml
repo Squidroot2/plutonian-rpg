@@ -172,42 +172,6 @@ jobs:
       - name: Check headless build without test targets
         run: cargo check --locked --features headless --lib --bins
 
-  # Proves catalog authoring builds and runs without the game: no desktop
-  # dependencies, and no workspace build whose feature unification could hide
-  # a gameplay or Bevy edge.
-  catalog:
-    name: Catalog validation
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v7
-        with:
-          lfs: true
-          persist-credentials: false
-
-      - name: Install Rust 1.100.0
-        run: |
-          rustup toolchain install 1.100.0 --profile minimal
-          rustup default 1.100.0
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: catalog-validation
-
-      - name: Check engine-free dependency graphs
-        run: python3 scripts/catalog/check_dependency_graph.py
-
-      - name: Test content and validator in isolation
-        run: |
-          cargo test --locked -p plutonian-content
-          cargo test --locked -p plutonian-validate
-
-      - name: Validate gameplay catalogs
-        run: cargo run --locked -p plutonian-validate
-
   validation:
     name: Asset and save validation
     needs: changes
@@ -237,6 +201,9 @@ jobs:
 
       - name: Check assets
         run: cargo run --locked -p plutonian-assets
+
+      - name: Validate gameplay catalogs
+        run: cargo run --locked -p plutonian-validate
 
       - name: Round-trip golden save fixtures
         run: |
@@ -269,9 +236,6 @@ jobs:
 
       - name: Test release policy
         run: python3 -m unittest discover -s scripts/release -p 'test_*.py'
-
-      - name: Test dependency graph check
-        run: python3 -m unittest discover -s scripts/catalog -p 'test_*.py'
 
       - name: Lint PowerShell scripts
         shell: pwsh

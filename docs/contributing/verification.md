@@ -15,10 +15,6 @@ cargo test --locked                                                 # Unit and h
 cargo test --locked -p plutonian-game                               # Gameplay crate unit tests only
 cargo test --locked -p plutonian-ui --features diagnostics --lib settings # Diagnostics overlay tests
 cargo run --locked -p plutonian-validate                            # Gameplay catalog validation
-python3 scripts/catalog/check_dependency_graph.py                   # Content and validator stay engine-free
-cargo test --locked -p plutonian-content                            # Content tests without the game or engine
-cargo test --locked -p plutonian-validate                           # Validator tests without the game or engine
-python3 -m unittest discover -s scripts/catalog -p 'test_*.py'      # Dependency graph check tests
 cargo run --locked -p plutonian-save -- schema                      # Save schema check
 cargo run --locked -p plutonian-assets                              # GLB, rig, and asset contract validation
 cargo run --locked --features headless --bin plutonian-navmesh -- build  # Generate prebuilt .nav files under assets/navmesh/
@@ -51,11 +47,9 @@ pwsh scripts/smoke.ps1 console
 ```
 
 CI builds and tests Ubuntu and Windows in parallel for non-Markdown changes.
-On Ubuntu, build/test, formatting/Clippy, catalog validation, asset/save validation, and script checks
-(Ruff, release-policy and dependency-graph tests, PSScriptAnalyzer, Pyright) run as separate parallel jobs,
+On Ubuntu, build/test, formatting/Clippy, asset/save validation, and script checks
+(Ruff, release-policy tests, PSScriptAnalyzer, Pyright) run as separate parallel jobs,
 so each reports its own failures without waiting on the others.
-The catalog job installs no desktop dependencies and builds only `plutonian-content` and `plutonian-validate`
-(see [isolated validation](content_authoring.md#isolated-validation-in-ci)).
 Markdown-only changes run only the Markdown link check.
 Windows GPU smoke scenarios run manually.
 See [coding standards](coding-standards.md) for testing principles,
