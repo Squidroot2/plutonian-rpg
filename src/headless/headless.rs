@@ -1287,11 +1287,12 @@ pub(super) fn assert_pickup_grounded(
 
 /// The grounded position must match the terrain its area is built from
 /// where that terrain has a known elevation or a named locator:
-/// the cavern chamber floor, the South Basin shelf,
-/// or the worm nest hollow.
-/// The remaining areas — the outpost's varied elevations and the Old
-/// Relay's walkable levels — are placed by the resting and walkable
-/// checks in the caller alone.
+/// the cavern chamber floor, the worm nest hollow, the Inn Cellar floors,
+/// the abbey's pass-to-hall range, or the Trapper's camp floor.
+/// The Old Relay's walkable levels and the rest of Nivalis Basin — the
+/// outpost, where floors sit at several elevations (ice, decks, and
+/// mattresses) — carry no band here, so the resting and walkable checks
+/// in the caller are their area check.
 fn assert_pickup_on_area_ground(
     id: crate::content::ContentId,
     area: AreaId,

@@ -199,9 +199,10 @@ fn relay_entry_effect_waits_for_a_clear_landing_and_survives_retry() {
     // Requests made while this transfer is busy cannot replace its effect.
     super::use_portal(&mut app, AreaId::NivalisBasin, "hatch");
     // The temporary blocker hangs from the resolved landing probe by one
-    // standing player capsule, so its span keeps overlapping the arrival
-    // capsule — which stands on whatever ground the probe finds below it —
-    // without the test copying the Relay's floor height.
+    // standing player capsule. Its 3 m span then still overlaps the arrival
+    // capsule — which stands on the ground the probe finds below it — for
+    // any probe authored less than two standing capsules (3.6 m) above that
+    // ground, so no Relay floor height is copied into the test.
     let blocked_landing = landing_world(app.world(), AreaId::NivalisBasin, "hatch")
         - Vec3::Y
             * (PLAYER_GROUND_OFFSET + PLAYER_COLLIDER_LENGTH / 2.0 + PLUTONIAN_COLLIDER_RADIUS_M);
@@ -1414,17 +1415,22 @@ fn shifted_relay_gate_restores_mid_animation_without_accumulating_lift() {
     assert_eq!(gate_passage(app.world_mut()), Some(gate));
 
     super::use_dungeon(&mut app, DungeonTarget::Switch);
-    // A bounded wait saves while the gate is moving but still blocking and
-    // combat has settled, so how far the lift has travelled by then never
-    // restates the gate's tuning here.
+    // A bounded wait saves once the gate is moving and combat has settled;
+    // the still-blocking precondition is asserted at the save frame, so a
+    // failure names it instead of a generic step budget. How far the lift
+    // has travelled by then never restates the gate's tuning here.
     step_until(&mut app, 200, |world| {
         *world.resource::<crate::combat::CombatState>() == crate::combat::CombatState::Clear
-            && gate_passage(world) == Some(gate)
             && world
                 .query_filtered::<&Transform, With<ArchiveGate>>()
                 .single(world)
                 .is_ok_and(|pose| pose.translation.y > closed.y)
     });
+    assert_eq!(
+        gate_passage(app.world_mut()),
+        Some(gate),
+        "the mid-animation gate must still block the capsule before the bed save"
+    );
     let (_, saved) = archive_gate_pose(&mut app);
     assert!(
         saved.y > closed.y && !app.world().resource::<DungeonProgress>().gate_open(),
