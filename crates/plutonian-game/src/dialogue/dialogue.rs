@@ -71,7 +71,11 @@ pub(crate) fn interrupt_on_player_hit(
 /// an unvalidated catalog with no match also decides available.
 pub fn inn_bed_refusal(catalog: &DialogueCatalog, journal: &QuestJournal) -> Option<NoticeId> {
     for refusal in &catalog.bed_refusals {
-        if refusal.when.as_ref().is_none_or(|when| journal.holds(when)) {
+        if refusal
+            .when
+            .as_ref()
+            .is_none_or(|when| crate::quest::predicate::holds(when, journal))
+        {
             return match refusal.outcome {
                 BedRefusalOutcome::Refuse(notice) => Some(notice),
                 BedRefusalOutcome::Available => None,
@@ -719,8 +723,10 @@ pub fn choose_shipped_topic(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_app::{STEP, base_app, finish_app};
     use crate::{
-        content::ContentId,
+        content::{ContentId, WorldRules, composition},
+        crossing::{AuditorDoor, auditor_door_closed, auditor_door_open, sync_auditor_door},
         inventory::ItemKind,
         quest::{
             FactCatalog, FactId, INN_INFESTATION, INN_INFESTATION_CELLAR_OBJECTIVE,
@@ -728,7 +734,8 @@ mod tests {
         },
     };
     use plutonian_content::{
-        DialogueCondition, DialogueOutcome, validate_outcome_references, validate_outcomes,
+        DialogueCondition, DialogueOutcome, test_support::defeat_fixture_quest,
+        validate_outcome_references, validate_outcomes,
     };
 
     fn shipped_references() -> DialogueReferences<'static> {
@@ -1994,5 +2001,90 @@ mod tests {
             first_eligible_topic(profile, &context, 10).map(|topic| topic.id.as_str()),
             Some("persuade")
         );
+    }
+
+    #[test]
+    fn quest_dialogue_bed_and_world_rules_agree_on_one_predicate() {
+        let authored = r#"All([HasFact("accepted_waystone_repair"), Not(Occurred(AuditorAtInn))])"#;
+        let predicate: crate::quest::QuestPredicate =
+            ron::from_str(authored).expect("predicate parses");
+
+        let mut quests = composition::shipped::<QuestCatalog>();
+        let quest = defeat_fixture_quest(
+            "predicate_consumer",
+            "SessionStart",
+            &format!(
+                r#"(id: "prep", title: "Wait", directions: "Wait.",
+                    transitions: [(when: Predicate({authored}), to: Complete)])"#
+            ),
+        );
+        let id = quest.id;
+        quests.quests_mut().push(quest);
+        let journal =
+            QuestJournal::new_with_auto_track(quests, crate::world::WorldLayout::Campaign, true);
+
+        let conditions = [DialogueCondition::Predicate(predicate.clone())];
+        // One refusal ahead of the unconditional fallback.
+        let notice = NoticeId::InnBedTalkToKeeper;
+        let mut bed = test_catalog();
+        let last = bed.bed_refusals.len() - 1;
+        bed.bed_refusals.drain(1..last);
+        bed.bed_refusals[0].when = Some(predicate);
+        bed.bed_refusals[0].outcome = BedRefusalOutcome::Refuse(notice);
+
+        let rules: WorldRules = ron::from_str(&format!(
+            r#"[(id: "door", when: {authored}, applies: AuditorDoorOpen)]"#
+        ))
+        .expect("world rule parses");
+        let mut app = base_app(STEP);
+        app.insert_resource(rules)
+            .insert_resource(journal)
+            .add_systems(Update, sync_auditor_door);
+        let door = app
+            .world_mut()
+            .spawn((
+                AuditorDoor,
+                Transform::from_translation(auditor_door_closed()),
+            ))
+            .id();
+        finish_app(&mut app, 1);
+
+        for expected in [false, true] {
+            if expected {
+                app.world_mut()
+                    .resource_mut::<QuestJournal>()
+                    .record_fact(crate::quest::FactId::new("accepted_waystone_repair"));
+                app.update();
+            }
+            let journal = app.world().resource::<QuestJournal>();
+            let context = DialogueContextRef {
+                journal,
+                inventory: &Inventory::default(),
+                items: crate::content::test_items(),
+                skills: &SkillRanks::default(),
+                known_powers: &KnownPowers::default(),
+                order_rank: OrderRank::None,
+                background: None,
+                can_trade: false,
+                guards_hostile: false,
+            };
+            assert_eq!(journal.is_complete(id), expected, "quest");
+            assert_eq!(
+                super::super::rules::all_hold(&conditions, &context),
+                expected,
+                "dialogue"
+            );
+            assert_eq!(
+                inn_bed_refusal(&bed, journal),
+                expected.then_some(notice),
+                "inn bed"
+            );
+            let position = app
+                .world()
+                .get::<Transform>(door)
+                .expect("door transform")
+                .translation;
+            assert_eq!(position == auditor_door_open(), expected, "world rule");
+        }
     }
 }

@@ -272,7 +272,7 @@ pub(crate) fn sync_auditor_door(
         return;
     }
     let desired = match rules.auditor_door_rule() {
-        Some(rule) if journal.holds(rule.when()) => auditor_door_open(),
+        Some(rule) if crate::quest::predicate::holds(rule.when(), &journal) => auditor_door_open(),
         _ => auditor_door_closed(),
     };
     for mut door in &mut doors {
