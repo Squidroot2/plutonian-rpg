@@ -9,7 +9,8 @@ pub(crate) fn add_ui_layout(app: &mut App) {
         bevy::text::TextPlugin,
         bevy::camera::visibility::VisibilityPlugin,
     ))
-    .init_asset::<Font>()
+    // Keep TextPlugin's default font: calling init_asset::<Font>() after it
+    // replaces Assets<Font> with an empty store, making every Text measure 0x0.
     .init_asset::<bevy::image::Image>()
     .init_asset::<bevy::image::TextureAtlasLayout>()
     .init_resource::<bevy::input::touch::Touches>()
