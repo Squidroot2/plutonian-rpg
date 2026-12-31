@@ -44,7 +44,9 @@ pub mod shots;
 pub mod sim;
 #[cfg(feature = "smoke")]
 mod smoke;
-use bevy::window::{PresentMode, WindowMode, WindowResizeConstraints};
+#[cfg(test)]
+use bevy::window::{PresentMode, PrimaryWindow};
+use bevy::window::{WindowMode, WindowResizeConstraints};
 use bevy::{asset::io::AssetSourceBuilder, prelude::*, render::RenderPlugin};
 pub(crate) use plutonian_ui as ui;
 
@@ -152,12 +154,18 @@ pub fn run(options: Options) {
     let uncapped = bench || residency || population;
     // Every run of a benchmark that compares frame times draws the same number of pixels.
     let fixed_size = residency || population;
+    let settings = ui::settings::SettingsPlugin::load(
+        smoke,
+        config_dir,
+        diagnostics,
+        uncapped.then_some(false),
+    );
     let mode = if windowed {
         WindowMode::Windowed
     } else {
         ui::settings::FULLSCREEN_MODE
     };
-    let present_mode = initial_present_mode(uncapped, smoke, config_dir.as_deref());
+    let present_mode = settings.initial_present_mode();
 
     let mut app = App::new();
     add_desktop_rendering(
@@ -193,10 +201,8 @@ pub fn run(options: Options) {
             smoke,
             directory: save_dir,
         },
-        config_dir,
+        settings,
         CombatAudio::Enabled,
-        diagnostics && !smoke,
-        uncapped.then_some(false),
     );
     #[cfg(feature = "smoke")]
     if residency {
@@ -218,23 +224,6 @@ pub fn run(options: Options) {
         });
     }
     app.run();
-}
-
-/// The present mode a fresh window starts with: the benchmark always runs
-/// uncapped, and every other run honors the loaded config's VSync setting
-/// (smoke runs load their isolated config, so they see the default).
-fn initial_present_mode(
-    bench: bool,
-    smoke: bool,
-    config_dir: Option<&std::path::Path>,
-) -> PresentMode {
-    if bench {
-        PresentMode::AutoNoVsync
-    } else {
-        let config_path =
-            config::select_config_file(smoke, config_dir.map(std::path::Path::to_path_buf));
-        ui::settings::vsync_present_mode(config::load_vsync(config_path.as_deref()))
-    }
 }
 
 pub fn add_desktop_rendering(app: &mut App, window: Window, render: RenderPlugin) {
@@ -264,12 +253,10 @@ pub fn add_desktop_rendering(app: &mut App, window: Window, render: RenderPlugin
 fn add_game_plugins(
     app: &mut App,
     save_plugin: save::SavePlugin,
-    config_dir: Option<std::path::PathBuf>,
+    settings: ui::settings::SettingsPlugin,
     combat_audio: CombatAudio,
-    diagnostics: bool,
-    vsync_override: Option<bool>,
 ) {
-    let settings_smoke = save_plugin.smoke;
+    let smoke = save_plugin.smoke;
     app.add_plugins(content::ContentPlugin)
         .add_plugins((
             avian3d::prelude::PhysicsPlugins::default(),
@@ -320,12 +307,7 @@ fn add_game_plugins(
                     app.add_plugins(combat_audio::CombatAudioPlugin);
                 }
             },
-            ui::settings::SettingsPlugin {
-                smoke: settings_smoke,
-                diagnostics,
-                directory: config_dir,
-                vsync_override,
-            },
+            settings,
             enemy::EnemyPlugin,
             attributes::AttributesPlugin,
             experience::ExperiencePlugin,
@@ -351,7 +333,7 @@ fn add_game_plugins(
         .add_plugins(npc_route::NpcRoutePlugin)
         .add_plugins(simulation_level::SimulationLevelPlugin)
         .add_plugins(lantern::LanternPlugin);
-    if !settings_smoke {
+    if !smoke {
         app.insert_resource(navigation::NavigationMeshes::with_stores(
             Some(navigation::shipped_dir()),
             navigation::player_cache_dir(),
@@ -408,15 +390,116 @@ mod tests {
         let dir = TestDirectory::new();
         dir.write_config("vsync = true\n");
         assert_eq!(
-            initial_present_mode(true, true, Some(dir.path())),
+            ui::settings::SettingsPlugin::load(
+                true,
+                Some(dir.path().to_path_buf()),
+                false,
+                Some(false),
+            )
+            .initial_present_mode(),
             PresentMode::AutoNoVsync,
             "the benchmark runs uncapped whatever the config says"
         );
         dir.write_config("vsync = false\n");
         assert_eq!(
-            initial_present_mode(false, true, Some(dir.path())),
+            ui::settings::SettingsPlugin::load(true, Some(dir.path().to_path_buf()), false, None,)
+                .initial_present_mode(),
             PresentMode::AutoVsync,
             "smoke runs load their isolated config, never the supplied directory"
+        );
+    }
+
+    #[test]
+    fn initial_present_mode_keeps_prepared_settings_in_sync() {
+        use crate::controls::{Binding, Control, KeybindSlot, Keybinds};
+
+        let dir = TestDirectory::new();
+        let file = config::ConfigFile(Some(dir.path().join(CONFIG_FILE_NAME)));
+        file.save_vsync(true);
+        let mut original_bindings = Keybinds::default();
+        original_bindings
+            .assign(
+                Control::Forward,
+                KeybindSlot::Primary,
+                Binding::Key(KeyCode::F12),
+            )
+            .expect("an unused initial binding");
+        file.save(&original_bindings);
+        let original_document =
+            fs::read(file.0.as_ref().expect("configured file")).expect("read initial config");
+
+        let launch = |settings: ui::settings::SettingsPlugin, present_mode: PresentMode| {
+            let mut app = App::new();
+            app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin, settings))
+                .insert_state(GameState::Paused)
+                .init_resource::<ButtonInput<KeyCode>>()
+                .init_resource::<ButtonInput<MouseButton>>();
+            let window = app
+                .world_mut()
+                .spawn((
+                    Window {
+                        present_mode,
+                        ..default()
+                    },
+                    PrimaryWindow,
+                ))
+                .id();
+            let bindings = app.world().resource::<Keybinds>().clone();
+            app.update();
+            let applied_present_mode = app
+                .world()
+                .get::<Window>(window)
+                .expect("the primary window")
+                .present_mode;
+            (applied_present_mode, bindings)
+        };
+
+        let prepared =
+            ui::settings::SettingsPlugin::load(false, Some(dir.path().to_path_buf()), false, None);
+        let window_mode = prepared.initial_present_mode();
+        assert_eq!(window_mode, PresentMode::AutoVsync);
+        assert_eq!(
+            fs::read(file.0.as_ref().expect("configured file")).expect("config after startup"),
+            original_document,
+            "preparing the startup snapshot leaves the config untouched"
+        );
+
+        // The window has chosen its mode, but SettingsPlugin has not yet been
+        // installed. The prepared values must survive edits in this interval.
+        file.save_vsync(false);
+        let mut updated_bindings = Keybinds::default();
+        updated_bindings
+            .assign(
+                Control::Forward,
+                KeybindSlot::Primary,
+                Binding::Key(KeyCode::F11),
+            )
+            .expect("an unused updated binding");
+        file.save(&updated_bindings);
+        let document_before_plugin =
+            fs::read(file.0.as_ref().expect("configured file")).expect("read updated config");
+
+        let (first_frame_mode, bindings) = launch(prepared, window_mode);
+        assert_eq!(first_frame_mode, window_mode);
+        assert_eq!(
+            bindings.get(Control::Forward),
+            Some(Binding::Key(KeyCode::F12))
+        );
+        assert_eq!(
+            fs::read(file.0.as_ref().expect("configured file")).expect("config after plugin"),
+            document_before_plugin,
+            "ordinary startup leaves the config untouched"
+        );
+
+        let fresh =
+            ui::settings::SettingsPlugin::load(false, Some(dir.path().to_path_buf()), false, None);
+        let window_mode = fresh.initial_present_mode();
+        let (first_frame_mode, bindings) = launch(fresh, window_mode);
+        assert_eq!(window_mode, PresentMode::AutoNoVsync);
+        assert_eq!(first_frame_mode, window_mode);
+        assert_eq!(
+            bindings.get(Control::Forward),
+            Some(Binding::Key(KeyCode::F11))
         );
     }
 }

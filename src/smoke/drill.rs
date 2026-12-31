@@ -23,12 +23,13 @@ use super::{
     inventory::pointer_click,
     world::{TENT_APPROACH, assert_bed_menu_offers_save, assert_checkpoint_bed, at_bed, defeat},
 };
+use crate::guard::guard_home;
 use crate::{
     GameState,
     camera::Orbit,
     combat::{Dead, Hit},
     combat_feedback::DeathAnimation,
-    config::{ConfigFile, load_keybinds, load_tutorials},
+    config::ConfigFile,
     content::{NpcId, Placements},
     controls::{Binding, Control, KeybindCategory, KeybindSlot, Keybinds},
     dialogue::{Dialogue, DialogueCatalog, Page, Screen},
@@ -759,9 +760,7 @@ fn talk_stand_point(ctx: &DrillContext, who: TalkWho) -> Vec2 {
     match who {
         TalkWho::NemiHelp => ctx.nemi.translation.xz() + Vec2::new(0.0, 1.6),
         TalkWho::OrrenAccept | TalkWho::OrrenReport => {
-            ctx.placements
-                .guard_post(GuardPost::East)
-                .home()
+            guard_home(ctx.placements.guard_post(GuardPost::East))
                 .translation
                 .xz()
                 + Vec2::new(1.2, 0.0)
@@ -1670,7 +1669,10 @@ fn verify_trip_a_rebind(
         "Jump must be rebound to the chosen key"
     );
     assert_eq!(
-        load_keybinds(config.0.as_deref()).get(Control::Jump),
+        ConfigFile(config.0.clone())
+            .load()
+            .keybinds
+            .get(Control::Jump),
         Some(Binding::Key(REBOUND_JUMP_KEY)),
         "the rebound Jump key must persist to the isolated config"
     );
@@ -1735,7 +1737,7 @@ fn drive_trip_a_paused(
         DrillCheck::TripAVerify => {
             assert!(!tips.is_enabled(), "tutorials must be off after the toggle");
             assert!(
-                !load_tutorials(config.0.as_deref()),
+                !ConfigFile(config.0.clone()).load().tutorials,
                 "the tutorials preference must persist to the isolated config"
             );
             *phase = DrillCheck::TripABackFromGameplay(ClickPhase::Move);
@@ -1894,7 +1896,7 @@ fn drive_trip_b_paused(
         DrillCheck::TripBVerify => {
             assert!(tips.is_enabled(), "tutorials must be back on");
             assert!(
-                load_tutorials(config.0.as_deref()),
+                ConfigFile(config.0.clone()).load().tutorials,
                 "the re-enabled tutorials must persist to the isolated config"
             );
             *phase = DrillCheck::TripBCloseSettings;

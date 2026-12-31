@@ -15,6 +15,7 @@
 //! instead of being decided by system execution order; authors merge
 //! conditions with `Any`/`All` instead of adding a second writer.
 
+use crate::npc_route::build_npc_route;
 use crate::{
     GameState,
     combat::Dead,
@@ -357,7 +358,7 @@ pub(crate) fn sync_route_rules(
                     commands.entity(entity).insert(village::travel());
                 }
                 commands.entity(entity).insert((
-                    definition.build(placement),
+                    build_npc_route(definition, placement),
                     RuleRoute {
                         rule: rule.id,
                         route,
@@ -386,7 +387,7 @@ pub(crate) fn sync_route_rules(
                 commands.entity(entity).insert(village::travel());
             }
             commands.entity(entity).insert((
-                definition.build(placement),
+                build_npc_route(definition, placement),
                 RuleRoute {
                     rule: rule.id,
                     route,
@@ -873,10 +874,12 @@ mod tests {
         // An unmarked route belongs to another mechanic: switching the
         // assignment leaves it alone and does not adopt it.
         let placements = app.world().resource::<Placements>().clone();
-        let unowned = placements
-            .npc_route(NpcRouteId::new("ilo_waystone_rounds"))
-            .expect("the shipped route definition")
-            .build(placements.npc_placement(NpcId::Ilo).expect("Ilo is placed"));
+        let unowned = build_npc_route(
+            placements
+                .npc_route(NpcRouteId::new("ilo_waystone_rounds"))
+                .expect("the shipped route definition"),
+            placements.npc_placement(NpcId::Ilo).expect("Ilo is placed"),
+        );
         app.world_mut().entity_mut(ilo).remove::<RuleRoute>();
         app.world_mut().entity_mut(ilo).insert(unowned);
         app.world_mut()
@@ -1019,10 +1022,12 @@ mod tests {
         // A route with no marker belongs to another mechanic: a true
         // assignment leaves it alone and does not adopt it.
         let placements = app.world().resource::<Placements>().clone();
-        let unowned = placements
-            .npc_route(NpcRouteId::new("ilo_waystone_rounds"))
-            .expect("the shipped route definition")
-            .build(placements.npc_placement(NpcId::Ilo).expect("Ilo is placed"));
+        let unowned = build_npc_route(
+            placements
+                .npc_route(NpcRouteId::new("ilo_waystone_rounds"))
+                .expect("the shipped route definition"),
+            placements.npc_placement(NpcId::Ilo).expect("Ilo is placed"),
+        );
         app.world_mut().entity_mut(ilo).insert(unowned);
         replace_catalog(&mut app, "renamed_ilo_rounds", COMPLETED_WAYSTONE);
         app.update();

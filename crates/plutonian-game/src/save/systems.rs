@@ -1,5 +1,6 @@
 use super::capture::{EncounterToSave, ResidentNpcToSave};
 use super::*;
+use crate::content::starter_stock;
 use crate::{content::Areas, dialogue::DialogueCatalog};
 
 #[derive(Event)]
@@ -412,9 +413,7 @@ pub fn reset_session(world: &mut World) {
                 .expect("validated save contains Old Relay progress"),
         );
     } else {
-        let stock = world
-            .resource::<Placements>()
-            .stock(world.resource::<Items>())
+        let stock = starter_stock(world.resource::<Placements>(), world.resource::<Items>())
             .expect("starter chest stock was validated during loading");
         world.insert_resource(stock);
         world.insert_resource(WeaponRackStorage::<ItemKind>::default());

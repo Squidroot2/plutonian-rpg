@@ -1,6 +1,8 @@
 use super::super::sections::ActorRecord;
 use super::common::*;
 use crate::content::enemy_melee;
+use crate::guard::guard_home;
+use crate::sawjaw::sawjaw_bounds;
 
 #[test]
 fn dead_sawjaw_corpse_drop_resumes_and_falls_back_on_area_restore() {
@@ -22,7 +24,7 @@ fn dead_sawjaw_corpse_drop_resumes_and_falls_back_on_area_restore() {
     .bite;
     let roost_home = Transform::from_xyz(-19.0, 5.26, 196.0);
     let make_flight =
-        || SawjawFlight::with_bounds(roost_home, floor_y, bite, 3.8, chamber.bounds());
+        || SawjawFlight::with_bounds(roost_home, floor_y, bite, 3.8, sawjaw_bounds(chamber));
 
     let falling_id = EncounterId::Added(ContentId::new("sawjaw_falling"));
     let hanging_id = EncounterId::Added(ContentId::new("sawjaw_hanging"));
@@ -250,7 +252,7 @@ fn live_recovery_restores_exact_health_and_pose_without_reentry_resets() {
         .get_mut::<Health>(worm)
         .expect("worm health")
         .set_current(7.5);
-    let guard_home = placements.guard_post(GuardPost::West).home();
+    let guard_home = guard_home(placements.guard_post(GuardPost::West));
     let guard_pose = guard_home.translation + Vec3::X * 2.0;
     let guard = world
         .spawn((

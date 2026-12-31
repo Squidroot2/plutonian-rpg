@@ -19,9 +19,11 @@ pub fn interaction_app_with(configure: impl FnOnce(&mut App)) -> App {
     app.insert_resource(crate::content::test_items().clone());
     app.insert_resource(crate::content::test_areas());
     app.insert_resource(
-        crate::content::test_placements()
-            .stock(crate::content::test_items())
-            .expect("starter stock"),
+        crate::content::starter_stock(
+            crate::content::test_placements(),
+            crate::content::test_items(),
+        )
+        .expect("starter stock"),
     );
     app.add_plugins((
         MinimalPlugins,

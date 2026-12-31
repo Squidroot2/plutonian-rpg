@@ -225,10 +225,8 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
             smoke: true,
             directory: None,
         },
-        None,
+        crate::ui::settings::SettingsPlugin::load(true, None, false, None),
         CombatAudio::Enabled,
-        false,
-        None,
     );
     // Shots runs load an isolated config like smoke runs, so a saved
     // directional shadow quality never reaches them; the environment

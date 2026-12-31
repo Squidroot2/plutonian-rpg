@@ -1,5 +1,5 @@
 use super::{
-    pages::{SettingsNotice, SettingsPages, SettingsRow},
+    pages::{KeybindsPage, ResetConfirmPage, SettingsNotice, SettingsPages, SettingsRow},
     slider::{self, Slider, SliderTrack, SliderValues},
 };
 use crate::{
@@ -25,14 +25,13 @@ use plutonian_game::{
         AntiAliasingPreference, BloomPreference, FollowCamera, MouseSensitivity, SsaoPreference,
         SsaoSupport, resolve_anti_aliasing,
     },
-    config::{self, ConfigFile},
-    controls::{Binding, Control, KeybindCategory, KeybindSlot, Keybinds},
+    config::{self, ConfigFile, UserConfig},
+    controls::{Binding, Control, KeybindSlot, Keybinds},
     pause::PauseInputSystems,
     quest::AutoTrackNewQuests,
     quest::QuestJournal,
     world::DirectionalShadowPreference,
 };
-use strum::VariantArray;
 
 pub const FULLSCREEN_MODE: WindowMode = WindowMode::BorderlessFullscreen(MonitorSelection::Primary);
 
@@ -66,15 +65,40 @@ pub fn vsync_present_mode(enabled: bool) -> PresentMode {
 }
 
 pub struct SettingsPlugin {
-    /// Use an isolated temporary config file instead of the player's real one.
-    pub smoke: bool,
-    /// Register render-pass GPU, entity-count, and sysinfo diagnostics and show them in the FPS overlay.
-    pub diagnostics: bool,
-    /// Override the directory containing `config.toml`, if any.
-    pub directory: Option<std::path::PathBuf>,
-    /// Force the starting VSync state instead of the config's, when set.
-    /// The smoke benchmark runs uncapped intrinsically, so it forces off.
-    pub vsync_override: Option<bool>,
+    config_file: ConfigFile,
+    startup: UserConfig,
+    diagnostics: bool,
+}
+
+impl SettingsPlugin {
+    /// Select and load the configuration once, before app construction.
+    ///
+    /// Smoke apps always use a unique isolated file. Diagnostics stay disabled
+    /// for smoke runs, and an explicit VSync override becomes the startup
+    /// preference used by both the window and live settings systems.
+    pub fn load(
+        smoke: bool,
+        directory: Option<std::path::PathBuf>,
+        diagnostics: bool,
+        vsync_override: Option<bool>,
+    ) -> Self {
+        let config_file = ConfigFile(config::select_config_file(smoke, directory));
+        let mut startup = config_file.load();
+        if let Some(vsync) = vsync_override {
+            startup.vsync = vsync;
+        }
+        Self {
+            config_file,
+            startup,
+            diagnostics: diagnostics && !smoke,
+        }
+    }
+
+    /// The present mode for the window created with this prepared settings
+    /// snapshot.
+    pub fn initial_present_mode(&self) -> PresentMode {
+        vsync_present_mode(self.startup.vsync)
+    }
 }
 
 #[derive(Resource, Clone, Copy, PartialEq, Eq)]
@@ -279,7 +303,10 @@ fn adjacent_target(
     targets: &[SelectionTarget],
     current: SelectionTarget,
     direction: isize,
-) -> SelectionTarget {
+) -> Option<SelectionTarget> {
+    if targets.is_empty() {
+        return None;
+    }
     let index = targets
         .iter()
         .position(|target| *target == current)
@@ -287,31 +314,26 @@ fn adjacent_target(
     let index = isize::try_from(index).expect("settings target count fits in isize");
     let length = isize::try_from(targets.len()).expect("settings target count fits in isize");
     let index = (index + direction).rem_euclid(length);
-    targets[usize::try_from(index).expect("remainder is non-negative")]
+    Some(targets[usize::try_from(index).expect("remainder is non-negative")])
 }
 
 impl Plugin for SettingsPlugin {
     fn build(&self, app: &mut App) {
-        // Load the persisted bindings once so every consumer reads the
-        // configured bindings from the first frame.
-        let path = config::select_config_file(self.smoke, self.directory.clone());
-        let bindings = config::load_keybinds(path.as_deref());
-        let master_volume = MasterVolume(config::load_master_volume(path.as_deref()));
-        let music_volume = MusicVolume(config::load_music_volume(path.as_deref()));
-        let effects_volume = EffectsVolume(config::load_effects_volume(path.as_deref()));
-        let mouse_sensitivity = MouseSensitivity(config::load_mouse_sensitivity(path.as_deref()));
-        let vsync_enabled = VsyncEnabled(
-            self.vsync_override
-                .unwrap_or_else(|| config::load_vsync(path.as_deref())),
-        );
-        let anti_aliasing = AntiAliasingPreference(config::load_anti_aliasing(path.as_deref()));
-        let auto_track_new_quests =
-            AutoTrackNewQuests(config::load_auto_track_new_quests(path.as_deref()));
-        let tutorials_enabled = TutorialsEnabled(config::load_tutorials(path.as_deref()));
-        let ssao_preference = SsaoPreference(config::load_ssao(path.as_deref()));
-        let bloom_preference = BloomPreference(config::load_bloom(path.as_deref()));
+        // Seed the persisted bindings before the first input frame so every
+        // consumer reads the configured bindings from the start.
+        let bindings = self.startup.keybinds.clone();
+        let master_volume = MasterVolume(self.startup.master_volume);
+        let music_volume = MusicVolume(self.startup.music_volume);
+        let effects_volume = EffectsVolume(self.startup.effects_volume);
+        let mouse_sensitivity = MouseSensitivity(self.startup.mouse_sensitivity);
+        let vsync_enabled = VsyncEnabled(self.startup.vsync);
+        let anti_aliasing = AntiAliasingPreference(self.startup.anti_aliasing);
+        let auto_track_new_quests = AutoTrackNewQuests(self.startup.auto_track_new_quests);
+        let tutorials_enabled = TutorialsEnabled(self.startup.tutorials);
+        let ssao_preference = SsaoPreference(self.startup.ssao);
+        let bloom_preference = BloomPreference(self.startup.bloom);
         let directional_shadow_preference =
-            DirectionalShadowPreference(config::load_directional_shadows(path.as_deref()));
+            DirectionalShadowPreference(self.startup.directional_shadows);
         // The desktop app gets the scrollbar observers from `DefaultPlugins`;
         // headless apps using only this plugin register them here instead.
         // Those observers read `UiScale`, which only the UI plugin inserts,
@@ -329,7 +351,7 @@ impl Plugin for SettingsPlugin {
             .insert_resource(SettingsPages::new())
             .insert_resource(FpsPosition::default())
             .insert_resource(SettingsMenu::default())
-            .insert_resource(ConfigFile(path))
+            .insert_resource(self.config_file.clone())
             .insert_resource(master_volume)
             .insert_resource(music_volume)
             .insert_resource(effects_volume)
@@ -520,9 +542,9 @@ fn setup(mut commands: Commands, pages: Res<SettingsPages>) {
                     .expect("ordinary settings sections have row descriptions");
                 spawn_page(panel, section, rows);
             }
-            spawn_keybinds_section(panel);
+            spawn_keybinds_section(panel, pages.keybinds());
             spawn_capture_section(panel);
-            spawn_reset_confirm_section(panel);
+            spawn_reset_confirm_section(panel, pages.reset_confirm());
         });
 }
 
@@ -579,7 +601,7 @@ fn spawn_notice(parent: &mut ChildSpawnerCommands, marker: impl Component, text:
     ));
 }
 
-fn spawn_keybinds_section(panel: &mut ChildSpawnerCommands) {
+fn spawn_keybinds_section(panel: &mut ChildSpawnerCommands, page: &KeybindsPage) {
     // The container grows to fill the panel below the title, so the whole
     // list fits on tall windows and scrolls beside its scrollbar on short
     // ones. The list row takes the shrink when the window is short; the
@@ -631,12 +653,12 @@ fn spawn_keybinds_section(panel: &mut ChildSpawnerCommands) {
                 ));
                 let pane_entity = pane.id();
                 pane.with_children(|menu| {
-                    for (category, header) in [
-                        (KeybindCategory::Gameplay, "Gameplay"),
-                        (KeybindCategory::Menu, "Menu"),
-                        (KeybindCategory::MenuShortcuts, "Menu shortcuts"),
-                    ] {
-                        menu.spawn((Text::new(header), ui::text_style(20.0), Pickable::IGNORE));
+                    for group in &page.groups {
+                        menu.spawn((
+                            Text::new(group.title),
+                            ui::text_style(20.0),
+                            Pickable::IGNORE,
+                        ));
                         menu.spawn(Node {
                             width: percent(100),
                             flex_direction: FlexDirection::Column,
@@ -645,19 +667,17 @@ fn spawn_keybinds_section(panel: &mut ChildSpawnerCommands) {
                             ..default()
                         })
                         .with_children(|table| {
-                            for control in Control::VARIANTS
-                                .iter()
-                                .filter(|control| control.keybind_category() == category)
-                            {
-                                spawn_keybind_row(table, *control);
+                            for row in &group.rows {
+                                spawn_keybind_row(table, row.control, row.slot_actions);
                             }
                         });
                     }
                 });
                 menu_ui::spawn_vertical_scrollbar(row, pane_entity);
             });
-            spawn_footer_button(menu, Action::ResetBindings);
-            spawn_footer_button(menu, Action::Back);
+            for action in page.footer {
+                spawn_footer_button(menu, action);
+            }
         });
 }
 
@@ -698,15 +718,12 @@ fn spawn_capture_section(panel: &mut ChildSpawnerCommands) {
 /// The Restore defaults confirmation prompt, shown in place of the
 /// Keybinds list under the same title, like the capture prompt. Cancel
 /// comes first so a second Menu Action press cannot confirm by accident.
-fn spawn_reset_confirm_section(panel: &mut ChildSpawnerCommands) {
+fn spawn_reset_confirm_section(panel: &mut ChildSpawnerCommands, page: &ResetConfirmPage) {
     panel
         .spawn((Section::ResetConfirm, section_layout()))
         .with_children(|menu| {
             menu.spawn((
-                Text::new(
-                    "Restore all keybinds to their defaults? \
-                     Your current bindings will be lost.",
-                ),
+                Text::new(page.prompt),
                 ui::text_style(18.0),
                 TextLayout::new(Justify::Center, LineBreak::WordBoundary),
                 Node {
@@ -715,8 +732,9 @@ fn spawn_reset_confirm_section(panel: &mut ChildSpawnerCommands) {
                 },
                 Pickable::IGNORE,
             ));
-            spawn_button(menu, Action::CancelResetBindings, percent(100));
-            spawn_button(menu, Action::ConfirmResetBindings, percent(100));
+            for action in page.actions {
+                spawn_button(menu, action, percent(100));
+            }
         });
 }
 
@@ -862,7 +880,11 @@ fn scroll_keybinds(
     }
 }
 
-fn spawn_keybind_row(parent: &mut ChildSpawnerCommands, control: Control) {
+fn spawn_keybind_row(
+    parent: &mut ChildSpawnerCommands,
+    control: Control,
+    slot_actions: [Action; 2],
+) {
     parent
         .spawn(Node {
             width: percent(100),
@@ -882,16 +904,9 @@ fn spawn_keybind_row(parent: &mut ChildSpawnerCommands, control: Control) {
                     ..default()
                 },
             ));
-            spawn_button(
-                row,
-                Action::Rebind(control, KeybindSlot::Primary),
-                percent(28),
-            );
-            spawn_button(
-                row,
-                Action::Rebind(control, KeybindSlot::Secondary),
-                percent(28),
-            );
+            for action in slot_actions {
+                spawn_button(row, action, percent(28));
+            }
         });
 }
 
@@ -1083,14 +1098,19 @@ fn navigate(
         return;
     }
     let targets = pages.targets(settings.active_section());
+    let Some(&first_target) = targets.first() else {
+        return;
+    };
     // A stale highlight (for example after a direct capture assignment in
     // tests) belongs to another screen: reset it to the first row.
     if !targets.contains(&selection.0) {
-        selection.0 = targets[0];
+        selection.0 = first_target;
     }
     let direction = menu_ui::menu_direction(&bindings, &keys);
-    if direction != 0 {
-        selection.0 = adjacent_target(targets, selection.0, direction);
+    if direction != 0
+        && let Some(target) = adjacent_target(targets, selection.0, direction)
+    {
+        selection.0 = target;
     }
     if let SelectionTarget::Slider(slider) = selection.0 {
         let direction = if bindings.just_pressed(Control::MenuLeft, &keys) {
@@ -1730,12 +1750,7 @@ mod tests {
     /// Settings under test use an isolated temporary config file so
     /// rebinding never touches the player's real configuration.
     fn test_plugin() -> SettingsPlugin {
-        SettingsPlugin {
-            smoke: true,
-            diagnostics: false,
-            directory: None,
-            vsync_override: None,
-        }
+        SettingsPlugin::load(true, None, false, None)
     }
 
     /// The canonical Sound page scenario: every level edits on its own
@@ -1757,9 +1772,9 @@ mod tests {
         };
         let saved = || {
             [
-                config::load_master_volume(Some(&dir.file())),
-                config::load_music_volume(Some(&dir.file())),
-                config::load_effects_volume(Some(&dir.file())),
+                ConfigFile(Some(dir.file())).load().master_volume,
+                ConfigFile(Some(dir.file())).load().music_volume,
+                ConfigFile(Some(dir.file())).load().effects_volume,
             ]
         };
         let selected = |app: &App| app.world().resource::<SettingsSelection>().0;
@@ -1909,7 +1924,7 @@ mod tests {
     fn mouse_sensitivity_edits_apply_and_persist_from_a_saved_value() {
         let dir = IsolatedConfigDir::new("mouse_sensitivity");
         let sensitivity = |app: &App| app.world().resource::<MouseSensitivity>().0;
-        let saved = || config::load_mouse_sensitivity(Some(&dir.file()));
+        let saved = || ConfigFile(Some(dir.file())).load().mouse_sensitivity;
         ConfigFile(Some(dir.file())).save_mouse_sensitivity(config::MAX_MOUSE_SENSITIVITY);
 
         let mut app = tutorial_settings_app(Some(dir.0.clone()), GameState::Paused);
@@ -1982,12 +1997,7 @@ mod tests {
                 TitlePlugin {
                     game_version: "0.0.0",
                 },
-                SettingsPlugin {
-                    smoke: false,
-                    diagnostics: false,
-                    directory: Some(dir.0.clone()),
-                    vsync_override: None,
-                },
+                SettingsPlugin::load(false, Some(dir.0.clone()), false, None),
             ));
         app.update();
         app.world_mut().resource_mut::<SettingsMenu>().open();
@@ -2002,12 +2012,7 @@ mod tests {
         app.add_plugins((
             MinimalPlugins,
             StatesPlugin,
-            SettingsPlugin {
-                smoke: false,
-                diagnostics: false,
-                directory: Some(dir.0.clone()),
-                vsync_override: None,
-            },
+            SettingsPlugin::load(false, Some(dir.0.clone()), false, None),
         ))
         .insert_state(GameState::Paused)
         .init_resource::<ButtonInput<KeyCode>>()
@@ -2781,6 +2786,64 @@ mod tests {
         );
     }
 
+    fn verify_keybind_navigation_crosses_groups(app: &mut App) {
+        let (last_gameplay, first_menu, steps_to_gameplay_end) = {
+            let pages = app.world().resource::<SettingsPages>();
+            let keybinds = pages.keybinds();
+            let last_gameplay = keybinds.groups[0]
+                .rows
+                .last()
+                .expect("the Gameplay keybind group")
+                .slot_actions[1];
+            let first_menu = keybinds.groups[1]
+                .rows
+                .first()
+                .expect("the Menu keybind group")
+                .slot_actions[0];
+            let steps = pages
+                .targets(Section::Keybinds)
+                .iter()
+                .position(|target| *target == SelectionTarget::Action(last_gameplay))
+                .expect("the last Gameplay slot belongs to Keybinds");
+            (last_gameplay, first_menu, steps)
+        };
+        for _ in 0..steps_to_gameplay_end {
+            press_key(app, KeyCode::KeyS);
+        }
+        assert_eq!(
+            app.world().resource::<SettingsSelection>().0,
+            SelectionTarget::Action(last_gameplay)
+        );
+        press_key(app, KeyCode::KeyS);
+        assert_eq!(
+            app.world().resource::<SettingsSelection>().0,
+            SelectionTarget::Action(first_menu),
+            "Menu Down crosses into the next control group"
+        );
+    }
+
+    fn verify_keybind_pointer_focus_after_capture(app: &mut App) {
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+        app.world_mut().resource_mut::<SettingsSelection>().0 =
+            SelectionTarget::Action(Action::ResetBindings);
+        let menu_down =
+            action_button_entity(app, Action::Rebind(Control::MenuDown, KeybindSlot::Primary));
+        app.world_mut()
+            .entity_mut(menu_down)
+            .get_mut::<ComputedNode>()
+            .expect("the Menu Down binding layout")
+            .size = Vec2::splat(20.0);
+        menu_ui::move_pointer(app, menu_down);
+        app.update();
+        assert_eq!(
+            app.world().resource::<SettingsSelection>().0,
+            SelectionTarget::Action(Action::Rebind(Control::MenuDown, KeybindSlot::Primary)),
+            "pointer can focus a binding after capture ends"
+        );
+    }
+
     #[test]
     fn settings_keyboard_navigation_uses_rebound_keys_and_capture_owns_input() {
         // Wrap-around at both ends of every page's target list.
@@ -2796,15 +2859,25 @@ mod tests {
             let targets = pages.targets(section);
             assert_eq!(
                 adjacent_target(targets, targets[0], -1),
-                SelectionTarget::Action(Action::Back),
+                Some(SelectionTarget::Action(Action::Back)),
                 "wrapping up from first target on {section:?} lands on Back"
             );
             assert_eq!(
                 adjacent_target(targets, targets[targets.len() - 1], 1),
-                targets[0],
+                Some(targets[0]),
                 "wrapping down from Back on {section:?} lands on first target"
             );
         }
+        assert!(pages.targets(Section::Capture).is_empty());
+        assert_eq!(
+            adjacent_target(
+                pages.targets(Section::Capture),
+                SelectionTarget::Action(Action::Back),
+                1,
+            ),
+            None,
+            "an empty capture target slice cannot wrap"
+        );
 
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatesPlugin, test_plugin()))
@@ -2824,16 +2897,9 @@ mod tests {
         );
         verify_settings_categories_round_trip(&mut app);
 
-        let press = |app: &mut App, key| {
-            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-            keys.reset_all();
-            keys.press(key);
-            app.update();
-        };
-
         // Controls -> Keybinds -> Back restores Keybinds -> Back restores Controls.
-        press(&mut app, KeyCode::KeyS);
-        press(&mut app, KeyCode::Enter);
+        press_key(&mut app, KeyCode::KeyS);
+        press_key(&mut app, KeyCode::Enter);
         assert_eq!(
             app.world().resource::<SettingsMenu>().page,
             Section::Controls
@@ -2842,19 +2908,21 @@ mod tests {
             app.world().resource::<SettingsSelection>().0,
             SelectionTarget::Slider(Slider::MouseSensitivity)
         );
-        press(&mut app, KeyCode::KeyS);
-        press(&mut app, KeyCode::Enter);
+        press_key(&mut app, KeyCode::KeyS);
+        press_key(&mut app, KeyCode::Enter);
         assert!(app.world().resource::<SettingsMenu>().is_keybinds_open());
         assert_eq!(
             app.world().resource::<SettingsSelection>().0,
             SelectionTarget::Action(Action::Rebind(Control::Forward, KeybindSlot::Primary))
         );
 
+        verify_keybind_navigation_crosses_groups(&mut app);
+
         // Rebind MenuDown from the keyboard.
         app.world_mut().resource_mut::<SettingsSelection>().0 =
             SelectionTarget::Action(Action::Rebind(Control::MenuDown, KeybindSlot::Primary));
-        press(&mut app, KeyCode::Enter);
-        press(&mut app, KeyCode::KeyJ);
+        press_key(&mut app, KeyCode::Enter);
+        press_key(&mut app, KeyCode::KeyJ);
         assert_eq!(app.world().resource::<SettingsMenu>().capture, None);
         assert_eq!(
             app.world().resource::<Keybinds>().get(Control::MenuDown),
@@ -2867,8 +2935,8 @@ mod tests {
 
         // A second capture consumes the rebound navigation key rather than
         // moving the selection while capture is active.
-        press(&mut app, KeyCode::Enter);
-        press(&mut app, KeyCode::KeyJ);
+        press_key(&mut app, KeyCode::Enter);
+        press_key(&mut app, KeyCode::KeyJ);
         assert_eq!(app.world().resource::<SettingsMenu>().capture, None);
         assert_eq!(
             app.world().resource::<SettingsSelection>().0,
@@ -2876,9 +2944,9 @@ mod tests {
         );
 
         // Esc during capture cancels only capture and keeps focus on the row.
-        press(&mut app, KeyCode::Enter);
+        press_key(&mut app, KeyCode::Enter);
         assert!(app.world().resource::<SettingsMenu>().capture.is_some());
-        press(&mut app, KeyCode::Escape);
+        press_key(&mut app, KeyCode::Escape);
         assert_eq!(app.world().resource::<SettingsMenu>().capture, None);
         assert!(app.world().resource::<SettingsMenu>().is_keybinds_open());
         assert_eq!(
@@ -2886,14 +2954,16 @@ mod tests {
             SelectionTarget::Action(Action::Rebind(Control::MenuDown, KeybindSlot::Primary))
         );
 
+        verify_keybind_pointer_focus_after_capture(&mut app);
+
         // After capture ends, the rebound MenuDown key resumes navigation and
         // wraps within Keybinds; Back restores Keybinds focus in Controls.
-        press(&mut app, KeyCode::KeyJ);
+        press_key(&mut app, KeyCode::KeyJ);
         assert_eq!(
             app.world().resource::<SettingsSelection>().0,
             SelectionTarget::Action(Action::Rebind(Control::MenuDown, KeybindSlot::Secondary))
         );
-        press(&mut app, KeyCode::Escape);
+        press_key(&mut app, KeyCode::Escape);
         assert_eq!(
             app.world().resource::<SettingsMenu>().page,
             Section::Controls
@@ -2902,7 +2972,7 @@ mod tests {
             app.world().resource::<SettingsSelection>().0,
             SelectionTarget::Action(Action::Keybinds)
         );
-        press(&mut app, KeyCode::Escape);
+        press_key(&mut app, KeyCode::Escape);
         assert_eq!(
             app.world().resource::<SettingsMenu>().page,
             Section::Categories
@@ -2913,7 +2983,7 @@ mod tests {
         );
 
         // Reopening resets to the category list with focus on Display.
-        press(&mut app, KeyCode::Escape);
+        press_key(&mut app, KeyCode::Escape);
         assert!(!app.world().resource::<SettingsMenu>().is_open());
         app.world_mut().resource_mut::<SettingsMenu>().open();
         app.update();
@@ -2933,12 +3003,7 @@ mod tests {
         app.add_plugins((
             MinimalPlugins,
             StatesPlugin,
-            SettingsPlugin {
-                smoke: true,
-                diagnostics: false,
-                directory: None,
-                vsync_override: Some(false),
-            },
+            SettingsPlugin::load(true, None, false, Some(false)),
         ))
         .insert_state(GameState::Paused)
         .init_resource::<ButtonInput<KeyCode>>()
@@ -2976,10 +3041,10 @@ mod tests {
         click_settings_action(&mut app, Action::OpenDisplay, PointerButton::Primary);
         click_settings_action(&mut app, Action::ToggleVsync, PointerButton::Primary);
         assert_eq!(present_mode(&app), PresentMode::AutoVsync);
-        assert!(config::load_vsync(Some(&dir.file())));
+        assert!(ConfigFile(Some(dir.file())).load().vsync);
         click_settings_action(&mut app, Action::ToggleVsync, PointerButton::Primary);
         assert_eq!(present_mode(&app), PresentMode::AutoNoVsync);
-        assert!(!config::load_vsync(Some(&dir.file())));
+        assert!(!ConfigFile(Some(dir.file())).load().vsync);
     }
 
     #[test]
@@ -3013,7 +3078,7 @@ mod tests {
         click_settings_action(&mut app, Action::OpenGameplay, PointerButton::Primary);
         press_key(&mut app, KeyCode::Enter);
         assert!(app.world().resource::<AutoTrackNewQuests>().0);
-        assert!(config::load_auto_track_new_quests(Some(&dir.file())));
+        assert!(ConfigFile(Some(dir.file())).load().auto_track_new_quests);
         let journal = app.world().resource::<QuestJournal>();
         assert!(journal.auto_track_enabled());
         assert_eq!(
@@ -3043,7 +3108,7 @@ mod tests {
             before_disable,
             "toggling off never rewrites current tracking"
         );
-        assert!(!config::load_auto_track_new_quests(Some(&dir.file())));
+        assert!(!ConfigFile(Some(dir.file())).load().auto_track_new_quests);
     }
 
     #[test]
@@ -3128,7 +3193,10 @@ mod tests {
             .0
             .as_deref()
             .expect("test config file");
-        assert_eq!(config::load_keybinds(Some(path)), *bindings);
+        assert_eq!(
+            ConfigFile(Some(path.to_path_buf())).load().keybinds,
+            *bindings
+        );
     }
 
     #[test]
@@ -3171,7 +3239,10 @@ mod tests {
             Some(Binding::Mouse(MouseButton::Middle))
         );
         assert_eq!(
-            config::load_keybinds(Some(&path)).get_secondary(Control::Forward),
+            ConfigFile(Some(path.to_path_buf()))
+                .load()
+                .keybinds
+                .get_secondary(Control::Forward),
             Some(Binding::Mouse(MouseButton::Middle))
         );
     }
@@ -3214,7 +3285,7 @@ mod tests {
         ));
         // The write is synchronous: it is on disk before the next frame,
         // so a forced kill right after the rebind cannot lose it.
-        let reloaded = config::load_keybinds(Some(&path));
+        let reloaded = ConfigFile(Some(path.to_path_buf())).load().keybinds;
         assert_eq!(
             reloaded.get(Control::Holster),
             Some(Binding::Key(KeyCode::KeyG))
@@ -3225,12 +3296,12 @@ mod tests {
         relaunched.add_plugins((
             MinimalPlugins,
             StatesPlugin,
-            SettingsPlugin {
-                smoke: false,
-                diagnostics: false,
-                directory: path.parent().map(|dir| dir.to_path_buf()),
-                vsync_override: None,
-            },
+            SettingsPlugin::load(
+                false,
+                path.parent().map(|dir| dir.to_path_buf()),
+                false,
+                None,
+            ),
         ));
         assert_eq!(
             relaunched
@@ -3270,7 +3341,7 @@ mod tests {
             "live bindings unchanged"
         );
         assert_eq!(
-            config::load_keybinds(Some(&dir.file())),
+            ConfigFile(Some(dir.file())).load().keybinds,
             *custom,
             "saved bindings unchanged"
         );
@@ -3531,12 +3602,7 @@ mod tests {
         app.add_plugins((
             MinimalPlugins,
             StatesPlugin,
-            SettingsPlugin {
-                smoke: true,
-                diagnostics,
-                directory: None,
-                vsync_override: None,
-            },
+            SettingsPlugin::load(true, None, diagnostics, None),
         ))
         .insert_state(GameState::Playing)
         .init_resource::<ButtonInput<KeyCode>>()
@@ -3778,12 +3844,7 @@ mod tests {
             MinimalPlugins,
             StatesPlugin,
             crate::tutorial::TutorialPlugin,
-            SettingsPlugin {
-                smoke: directory.is_none(),
-                diagnostics: false,
-                directory,
-                vsync_override: None,
-            },
+            SettingsPlugin::load(directory.is_none(), directory, false, None),
         ))
         .insert_state(state)
         .init_resource::<ButtonInput<KeyCode>>()
@@ -3822,12 +3883,7 @@ mod tests {
         settings_first.add_plugins((
             MinimalPlugins,
             StatesPlugin,
-            SettingsPlugin {
-                smoke: false,
-                diagnostics: false,
-                directory: Some(disabled_dir.0.clone()),
-                vsync_override: None,
-            },
+            SettingsPlugin::load(false, Some(disabled_dir.0.clone()), false, None),
             crate::tutorial::TutorialPlugin,
         ));
         assert!(!settings_first.world().resource::<TutorialsEnabled>().0);
@@ -3884,7 +3940,7 @@ mod tests {
         );
         press_key(&mut title_app, KeyCode::Enter);
         assert!(title_app.world().resource::<TutorialsEnabled>().0);
-        assert!(config::load_tutorials(Some(&dir.file())));
+        assert!(ConfigFile(Some(dir.file())).load().tutorials);
         press_key(&mut title_app, KeyCode::Escape);
         assert!(title_app.world().resource::<SettingsMenu>().is_open());
         press_key(&mut title_app, KeyCode::Escape);
@@ -3921,7 +3977,7 @@ mod tests {
         click_settings_action(&mut app, Action::ToggleTutorials, PointerButton::Primary);
         assert!(!app.world().resource::<TutorialsEnabled>().0);
         assert!(!app.world().resource::<TutorialTips>().is_enabled());
-        assert!(!config::load_tutorials(Some(&dir.file())));
+        assert!(!ConfigFile(Some(dir.file())).load().tutorials);
         press_key(&mut app, KeyCode::Escape);
         assert!(app.world().resource::<SettingsMenu>().is_open());
         press_key(&mut app, KeyCode::Escape);
@@ -3989,8 +4045,8 @@ mod tests {
             before_tutorials_tick,
             "toggling Auto-track must not mark Tutorials changed"
         );
-        assert!(config::load_tutorials(Some(&dir.file())));
-        assert!(!config::load_auto_track_new_quests(Some(&dir.file())));
+        assert!(ConfigFile(Some(dir.file())).load().tutorials);
+        assert!(!ConfigFile(Some(dir.file())).load().auto_track_new_quests);
         click_settings_action(&mut app, Action::ToggleAutoTrack, PointerButton::Primary);
         assert!(app.world().resource::<AutoTrackNewQuests>().0);
 
@@ -4091,8 +4147,8 @@ mod tests {
         assert_eq!(journal.status(LAST_LIGHT), Some(QuestStatus::Completed));
         assert_eq!(journal.pending_completion_xp(), expected_xp);
         assert!(journal.is_tracked(QuestId::new("worm_nest")));
-        assert!(config::load_tutorials(Some(&dir.file())));
-        assert!(config::load_auto_track_new_quests(Some(&dir.file())));
+        assert!(ConfigFile(Some(dir.file())).load().tutorials);
+        assert!(ConfigFile(Some(dir.file())).load().auto_track_new_quests);
     }
 
     fn aa_notice_visible(app: &mut App) -> bool {
@@ -4156,7 +4212,7 @@ mod tests {
             app.world().get::<Bloom>(cam).is_none(),
             "changing anti-aliasing must not re-enable Off bloom"
         );
-        assert_eq!(config::load_bloom(Some(&dir.file())), BloomQuality::Off);
+        assert_eq!(ConfigFile(Some(dir.file())).load().bloom, BloomQuality::Off);
     }
 
     fn key_light_fields(
@@ -4247,12 +4303,12 @@ mod tests {
             .insert_state(GameState::Paused)
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<ButtonInput<MouseButton>>()
-            .add_plugins(SettingsPlugin {
-                smoke: false,
-                diagnostics: false,
-                directory: Some(dir.0.clone()),
-                vsync_override: None,
-            })
+            .add_plugins(SettingsPlugin::load(
+                false,
+                Some(dir.0.clone()),
+                false,
+                None,
+            ))
             .add_systems(Update, plutonian_game::world::apply_directional_shadows);
         let key = app
             .world_mut()
@@ -4414,7 +4470,7 @@ mod tests {
             DirectionalShadowQuality::High
         );
         assert_eq!(
-            config::load_directional_shadows(Some(&dir.file())),
+            ConfigFile(Some(dir.file())).load().directional_shadows,
             DirectionalShadowQuality::High
         );
         assert_eq!(
@@ -4454,12 +4510,12 @@ mod tests {
             .insert_state(GameState::Paused)
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<ButtonInput<MouseButton>>()
-            .add_plugins(SettingsPlugin {
-                smoke: false,
-                diagnostics: false,
-                directory: Some(dir.0.clone()),
-                vsync_override: None,
-            })
+            .add_plugins(SettingsPlugin::load(
+                false,
+                Some(dir.0.clone()),
+                false,
+                None,
+            ))
             .add_systems(PostUpdate, plutonian_game::camera::apply_anti_aliasing);
         let cam = app
             .world_mut()
@@ -4498,7 +4554,7 @@ mod tests {
         );
         assert!(aa_notice_visible(&mut app));
         assert_eq!(
-            config::load_anti_aliasing(Some(&dir.file())),
+            ConfigFile(Some(dir.file())).load().anti_aliasing,
             AntiAliasing::Msaa4
         );
 
@@ -4562,12 +4618,12 @@ mod tests {
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<ButtonInput<MouseButton>>()
             .insert_resource(SsaoSupport(true))
-            .add_plugins(SettingsPlugin {
-                smoke: false,
-                diagnostics: false,
-                directory: Some(dir.0.clone()),
-                vsync_override: None,
-            })
+            .add_plugins(SettingsPlugin::load(
+                false,
+                Some(dir.0.clone()),
+                false,
+                None,
+            ))
             .add_systems(
                 PostUpdate,
                 (
@@ -4596,14 +4652,14 @@ mod tests {
         // Toggling attaches and removes SSAO and leaves the other camera
         // effects in place.
         click_settings_action(&mut app, Action::ToggleSsao, PointerButton::Primary);
-        assert!(config::load_ssao(Some(&dir.file())));
+        assert!(ConfigFile(Some(dir.file())).load().ssao);
         assert_eq!(
             app.world().get::<ScreenSpaceAmbientOcclusion>(cam),
             Some(&GAMEPLAY_SSAO)
         );
         assert!(app.world().get::<bevy::pbr::ContactShadows>(cam).is_some());
         click_settings_action(&mut app, Action::ToggleSsao, PointerButton::Primary);
-        assert!(!config::load_ssao(Some(&dir.file())));
+        assert!(!ConfigFile(Some(dir.file())).load().ssao);
         assert!(
             app.world()
                 .get::<ScreenSpaceAmbientOcclusion>(cam)
@@ -4634,7 +4690,7 @@ mod tests {
             app.world().resource::<SsaoPreference>().0,
             "toggling while unavailable leaves the preference unchanged"
         );
-        assert!(config::load_ssao(Some(&dir.file())));
+        assert!(ConfigFile(Some(dir.file())).load().ssao);
         app.world_mut().resource_mut::<SsaoSupport>().0 = true;
         app.update();
         assert!(

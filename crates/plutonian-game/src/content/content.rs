@@ -30,14 +30,8 @@ pub use locations::RegionCache;
 pub use locations::test_locations;
 pub use npcs::npc_loadout;
 pub(crate) use npcs::{npc_hit_behaviors, npc_merchant};
-pub(crate) use placements::GuardPostPlacement;
-#[cfg(test)]
-pub(crate) use placements::PlacedEncounter;
-pub use placements::{
-    CollectedPickups, Footprint, NpcPlacement, NpcRouteDefinition, NpcRouteId,
-    NpcRouteStopDefinition, PickupPlacement, PlacedPickup, Placements, SawjawChamber,
-};
-pub(crate) use placements::{clear_sleep_mask, renew_encounters};
+pub use placements::{CollectedPickups, PlacedPickup};
+pub(crate) use placements::{clear_sleep_mask, renew_encounters, starter_stock};
 pub(crate) use plutonian_content::catalog_id;
 use plutonian_content::parse_ron;
 pub use plutonian_content::{
@@ -68,6 +62,10 @@ pub use plutonian_content::{
 };
 pub use plutonian_content::{ConsumableEffect, ItemKind, Items, NpcId};
 pub use plutonian_content::{FlightProfile, HitQuestAction, NpcRole, Npcs};
+pub use plutonian_content::{
+    Footprint, GuardPostPlacement, NpcPlacement, NpcRouteDefinition, NpcRouteId,
+    NpcRouteStopDefinition, PickupPlacement, PlacedEncounter, Placements, SawjawChamber,
+};
 pub use plutonian_content::{
     GearEntry, LoadoutPlan, LoadoutRanks, StackPolicy, plan_loadout, plan_stock_stacks,
 };
@@ -571,12 +569,11 @@ pub fn add_test_worm_nest_bed(areas: &mut Areas) {
         });
 }
 #[cfg(any(test, feature = "test-support"))]
-pub use placements::{test_consequential_placements, test_placements, test_relocated_guard_post};
-#[cfg(any(test, feature = "test-support"))]
 pub use plutonian_content::test_support::{
-    SkillBuilder, SkillsBuilder, test_backgrounds, test_conditional_modifier, test_enemies,
-    test_items, test_modifier, test_npcs, test_powers, test_recipes, test_requirement, test_shops,
-    test_skill_mut, test_skills, test_statuses,
+    SkillBuilder, SkillsBuilder, test_backgrounds, test_conditional_modifier,
+    test_consequential_placements, test_enemies, test_items, test_modifier, test_npcs,
+    test_placements, test_powers, test_recipes, test_relocated_guard_post, test_requirement,
+    test_shops, test_skill_mut, test_skills, test_statuses,
 };
 /// The shipped quest catalog, composed once for read-only lookups.
 #[cfg(any(test, feature = "test-support"))]

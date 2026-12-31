@@ -5251,6 +5251,7 @@ dependencies = [
  "bevy_ecs",
  "bevy_reflect",
  "bitcode",
+ "glam 0.33.12",
  "ron",
  "schemars",
  "serde",

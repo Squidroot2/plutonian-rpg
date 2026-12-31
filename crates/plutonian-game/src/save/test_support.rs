@@ -24,6 +24,7 @@ use crate::{
     trading::ShopUnlocks,
     world::{AreaId, AreaInstance, AreaMember},
 };
+use crate::{content::starter_stock, guard::guard_home};
 use avian3d::prelude::Collider;
 use bevy::{ecs::system::RunSystemOnce, prelude::*};
 use std::{
@@ -150,7 +151,7 @@ pub fn bed_world_with_placements(
     world.init_resource::<Messages<RenewPickup>>();
     world.init_resource::<RespawnClock>();
 
-    world.insert_resource(placements.stock(test_items()).expect("starter stock"));
+    world.insert_resource(starter_stock(placements, test_items()).expect("starter stock"));
     world.init_resource::<WeaponRackStorage>();
     world.init_resource::<CollectedPickups>();
     world.insert_resource(placements.clone());
@@ -221,7 +222,7 @@ pub fn bed_world_with_placements(
             Guard(entry.post()),
             AreaId::NivalisBasin,
             entry.class(),
-            entry.home(),
+            guard_home(entry),
             140.0,
             ItemKind::Scrap,
             None,
