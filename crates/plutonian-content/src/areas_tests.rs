@@ -820,8 +820,7 @@ fn landing_resolution_error_cases_name_context() {
     let stale_err = ron::from_str::<TransitionEnd>(
         r#"(area: "nivalis_basin", portal: "hatch", landing: (0.0, 2.6, -2.65), yaw: 0.0)"#,
     )
-    .err()
-    .expect("stale landing field is rejected")
+    .expect_err("stale landing field is rejected")
     .to_string();
     assert!(stale_err.contains("landing"), "{stale_err}");
 }
