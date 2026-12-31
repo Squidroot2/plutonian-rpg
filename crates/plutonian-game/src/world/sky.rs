@@ -15,14 +15,13 @@ use bevy::{
     },
 };
 
+pub use plutonian_asset_contracts::models::SKY_NODE_NAMES;
+
 pub(super) const SKY_INTENSITY: f32 = 1400.0;
 pub(super) const OUTDOOR_FILL_FRACTION: f32 = 0.90;
 
 #[derive(Resource)]
 pub(super) struct PolarSky(pub(super) EnvironmentMapLight);
-
-/// Node names a backdrop model must supply for [`NightSky`].
-pub const SKY_NODE_NAMES: [&str; 2] = ["Polar night", "Charon"];
 
 pub(super) fn install(app: &mut App) {
     app.init_resource::<GlobalAmbientLight>()

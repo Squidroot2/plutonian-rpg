@@ -11,10 +11,7 @@ use crate::{
 };
 use bevy::prelude::*;
 
-/// Visual scene for the approach, camp, haul trail, and snare site.
-pub const TRAPPER_RIDGE_MODEL: &str = "models/trapper_ridge.glb";
-/// Visual scene for the pass mouth east of the Crossing Inn, in world coordinates.
-pub const TRAPPER_PASS_MODEL: &str = "models/trapper_pass.glb";
+pub use plutonian_asset_contracts::models::{TRAPPER_PASS_MODEL, TRAPPER_RIDGE_MODEL};
 
 /// Foot of the fallen slab in the Nivalis Basin cutting, east of the Crossing Inn.
 pub const PASS_MOUTH: Vec3 = Vec3::new(-64.4, -1.46, 481.0);

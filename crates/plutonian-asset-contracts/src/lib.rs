@@ -12,4 +12,5 @@
 use glam as _;
 use plutonian_content as _;
 
+pub mod geometry;
 pub mod models;
