@@ -575,9 +575,11 @@ fn pickers_decode_only_the_chosen_save_and_keep_the_active_one_on_failure() {
 fn highlighted_row(app: &mut App) -> Entity {
     let world = app.world_mut();
     world
-        .query::<(&Text, &ChildOf)>()
+        .query::<(&Text, &Visibility, &ChildOf)>()
         .iter(world)
-        .find_map(|(text, parent)| text.starts_with('›').then_some(parent.parent()))
+        .find_map(|(text, visibility, parent)| {
+            (text.0 == "›" && *visibility != Visibility::Hidden).then_some(parent.parent())
+        })
         .expect("a highlighted save")
 }
 
