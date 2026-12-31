@@ -263,6 +263,18 @@ fn unchecking_and_rechecking_makes_a_quest_the_newest_tracked() {
         [LAST_LIGHT.key(), "tracking_beta", "tracking_alpha"]
     );
     assert_eq!(journal.revision(), revision.wrapping_add(2));
+
+    let restored = restore_test_journal_from(
+        journal.catalog.clone(),
+        WorldLayout::Campaign,
+        &journal.snapshot(),
+    )
+    .expect("checkpoint restores");
+    assert_eq!(
+        restored.tracked_quests(),
+        journal.tracked_quests(),
+        "a checkpoint keeps tracking order, not catalog order"
+    );
 }
 
 #[test]
