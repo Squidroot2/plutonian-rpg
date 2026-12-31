@@ -27,10 +27,6 @@ pub(crate) enum MenuOwner {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum HostMenu {
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "Title host adopts host_owner in #1492")
-    )]
     Title,
     Paused,
 }

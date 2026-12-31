@@ -1,7 +1,12 @@
 use super::TitleInput;
-use crate::menu_ui::{modal_overlay, scroll_hovered};
+use crate::{
+    menu_input::{HostMenu, MenuOwner, host_owner},
+    menu_ui::{modal_overlay, scroll_hovered},
+    settings::SettingsMenu,
+};
 use az::CheckedAs;
 use bevy::{
+    ecs::system::SystemParam,
     input::{InputSystems, mouse::AccumulatedMouseScroll},
     prelude::*,
     ui::RelativeCursorPosition,
@@ -25,7 +30,7 @@ pub(crate) struct SavePicker {
     selected: usize,
     /// Whether the picker is showing its delete confirmation prompt.
     confirming: bool,
-    /// Input action queued for the picker update system to process.
+    /// Admitted input action queued for the picker update system to process.
     pending: Option<PickerAction>,
     /// Latest load or delete failure shown in the picker.
     error: Option<String>,
@@ -42,6 +47,60 @@ impl SavePicker {
 
     pub fn is_open(&self) -> bool {
         self.open
+    }
+
+    fn close(&mut self) {
+        self.open = false;
+        self.confirming = false;
+        self.pending = None;
+    }
+
+    /// Whether the exposed layer (list or delete confirmation) offers `action`
+    /// for a list of `entries` saves.
+    fn accepts(&self, action: PickerAction, entries: usize) -> bool {
+        match action {
+            PickerAction::Select(index)
+            | PickerAction::Load(index)
+            | PickerAction::Delete(index) => !self.confirming && index < entries,
+            PickerAction::Close => !self.confirming,
+            PickerAction::Confirm | PickerAction::Cancel => self.confirming,
+        }
+    }
+
+    /// The single way keyboard and pointer input queue an action.
+    /// The first valid request is kept until `process` drains it.
+    /// Takes `ResMut` so a rejected request does not mark the picker changed.
+    fn admit(picker: &mut ResMut<Self>, action: PickerAction, entries: usize) {
+        if picker.pending.is_none() && picker.accepts(action, entries) {
+            picker.pending = Some(action);
+        }
+    }
+}
+
+/// What decides, besides the picker itself, whether it owns input right now.
+#[derive(SystemParam)]
+struct PickerHost<'w> {
+    state: Res<'w, State<GameState>>,
+    settings: Option<Res<'w, SettingsMenu>>,
+}
+
+impl PickerHost<'_> {
+    fn owned_by(&self, picker: &SavePicker, next: &NextState<GameState>) -> bool {
+        let state = *self.state.get();
+        let host = if state == GameState::Paused {
+            HostMenu::Paused
+        } else {
+            HostMenu::Title
+        };
+        let owner = host_owner(
+            host,
+            state,
+            !matches!(next, NextState::Unchanged),
+            self.settings.as_deref().is_some_and(SettingsMenu::is_open),
+            picker.is_open(),
+            false,
+        );
+        owner == MenuOwner::SavePicker
     }
 }
 
@@ -77,12 +136,22 @@ impl Plugin for SavePickerPlugin {
                 Update,
                 (process, render, scroll).chain().run_if(in_picker_state),
             )
-            .add_systems(OnExit(GameState::Paused), despawn_picker_screen);
+            .add_systems(OnExit(GameState::Title), close_picker)
+            .add_systems(
+                OnExit(GameState::Paused),
+                (close_picker, despawn_picker_screen),
+            );
     }
 }
 
 fn in_picker_state(state: Res<State<GameState>>) -> bool {
     matches!(state.get(), GameState::Title | GameState::Paused)
+}
+
+fn close_picker(mut picker: ResMut<SavePicker>) {
+    if picker.open {
+        picker.close();
+    }
 }
 
 fn despawn_picker_screen(mut commands: Commands, screens: Query<Entity, With<PickerScreen>>) {
@@ -95,31 +164,39 @@ fn keyboard(
     bindings: Res<Keybinds>,
     keys: Res<ButtonInput<KeyCode>>,
     slot: Res<SaveSlot>,
+    host: PickerHost,
+    next: Res<NextState<GameState>>,
     mut picker: ResMut<SavePicker>,
 ) {
-    if !picker.open {
+    if !host.owned_by(&picker, &next) {
         return;
     }
-    if keys.just_pressed(KeyCode::Escape) {
-        picker.pending = Some(if picker.confirming {
+    let entries = slot.entries.len();
+    let action = if keys.just_pressed(KeyCode::Escape) {
+        Some(if picker.confirming {
             PickerAction::Cancel
         } else {
             PickerAction::Close
-        });
+        })
     } else if picker.confirming {
-        if bindings.just_pressed(Control::MenuAction, &keys) {
-            picker.pending = Some(PickerAction::Confirm);
-        }
-    } else if bindings.just_pressed(Control::MenuUp, &keys) && !slot.entries.is_empty() {
-        picker.pending = Some(PickerAction::Select(picker.selected.saturating_sub(1)));
-    } else if bindings.just_pressed(Control::MenuDown, &keys) && !slot.entries.is_empty() {
-        picker.pending = Some(PickerAction::Select(
-            (picker.selected + 1).min(slot.entries.len() - 1),
-        ));
-    } else if keys.just_pressed(KeyCode::Delete) && !slot.entries.is_empty() {
-        picker.pending = Some(PickerAction::Delete(picker.selected));
-    } else if bindings.just_pressed(Control::MenuAction, &keys) && !slot.entries.is_empty() {
-        picker.pending = Some(PickerAction::Load(picker.selected));
+        bindings
+            .just_pressed(Control::MenuAction, &keys)
+            .then_some(PickerAction::Confirm)
+    } else if bindings.just_pressed(Control::MenuUp, &keys) {
+        Some(PickerAction::Select(picker.selected.saturating_sub(1)))
+    } else if bindings.just_pressed(Control::MenuDown, &keys) {
+        Some(PickerAction::Select(
+            (picker.selected + 1).min(entries.saturating_sub(1)),
+        ))
+    } else if keys.just_pressed(KeyCode::Delete) {
+        Some(PickerAction::Delete(picker.selected))
+    } else {
+        bindings
+            .just_pressed(Control::MenuAction, &keys)
+            .then_some(PickerAction::Load(picker.selected))
+    };
+    if let Some(action) = action {
+        SavePicker::admit(&mut picker, action, entries);
     }
 }
 
@@ -128,6 +205,7 @@ fn process(
     mut slot: ResMut<SaveSlot>,
     mut run: ResMut<RunSave>,
     catalogs: Option<SaveCatalogResources>,
+    host: PickerHost,
     mut next: ResMut<NextState<GameState>>,
 ) {
     if picker.pending.is_none() {
@@ -136,23 +214,27 @@ fn process(
     let Some(action) = picker.pending.take() else {
         return;
     };
+    // The owner, mode, or list may have changed since the action was admitted.
+    if !host.owned_by(&picker, &next) || !picker.accepts(action, slot.entries.len()) {
+        return;
+    }
     match action {
         PickerAction::Select(index) => picker.selected = index,
-        PickerAction::Load(index) if !picker.confirming => {
+        PickerAction::Load(index) => {
             if let Some(catalogs) = catalogs {
                 if slot.load_into(index, &mut run, catalogs.save_catalogs()) {
-                    picker.open = false;
+                    picker.close();
                     next.set(GameState::Loading);
                 } else if let Some(error) = slot.error() {
                     picker.error = Some(error.to_owned());
                 }
             }
         }
-        PickerAction::Delete(index) if !picker.confirming => {
+        PickerAction::Delete(index) => {
             picker.selected = index;
             picker.confirming = true;
         }
-        PickerAction::Confirm if picker.confirming => {
+        PickerAction::Confirm => {
             if let Err(error) = slot.delete(picker.selected) {
                 picker.error = Some(format!("Could not delete save: {error}"));
             }
@@ -160,8 +242,7 @@ fn process(
             picker.selected = picker.selected.min(slot.entries.len().saturating_sub(1));
         }
         PickerAction::Cancel => picker.confirming = false,
-        PickerAction::Close => picker.open = false,
-        _ => {}
+        PickerAction::Close => picker.close(),
     }
 }
 
@@ -326,21 +407,34 @@ fn row_button(
         });
 }
 
-fn click(event: On<PointerClick>, actions: Query<&PickerAction>, mut picker: ResMut<SavePicker>) {
+fn click(
+    event: On<PointerClick>,
+    actions: Query<&PickerAction>,
+    slot: Res<SaveSlot>,
+    host: PickerHost,
+    next: Res<NextState<GameState>>,
+    mut picker: ResMut<SavePicker>,
+) {
     if event.button == PointerButton::Primary
-        && let Ok(action) = actions.get(event.entity)
+        && let Ok(&action) = actions.get(event.entity)
+        && host.owned_by(&picker, &next)
     {
-        picker.pending = Some(*action);
+        SavePicker::admit(&mut picker, action, slot.entries.len());
     }
 }
 
 fn scroll(
     wheel: Option<Res<AccumulatedMouseScroll>>,
+    picker: Res<SavePicker>,
     mut panes: Query<
         (&ComputedNode, &RelativeCursorPosition, &mut ScrollPosition),
         With<PickerPane>,
     >,
 ) {
+    // The delete prompt covers the list, so the list does not scroll behind it.
+    if picker.confirming {
+        return;
+    }
     if let Some(wheel) = wheel {
         for (node, cursor, mut position) in &mut panes {
             scroll_hovered(wheel.delta.y, cursor, node, &mut position);
@@ -395,7 +489,95 @@ fn format_time(time: Option<SystemTime>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
+    use plutonian_game::{interaction::pointer_click, save::test_support::TestDirectory};
+    use std::{fs, time::Duration};
+
+    /// Click the rendered button carrying `wanted` (not merely queue the action).
+    fn click_button(app: &mut App, wanted: impl Fn(PickerAction) -> bool) {
+        let world = app.world_mut();
+        let button = world
+            .query::<(Entity, &PickerAction)>()
+            .iter(world)
+            .find_map(|(entity, &action)| wanted(action).then_some(entity))
+            .expect("the picker shows the button");
+        world.trigger(pointer_click(button));
+    }
+
+    fn press(app: &mut App, key: KeyCode) {
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.reset_all();
+        keys.press(key);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+    }
+
+    fn files(app: &App) -> Vec<bool> {
+        app.world()
+            .resource::<SaveSlot>()
+            .entries
+            .iter()
+            .map(|entry| entry.path.exists())
+            .collect()
+    }
+
+    #[test]
+    fn delete_confirmation_holds_input_and_stale_actions_do_nothing() {
+        for host in [GameState::Title, GameState::Paused] {
+            let dir = TestDirectory::new();
+            for name in ["a.save", "b.save", "c.save"] {
+                fs::write(dir.0.join(name), "unreadable").expect("write a save");
+            }
+            let mut app = App::new();
+            app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+                .insert_state(host)
+                .init_resource::<ButtonInput<KeyCode>>()
+                .init_resource::<Keybinds>()
+                .insert_resource(SaveSlot::open(Some(dir.0.clone())))
+                .init_resource::<RunSave>()
+                .add_plugins(SavePickerPlugin);
+            app.world_mut().resource_mut::<SavePicker>().open();
+            app.update();
+
+            // The prompt ignores the list behind it and keeps its target.
+            click_button(&mut app, |a| matches!(a, PickerAction::Delete(1)));
+            app.update();
+            click_button(&mut app, |a| matches!(a, PickerAction::Delete(2)));
+            app.update();
+            click_button(&mut app, |a| matches!(a, PickerAction::Load(0)));
+            app.update();
+            press(&mut app, KeyCode::ArrowDown);
+            press(&mut app, KeyCode::Escape);
+            let picker = app.world().resource::<SavePicker>();
+            assert!(picker.is_open() && !picker.confirming, "{host:?}");
+            assert_eq!(picker.selected, 1, "{host:?}");
+            assert_eq!(files(&app), [true; 3], "{host:?}");
+
+            // The first request wins, so a second one cannot replace it.
+            press(&mut app, KeyCode::Delete);
+            click_button(&mut app, |a| matches!(a, PickerAction::Confirm));
+            click_button(&mut app, |a| matches!(a, PickerAction::Cancel));
+            let target = app.world().resource::<SaveSlot>().entries[1].path.clone();
+            app.update();
+            assert!(!target.exists(), "{host:?}");
+            assert_eq!(files(&app), [true; 2], "{host:?}");
+
+            // Neither reopening nor a pending state change applies an old request.
+            press(&mut app, KeyCode::Delete);
+            click_button(&mut app, |a| matches!(a, PickerAction::Confirm));
+            app.world_mut().resource_mut::<SavePicker>().open();
+            app.update();
+            press(&mut app, KeyCode::Delete);
+            click_button(&mut app, |a| matches!(a, PickerAction::Confirm));
+            app.world_mut()
+                .resource_mut::<NextState<GameState>>()
+                .set(GameState::Playing);
+            app.update();
+            assert!(!app.world().resource::<SavePicker>().is_open(), "{host:?}");
+            assert_eq!(files(&app), [true; 2], "{host:?}");
+        }
+    }
 
     #[test]
     fn opening_picker_resets_previous_selection_and_errors() {
