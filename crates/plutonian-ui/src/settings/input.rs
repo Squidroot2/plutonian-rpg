@@ -225,7 +225,7 @@ fn activate(
     }
 }
 
-fn adjacent_target(
+pub(super) fn adjacent_target(
     targets: &[SelectionTarget],
     current: SelectionTarget,
     direction: isize,

@@ -243,24 +243,6 @@ impl Default for SelectionTarget {
 #[derive(Resource, Default)]
 pub(super) struct SettingsSelection(pub(super) SelectionTarget);
 
-fn adjacent_target(
-    targets: &[SelectionTarget],
-    current: SelectionTarget,
-    direction: isize,
-) -> Option<SelectionTarget> {
-    if targets.is_empty() {
-        return None;
-    }
-    let index = targets
-        .iter()
-        .position(|target| *target == current)
-        .expect("settings selection belongs to the visible screen");
-    let index = isize::try_from(index).expect("settings target count fits in isize");
-    let length = isize::try_from(targets.len()).expect("settings target count fits in isize");
-    let index = (index + direction).rem_euclid(length);
-    Some(targets[usize::try_from(index).expect("remainder is non-negative")])
-}
-
 impl Plugin for SettingsPlugin {
     fn build(&self, app: &mut App) {
         // Seed the persisted bindings before the first input frame so every
@@ -2121,19 +2103,19 @@ mod tests {
         ] {
             let targets = pages.targets(section);
             assert_eq!(
-                adjacent_target(targets, targets[0], -1),
+                super::input::adjacent_target(targets, targets[0], -1),
                 Some(SelectionTarget::Action(Action::Back)),
                 "wrapping up from first target on {section:?} lands on Back"
             );
             assert_eq!(
-                adjacent_target(targets, targets[targets.len() - 1], 1),
+                super::input::adjacent_target(targets, targets[targets.len() - 1], 1),
                 Some(targets[0]),
                 "wrapping down from Back on {section:?} lands on first target"
             );
         }
         assert!(pages.targets(Section::Capture).is_empty());
         assert_eq!(
-            adjacent_target(
+            super::input::adjacent_target(
                 pages.targets(Section::Capture),
                 SelectionTarget::Action(Action::Back),
                 1,

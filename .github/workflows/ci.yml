@@ -127,6 +127,9 @@ jobs:
       - name: Test
         run: cargo test --locked
 
+      - name: Diagnostics overlay tests
+        run: cargo test --locked -p plutonian-ui --features diagnostics --lib settings
+
   clippy:
     name: Clippy
     needs: changes
