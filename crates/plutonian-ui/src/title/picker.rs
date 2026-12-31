@@ -1,15 +1,16 @@
 use super::TitleInput;
 use crate::{
     menu_input::{HostMenu, MenuOwner, host_owner},
-    menu_ui::{modal_overlay, scroll_hovered, sync_rows},
+    menu_ui::{
+        PendingReveal, modal_overlay, reveal_row, scroll_hovered, scroll_range_y, sync_rows,
+    },
     settings::SettingsMenu,
 };
-use az::CheckedAs;
 use bevy::{
     ecs::system::SystemParam,
     input::{InputSystems, mouse::AccumulatedMouseScroll},
     prelude::*,
-    ui::RelativeCursorPosition,
+    ui::{RelativeCursorPosition, UiGlobalTransform, UiSystems},
 };
 use plutonian_game::{
     GameState,
@@ -40,7 +41,8 @@ pub(crate) struct SavePicker {
     pending: Option<PickerAction>,
     /// Latest load or delete failure shown in the picker.
     error: Option<String>,
-    /// Navigation steps taken this session, so the list follows each one once.
+    /// Keyboard moves and deletions this session,
+    /// so the list reveals the selection once for each.
     steps: u32,
 }
 
@@ -157,10 +159,14 @@ enum PickerAction {
     Close,
 }
 
+/// What the last layout showed, to tell a viewport change that displaced
+/// the selection from one the user had already scrolled away from.
 #[derive(Default, Component)]
 struct PickerPane {
-    /// The `SavePicker::steps` value the scroll offset last followed.
-    followed: u32,
+    size: Vec2,
+    inverse_scale: f32,
+    /// Whether the selected row was wholly shown, or about to be.
+    selection_shown: bool,
 }
 
 /// Handles to the parts of the mounted screen that change while it is open.
@@ -179,6 +185,8 @@ struct PickerView {
     lookup: BTreeMap<PathBuf, (RowHandles, usize)>,
     /// Path whose selection marker is showing.
     marked: Option<PathBuf>,
+    /// The `SavePicker::steps` value a reveal was last requested for.
+    followed: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -206,6 +214,12 @@ impl Plugin for SavePickerPlugin {
                 Update,
                 (process, mount, render, scroll)
                     .chain()
+                    .run_if(in_picker_state),
+            )
+            .add_systems(
+                PostUpdate,
+                follow_selection
+                    .after(UiSystems::Layout)
                     .run_if(in_picker_state),
             )
             .add_systems(OnExit(GameState::Title), close_picker)
@@ -309,10 +323,13 @@ fn process(
             picker.confirming = Some(path);
         }
         PickerAction::Confirm(path) => {
-            if let Some(index) = position(&slot.entries, &path)
-                && let Err(error) = slot.delete(index)
-            {
-                picker.error = Some(format!("Could not delete save: {error}"));
+            if let Some(index) = position(&slot.entries, &path) {
+                match slot.delete(index) {
+                    Ok(()) => picker.steps = picker.steps.wrapping_add(1),
+                    Err(error) => {
+                        picker.error = Some(format!("Could not delete save: {error}"));
+                    }
+                }
             }
             picker.confirming = None;
         }
@@ -355,6 +372,7 @@ fn spawn_screen(commands: &mut Commands, host: GameState) {
     let list = commands
         .spawn((
             PickerPane::default(),
+            PendingReveal::<PathBuf>(None),
             ScrollPosition::default(),
             RelativeCursorPosition::default(),
             Node {
@@ -415,6 +433,7 @@ fn spawn_screen(commands: &mut Commands, host: GameState) {
                 rows: Vec::new(),
                 lookup: BTreeMap::new(),
                 marked: None,
+                followed: 0,
             },
             DespawnOnExit(host),
             modal_overlay(),
@@ -429,6 +448,7 @@ fn render(
     picker: Res<SavePicker>,
     slot: Res<SaveSlot>,
     mut views: Query<&mut PickerView>,
+    mut reveals: Query<&mut PendingReveal<PathBuf>>,
     mut texts: Query<&mut Text>,
     mut nodes: Query<&mut Node>,
     mut visibilities: Query<&mut Visibility>,
@@ -453,6 +473,12 @@ fn render(
                 }
             }
             view.marked.clone_from(&picker.selected);
+        }
+        if (opened || view.followed != picker.steps)
+            && let Ok(mut reveal) = reveals.get_mut(view.list)
+        {
+            view.followed = picker.steps;
+            reveal.0.clone_from(&picker.selected);
         }
         if !opened && !picker.is_changed() && !bindings.is_changed() {
             continue;
@@ -672,42 +698,88 @@ fn click(
     }
 }
 
-/// The only writer of the list's scroll offset.
+/// Wheel the list. A gesture over it also drops the pending reveal.
 fn scroll(
     wheel: Option<Res<AccumulatedMouseScroll>>,
+    picker: Res<SavePicker>,
+    mut panes: Query<
+        (
+            &ComputedNode,
+            &RelativeCursorPosition,
+            &mut ScrollPosition,
+            &mut PendingReveal<PathBuf>,
+        ),
+        With<PickerPane>,
+    >,
+) {
+    let Some(wheel) = wheel else {
+        return;
+    };
+    // The delete prompt covers the list, so the list does not scroll behind it.
+    if wheel.delta.y == 0.0 || picker.confirming.is_some() {
+        return;
+    }
+    for (node, cursor, mut position, mut reveal) in &mut panes {
+        if cursor.cursor_over() {
+            scroll_hovered(wheel.delta.y, cursor, node, &mut position);
+            reveal.0 = None;
+        }
+    }
+}
+
+/// Keep the list inside its current range,
+/// then serve its pending reveal from this frame's layout.
+/// A viewport change that displaces a shown selection requests one too.
+fn follow_selection(
     picker: Res<SavePicker>,
     views: Query<&PickerView>,
     mut panes: Query<(
         &mut PickerPane,
         &ComputedNode,
-        &RelativeCursorPosition,
+        &UiGlobalTransform,
         &mut ScrollPosition,
+        &mut PendingReveal<PathBuf>,
     )>,
+    nodes: Query<(&ComputedNode, &UiGlobalTransform)>,
 ) {
     for view in &views {
-        let Ok((mut pane, node, cursor, mut position)) = panes.get_mut(view.list) else {
+        let Ok((mut pane, node, transform, mut position, mut reveal)) = panes.get_mut(view.list)
+        else {
             continue;
         };
-        if pane.followed != picker.steps {
-            pane.followed = picker.steps;
-            if let Some((_, ordinal)) = picker
-                .selected
-                .as_ref()
-                .and_then(|path| view.lookup.get(path))
-            {
-                // CheckedAs checks range, not precision; save slot counts are below 2^24.
-                position.0.y = (*ordinal)
-                    .checked_as::<f32>()
-                    .expect("selected row is within the small save slot list")
-                    * SAVE_ROW_HEIGHT_PX;
-            }
+        let Some((path, &(handles, _))) = picker
+            .selected
+            .as_ref()
+            .and_then(|path| Some((path, view.lookup.get(path)?)))
+        else {
+            reveal.0 = None;
+            pane.selection_shown = false;
+            continue;
+        };
+        if node.size().y <= 0.0 {
+            continue;
         }
-        // The delete prompt covers the list, so the list does not scroll behind it.
-        if picker.confirming.is_none()
-            && let Some(wheel) = &wheel
-        {
-            scroll_hovered(wheel.delta.y, cursor, node, &mut position);
+        let clamped = position.0.y.min(scroll_range_y(node));
+        if clamped != position.0.y {
+            position.0.y = clamped;
         }
+        let Ok((row, row_transform)) = nodes.get(handles.root) else {
+            continue;
+        };
+        let resized = pane.size != node.size() || pane.inverse_scale != node.inverse_scale_factor();
+        if resized && pane.selection_shown {
+            reveal.0 = Some(path.clone());
+        }
+        let revealed =
+            reveal.0.is_some() && reveal_row(node, transform, &mut position, row, row_transform);
+        if revealed {
+            reveal.0 = None;
+        }
+        // Half a pixel of slack absorbs layout rounding.
+        let offset = (row_transform.translation.y - transform.translation.y).abs();
+        pane.size = node.size();
+        pane.inverse_scale = node.inverse_scale_factor();
+        pane.selection_shown = revealed || offset + row.size().y * 0.5 <= node.size().y * 0.5 + 0.5;
     }
 }
 
@@ -754,6 +826,7 @@ fn format_time(time: Option<SystemTime>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::menu_ui::test_layout::{add_ui_layout, assert_in_view};
     use plutonian_game::{interaction::pointer_click, save::test_support::TestDirectory};
     use std::{fs, time::Duration};
 
@@ -992,6 +1065,162 @@ mod tests {
             assert!(paths[1].exists());
             assert_eq!(row_path(&mut app, "Day 5"), paths[1]);
         }
+    }
+
+    /// The pane, and the whole displayed row of the selected file.
+    fn pane_and_selected_row(app: &mut App) -> (Entity, Entity) {
+        let selected = selected(app).expect("a selected save");
+        let world = app.world_mut();
+        let view = world
+            .query::<&PickerView>()
+            .single(world)
+            .expect("one picker");
+        (view.list, view.lookup[&selected].0.root)
+    }
+
+    fn assert_selection_in_view(app: &mut App) {
+        let (pane, row) = pane_and_selected_row(app);
+        assert_in_view(app, pane, row);
+    }
+
+    /// Press `key`, then draw the offset written after that frame's layout.
+    fn tap(app: &mut App, key: KeyCode) {
+        press(app, key);
+        app.update();
+    }
+
+    fn offset(app: &mut App) -> f32 {
+        let (pane, _) = pane_and_selected_row(app);
+        app.world()
+            .get::<ScrollPosition>(pane)
+            .expect("pane scrolls")
+            .0
+            .y
+    }
+
+    fn set_pane_height(app: &mut App, height: f32) {
+        let (pane, _) = pane_and_selected_row(app);
+        app.world_mut()
+            .get_mut::<Node>(pane)
+            .expect("pane node")
+            .max_height = px(height);
+        app.update();
+        app.update();
+    }
+
+    /// Put the pointer on the pane and turn the wheel toward the top.
+    fn wheel_to_top(app: &mut App) {
+        let (pane, _) = pane_and_selected_row(app);
+        let center = app
+            .world()
+            .get::<UiGlobalTransform>(pane)
+            .expect("placed")
+            .translation;
+        let world = app.world_mut();
+        world
+            .query::<&mut Window>()
+            .single_mut(world)
+            .expect("one window")
+            .set_physical_cursor_position(Some(center.as_dvec2()));
+        // Let the pane notice the pointer before the wheel turns.
+        app.update();
+        app.world_mut()
+            .resource_mut::<AccumulatedMouseScroll>()
+            .delta = Vec2::new(0.0, 100.0);
+        app.update();
+        app.world_mut()
+            .resource_mut::<AccumulatedMouseScroll>()
+            .delta = Vec2::ZERO;
+        app.update();
+    }
+
+    #[test]
+    fn wrapped_rows_stay_revealed_without_overriding_manual_scrolling() {
+        let dir = TestDirectory::new();
+        let entries: Vec<_> = (0..8)
+            .map(|index| {
+                let path = dir.0.join(format!("{index}.save"));
+                fs::write(&path, "unreadable").expect("write a save");
+                // Every other name wraps, so no row height predicts another.
+                let name = "Ada the long-winded wanderer ".repeat(1 + index % 2 * 6);
+                SaveEntry {
+                    path,
+                    name: Some(name),
+                    day: None,
+                    modified: None,
+                }
+            })
+            .collect();
+        let paths: Vec<_> = entries.iter().map(|entry| entry.path.clone()).collect();
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::state::app::StatesPlugin,
+            bevy::asset::AssetPlugin::default(),
+            bevy::transform::TransformPlugin,
+        ))
+        .init_asset::<Mesh>()
+        .init_asset::<bevy::mesh::skinning::SkinnedMeshInverseBindposes>()
+        .insert_state(GameState::Title)
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<ButtonInput<MouseButton>>()
+        .init_resource::<AccumulatedMouseScroll>()
+        .init_resource::<Keybinds>()
+        .init_resource::<SaveSlot>()
+        .init_resource::<RunSave>()
+        .add_plugins(SavePickerPlugin);
+        add_ui_layout(&mut app);
+        app.world_mut().resource_mut::<SaveSlot>().entries = entries;
+        app.world_mut().resource_mut::<SavePicker>().open();
+        app.update();
+        set_pane_height(&mut app, 200.0);
+
+        for path in &paths[1..] {
+            tap(&mut app, KeyCode::ArrowDown);
+            assert_eq!(selected(&app).as_ref(), Some(path));
+            assert_selection_in_view(&mut app);
+        }
+        assert!(offset(&mut app) > 0.0, "the fixture overflows its pane");
+        for path in paths[..7].iter().rev() {
+            tap(&mut app, KeyCode::ArrowUp);
+            assert_eq!(selected(&app).as_ref(), Some(path));
+            assert_selection_in_view(&mut app);
+        }
+
+        // A smaller viewport brings a shown selection back.
+        for _ in 0..5 {
+            tap(&mut app, KeyCode::ArrowDown);
+        }
+        set_pane_height(&mut app, 120.0);
+        assert_selection_in_view(&mut app);
+
+        // The wheel's position survives idle frames, a cancelled Delete,
+        // and a viewport change, until the keyboard moves again.
+        let revealed = offset(&mut app);
+        wheel_to_top(&mut app);
+        let manual = offset(&mut app);
+        assert!(manual < revealed, "the wheel moved the list");
+        tap(&mut app, KeyCode::Delete);
+        tap(&mut app, KeyCode::Escape);
+        set_pane_height(&mut app, 160.0);
+        assert_eq!(offset(&mut app), manual);
+        assert_eq!(selected(&app).as_ref(), Some(&paths[5]));
+        tap(&mut app, KeyCode::ArrowDown);
+        assert_selection_in_view(&mut app);
+
+        // The fallback after deleting the last save is revealed.
+        tap(&mut app, KeyCode::ArrowDown);
+        wheel_to_top(&mut app);
+        tap(&mut app, KeyCode::Delete);
+        tap(&mut app, KeyCode::Enter);
+        assert_eq!(selected(&app).as_ref(), Some(&paths[6]));
+        assert_selection_in_view(&mut app);
+        let (_, row) = pane_and_selected_row(&mut app);
+        let load = app.world().get::<Children>(row).expect("row buttons")[0];
+        assert!(matches!(
+            app.world().get::<PickerAction>(load),
+            Some(PickerAction::Load(path)) if *path == paths[6]
+        ));
     }
 
     #[test]
