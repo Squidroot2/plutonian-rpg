@@ -117,6 +117,7 @@
         weight_hg: 50,
         pickup_model: "models/field_armor.glb",
         pickup_size_m: (0.86, 0.76, 0.8),
+        base_value: Some(70),
         kind: Armor(slot: Body, defense: 2, minimum_strength: 1, worn_model: "models/field_armor_worn.glb"),
     ),
     (
@@ -126,6 +127,7 @@
         weight_hg: 80,
         pickup_model: "models/reinforced_armor.glb",
         pickup_size_m: (1.02, 0.8, 0.84),
+        base_value: Some(220),
         kind: Armor(slot: Body, defense: 5, minimum_strength: 10, worn_model: "models/reinforced_armor_worn.glb"),
     ),
     (
@@ -135,6 +137,7 @@
         weight_hg: 20,
         pickup_model: "models/field_helmet.glb",
         pickup_size_m: (0.9, 0.58, 0.72),
+        base_value: Some(45),
         kind: Armor(slot: Helmet, defense: 1, minimum_strength: 1, worn_model: "models/field_helmet_worn.glb"),
     ),
     (
@@ -144,6 +147,7 @@
         weight_hg: 30,
         pickup_model: "models/reinforced_helmet.glb",
         pickup_size_m: (1.0, 0.64, 0.8),
+        base_value: Some(100),
         kind: Armor(slot: Helmet, defense: 3, minimum_strength: 7, worn_model: "models/reinforced_helmet_worn.glb"),
     ),
     (
@@ -153,6 +157,7 @@
         weight_hg: 90,
         pickup_model: "models/heavy_armor.glb",
         pickup_size_m: (0.94, 0.76, 0.78),
+        base_value: Some(220),
         kind: Armor(slot: Body, defense: 5, minimum_strength: 10, worn_model: "models/heavy_armor_worn.glb"),
     ),
     (
@@ -162,6 +167,7 @@
         weight_hg: 30,
         pickup_model: "models/heavy_helmet.glb",
         pickup_size_m: (0.98, 0.60, 0.76),
+        base_value: Some(100),
         kind: Armor(slot: Helmet, defense: 3, minimum_strength: 7, worn_model: "models/heavy_helmet_worn.glb"),
     ),
     (
@@ -171,6 +177,7 @@
         weight_hg: 60,
         pickup_model: "models/mining_gear.glb",
         pickup_size_m: (0.86, 0.64, 0.82),
+        base_value: Some(100),
         kind: Armor(slot: Body, defense: 3, minimum_strength: 5, worn_model: "models/mining_gear_worn.glb"),
     ),
     (
@@ -180,6 +187,7 @@
         weight_hg: 20,
         pickup_model: "models/miner_helmet.glb",
         pickup_size_m: (0.88, 0.50, 0.80),
+        base_value: Some(70),
         kind: Armor(slot: Helmet, defense: 2, minimum_strength: 4, worn_model: "models/miner_helmet_worn.glb"),
     ),
     (
@@ -189,6 +197,7 @@
         weight_hg: 70,
         pickup_model: "models/guard_armor.glb",
         pickup_size_m: (0.84, 0.70, 0.82),
+        base_value: Some(150),
         kind: Armor(slot: Body, defense: 4, minimum_strength: 6, worn_model: "models/guard_armor_worn.glb"),
     ),
     (
@@ -198,6 +207,7 @@
         weight_hg: 20,
         pickup_model: "models/guard_helmet.glb",
         pickup_size_m: (0.88, 0.82, 0.70),
+        base_value: Some(70),
         kind: Armor(slot: Helmet, defense: 2, minimum_strength: 4, worn_model: "models/guard_helmet_worn.glb"),
     ),
     (
@@ -207,6 +217,7 @@
         weight_hg: 30,
         pickup_model: "models/common_clothes.glb",
         pickup_size_m: (0.86, 0.66, 0.84),
+        base_value: Some(30),
         kind: Armor(slot: Body, defense: 2, minimum_strength: 1, worn_model: "models/common_clothes_worn.glb"),
     ),
     (
@@ -216,6 +227,7 @@
         weight_hg: 10,
         pickup_model: "models/explorer_hat.glb",
         pickup_size_m: (1.04, 0.26, 0.86),
+        base_value: Some(30),
         kind: Armor(slot: Helmet, defense: 1, minimum_strength: 1, worn_model: "models/explorer_hat_worn.glb"),
     ),
     (
@@ -225,6 +237,7 @@
         weight_hg: 10,
         pickup_model: "models/robes.glb",
         pickup_size_m: (0.90, 0.86, 0.90),
+        base_value: Some(30),
         kind: Armor(slot: Body, defense: 1, minimum_strength: 1, worn_model: "models/robes_worn.glb"),
     ),
     (
@@ -234,6 +247,7 @@
         weight_hg: 15,
         pickup_model: "models/clan_caster_robes.glb",
         pickup_size_m: (0.90, 0.92, 0.86),
+        base_value: Some(45),
         kind: Armor(slot: Body, defense: 2, minimum_strength: 1, worn_model: "models/clan_caster_robes_worn.glb"),
     ),
     (
@@ -243,6 +257,7 @@
         weight_hg: 45,
         pickup_model: "models/clan_hunter_armor.glb",
         pickup_size_m: (0.89, 0.69, 0.86),
+        base_value: Some(70),
         kind: Armor(slot: Body, defense: 3, minimum_strength: 4, worn_model: "models/clan_hunter_armor_worn.glb"),
     ),
     (
@@ -252,6 +267,7 @@
         weight_hg: 20,
         pickup_model: "models/fine_clothes.glb",
         pickup_size_m: (0.86, 0.74, 0.84),
+        base_value: Some(80),
         kind: Armor(slot: Body, defense: 1, minimum_strength: 1, worn_model: "models/fine_clothes_worn.glb"),
     ),
     (
@@ -261,6 +277,7 @@
         weight_hg: 40,
         pickup_model: "models/carapace_shield.glb",
         pickup_size_m: (0.74, 0.44, 0.86),
+        base_value: Some(80),
         kind: Armor(slot: OffHand, defense: 8, minimum_strength: 3, worn_model: "models/carapace_shield_worn.glb"),
     ),
     (
@@ -270,6 +287,7 @@
         weight_hg: 60,
         pickup_model: "models/heavy_shield.glb",
         pickup_size_m: (0.80, 0.44, 0.94),
+        base_value: Some(150),
         kind: Armor(slot: OffHand, defense: 12, minimum_strength: 8, worn_model: "models/heavy_shield_worn.glb"),
     ),
     (
@@ -279,6 +297,7 @@
         weight_hg: 20,
         pickup_model: "models/light_shield.glb",
         pickup_size_m: (0.60, 0.36, 0.54),
+        base_value: Some(40),
         kind: Armor(slot: OffHand, defense: 5, minimum_strength: 1, worn_model: "models/light_shield_worn.glb"),
     ),
     (
@@ -288,6 +307,7 @@
         weight_hg: 30,
         pickup_model: "models/field_spear.glb",
         pickup_size_m: (0.28, 0.23, 2.3),
+        base_value: Some(50),
         kind: Weapon(profile: Spear, worn_model: "models/field_spear_worn.glb",
             melee: Some((minimum_strength: 1, stats: (damage: 10, reach_m: 2.5, contact_radius_m: 0.12))), ranged: None),
     ),
@@ -298,6 +318,7 @@
         weight_hg: 40,
         pickup_model: "models/trident.glb",
         pickup_size_m: (0.58, 0.23, 2.3),
+        base_value: Some(90),
         kind: Weapon(profile: Spear, worn_model: "models/trident_worn.glb",
             melee: Some((minimum_strength: 8, stats: (damage: 10, reach_m: 2.5, contact_radius_m: 0.12))), ranged: None),
     ),
@@ -308,6 +329,7 @@
         weight_hg: 30,
         pickup_model: "models/hushcap_staff.glb",
         pickup_size_m: (0.31, 0.31, 1.94),
+        base_value: Some(30),
         kind: Weapon(profile: Staff, worn_model: "models/hushcap_staff_worn.glb",
             melee: Some((minimum_strength: 1, stats: (damage: 10, reach_m: 2.0, contact_radius_m: 0.15))), ranged: None),
     ),
@@ -318,6 +340,7 @@
         weight_hg: 20,
         pickup_model: "models/shortsword.glb",
         pickup_size_m: (0.26, 0.2, 0.9),
+        base_value: Some(50),
         kind: Weapon(profile: Shortsword, worn_model: "models/shortsword_worn.glb",
             melee: Some((minimum_strength: 1, stats: (damage: 7, reach_m: 1.4, contact_radius_m: 0.18))), ranged: None),
     ),
@@ -328,6 +351,7 @@
         weight_hg: 10,
         pickup_model: "models/dagger.glb",
         pickup_size_m: (0.16, 0.10, 0.66),
+        base_value: Some(30),
         kind: Weapon(profile: Shortsword, worn_model: "models/dagger_worn.glb",
             melee: Some((minimum_strength: 1, stats: (damage: 5, reach_m: 1.2, contact_radius_m: 0.18))), ranged: None),
     ),
@@ -338,6 +362,7 @@
         weight_hg: 30,
         pickup_model: "models/longsword.glb",
         pickup_size_m: (0.32, 0.10, 1.14),
+        base_value: Some(90),
         kind: Weapon(profile: Shortsword, worn_model: "models/longsword_worn.glb",
             melee: Some((minimum_strength: 5, stats: (damage: 9, reach_m: 1.5, contact_radius_m: 0.18))), ranged: None),
     ),
@@ -348,6 +373,7 @@
         weight_hg: 40,
         pickup_model: "models/halberd.glb",
         pickup_size_m: (0.60, 0.16, 2.36),
+        base_value: Some(120),
         kind: Weapon(profile: Spear, worn_model: "models/halberd_worn.glb",
             melee: Some((minimum_strength: 5, stats: (damage: 10, reach_m: 2.5, contact_radius_m: 0.12))), ranged: None),
     ),
@@ -358,6 +384,7 @@
         weight_hg: 30,
         pickup_model: "models/pickaxe.glb",
         pickup_size_m: (0.60, 0.14, 0.88),
+        base_value: Some(50),
         kind: Weapon(profile: Shortsword, worn_model: "models/pickaxe_worn.glb",
             melee: Some((minimum_strength: 5, stats: (damage: 8, reach_m: 1.4, contact_radius_m: 0.18))), ranged: None),
     ),
@@ -368,6 +395,7 @@
         weight_hg: 40,
         pickup_model: "models/methane_musket.glb",
         pickup_size_m: (0.22, 0.38, 1.46),
+        base_value: Some(180),
         kind: Weapon(profile: Musket, worn_model: "models/methane_musket_worn.glb",
             melee: None,
             ranged: Some((minimum_marksmanship: 1, stats: (damage: 30, pellets: 1, reload_s: 2.5, speed_mps: 60.0, travel_m: 45.0, hip_spread_deg: 4.0, aimed_spread_deg: 0.0)))),
@@ -379,6 +407,7 @@
         weight_hg: 20,
         pickup_model: "models/scatter_pistol.glb",
         pickup_size_m: (0.36, 0.22, 0.54),
+        base_value: Some(180),
         kind: Weapon(profile: Pistol, worn_model: "models/scatter_pistol_worn.glb",
             melee: None,
             ranged: Some((minimum_marksmanship: 1, stats: (damage: 6, pellets: 6, reload_s: 1.5, speed_mps: 60.0, travel_m: 12.0, hip_spread_deg: 10.0, aimed_spread_deg: 4.0)))),
@@ -505,6 +534,7 @@
         weight_hg: 40,
         pickup_model: "models/trident.glb",
         pickup_size_m: (0.58, 0.23, 2.3),
+        base_value: Some(250),
         kind: Weapon(
             profile: Spear,
             worn_model: "models/trident_worn.glb",
@@ -519,6 +549,7 @@
         weight_hg: 40,
         pickup_model: "models/trident.glb",
         pickup_size_m: (0.58, 0.23, 2.3),
+        base_value: Some(120),
         kind: Weapon(
             profile: Spear,
             worn_model: "models/trident_worn.glb",

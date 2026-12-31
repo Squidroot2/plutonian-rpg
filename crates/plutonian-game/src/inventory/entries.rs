@@ -304,6 +304,20 @@ impl Inventory {
 
     /// Remove `quantity` units, taking loaded copies first and breaking ties by key.
     pub(crate) fn take(&mut self, item: ItemKind, quantity: u32) -> Option<u32> {
+        self.take_with_loaded_priority(item, quantity, true)
+    }
+
+    /// Remove unloaded copies first, breaking ties by key.
+    pub(crate) fn take_unloaded_first(&mut self, item: ItemKind, quantity: u32) -> Option<u32> {
+        self.take_with_loaded_priority(item, quantity, false)
+    }
+
+    fn take_with_loaded_priority(
+        &mut self,
+        item: ItemKind,
+        quantity: u32,
+        loaded_first: bool,
+    ) -> Option<u32> {
         let first = self.entries_of(item).next()?;
         if matches!(first.contents, EntryContents::Stack { .. }) {
             self.take_entry(first.key, quantity)?;
@@ -313,7 +327,12 @@ impl Inventory {
             return None;
         }
         let loaded = self.loaded_count(item).min(quantity);
-        let (mut loaded_left, mut empty_left) = (loaded, quantity - loaded);
+        let loaded_to_remove = if loaded_first {
+            loaded
+        } else {
+            quantity.saturating_sub(self.count(item) - self.loaded_count(item))
+        };
+        let (mut loaded_left, mut empty_left) = (loaded_to_remove, quantity - loaded_to_remove);
         self.entries.retain(|entry| {
             if entry.item != item {
                 return true;
@@ -329,7 +348,7 @@ impl Inventory {
             *left -= 1;
             false
         });
-        Some(loaded)
+        Some(loaded_to_remove)
     }
 
     pub fn remove(&mut self, item: ItemKind, quantity: u32) -> bool {
