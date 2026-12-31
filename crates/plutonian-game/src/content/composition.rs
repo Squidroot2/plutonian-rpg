@@ -8,7 +8,7 @@ use bevy::{
     prelude::*,
 };
 use plutonian_content::{Entry, assemble, listed_in, parse_entry, parse_module};
-pub(crate) use plutonian_content::{ModularCatalog, SourcePath, compose_from_root};
+pub(crate) use plutonian_content::{ModularCatalog, compose_from_root};
 use std::{io, marker::PhantomData, path::Path};
 
 /// Loads the entry and its modules as one asset, so a missing or broken module
