@@ -571,6 +571,55 @@ fn pickers_decode_only_the_chosen_save_and_keep_the_active_one_on_failure() {
     }
 }
 
+/// The button on the highlighted picker row.
+fn highlighted_row(app: &mut App) -> Entity {
+    let world = app.world_mut();
+    world
+        .query::<(&Text, &ChildOf)>()
+        .iter(world)
+        .find_map(|(text, parent)| text.starts_with('›').then_some(parent.parent()))
+        .expect("a highlighted save")
+}
+
+#[test]
+fn a_load_follows_the_highlighted_file_not_its_row() {
+    let dir = TestDirectory::new();
+    let (mut world, bed, _, _) = bed_world(dir.path());
+    // Two saves whose rows read the same.
+    for _ in 0..2 {
+        interact_with(&mut world, bed);
+        set_save_modified(&dir.path(), 100);
+    }
+    let mut app = picker_app(&dir.0, true);
+    app.world_mut().resource_mut::<SavePicker>().open();
+    app.update();
+    tap(&mut app, KeyCode::ArrowDown);
+    let target = app.world().resource::<SaveSlot>().entries[1].path.clone();
+
+    // The file leaves the list while its load is queued.
+    let row = highlighted_row(&mut app);
+    app.world_mut()
+        .trigger(plutonian_game::interaction::pointer_click(row));
+    app.world_mut()
+        .resource_mut::<SaveSlot>()
+        .entries
+        .retain(|entry| entry.path != target);
+    app.update();
+    assert!(app.world().resource::<RunSave>().checkpoint().is_none());
+    assert!(decoded_saves(&dir.0).is_empty());
+
+    app.world_mut().resource_mut::<SaveSlot>().refresh();
+    app.update();
+    let highlighted = app.world().resource::<SaveSlot>().entries[0].path.clone();
+    app.world_mut().resource_mut::<SaveSlot>().entries.reverse();
+    app.update();
+    tap(&mut app, KeyCode::Enter);
+    assert_eq!(
+        app.world().resource::<SaveSlot>().active_path(),
+        Some(highlighted.as_path())
+    );
+}
+
 /// A title screen with the catalogs the whole new-game flow reads.
 fn new_game_app() -> App {
     let mut app = App::new();
