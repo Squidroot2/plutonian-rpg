@@ -1,5 +1,5 @@
-use super::NameEntry;
-use crate::menu_ui;
+use super::{NameEntry, TitleCover, creation::CharacterCreation};
+use crate::{menu_input::MenuOwner, menu_ui};
 use bevy::{
     input::{ButtonInput, keyboard::KeyCode},
     picking::hover::PickingInteraction,
@@ -131,6 +131,8 @@ fn process(
     mut slot: ResMut<SaveSlot>,
     mut next: ResMut<NextState<GameState>>,
     keys: Res<ButtonInput<KeyCode>>,
+    creation: Res<CharacterCreation>,
+    cover: TitleCover,
 ) {
     // Check before taking so an idle picker never marks the resource changed.
     if picker.pending.is_none() {
@@ -139,6 +141,10 @@ fn process(
     let Some(action) = picker.pending.take() else {
         return;
     };
+    // The question may have been left or covered since the action was queued.
+    if cover.owner(&next, (&entry, &creation, &picker)) != MenuOwner::Profession {
+        return;
+    }
     let count = backgrounds
         .as_deref()
         .map(|catalog| catalog.ordered().count())
@@ -346,9 +352,13 @@ fn select_hovered(
     mut pointer: crate::menu_ui::MenuPointer,
     mut picker: ResMut<ProfessionPicker>,
     rows: Query<&ProfessionAction>,
+    entry: Res<NameEntry>,
+    creation: Res<CharacterCreation>,
+    cover: TitleCover,
+    next: Res<NextState<GameState>>,
 ) {
     let target = pointer.target(|entity| rows.get(entity).ok());
-    if picker.open
+    if cover.owner(&next, (&entry, &creation, &picker)) == MenuOwner::Profession
         && let Some(ProfessionAction::Confirm(index) | ProfessionAction::Select(index)) = target
     {
         picker.selected = *index;
@@ -437,8 +447,13 @@ fn click(
     event: On<PointerClick>,
     actions: Query<&ProfessionAction>,
     mut picker: ResMut<ProfessionPicker>,
+    entry: Res<NameEntry>,
+    creation: Res<CharacterCreation>,
+    cover: TitleCover,
+    next: Res<NextState<GameState>>,
 ) {
     if event.button == PointerButton::Primary
+        && cover.owner(&next, (&entry, &creation, &picker)) == MenuOwner::Profession
         && let Ok(action) = actions.get(event.entity)
     {
         picker.pending = Some(*action);

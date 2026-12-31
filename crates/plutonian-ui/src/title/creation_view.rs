@@ -2,13 +2,15 @@
 //!
 //! Spawned once per visit so hit targets stay put as values change, and
 //! restyled in place from [`CharacterCreation`] whenever it changes.
+use super::{NameEntry, TitleCover};
 use super::{
     creation::{
         self, CharacterCreation, CreationAction, CreationButton, Focus, ROWS, Row, swatch_index,
     },
     creation_preview,
+    profession::ProfessionPicker,
 };
-use crate::{menu_ui, model_stage};
+use crate::{menu_input::MenuOwner, menu_ui, model_stage};
 use bevy::prelude::*;
 use plutonian_game::{GameState, content::SurfaceRole};
 use strum::VariantArray;
@@ -372,10 +374,14 @@ pub(super) fn focus_hovered(
     mut pointer: menu_ui::MenuPointer,
     mut creation: ResMut<CharacterCreation>,
     targets: Query<&FocusTarget>,
+    entry: Res<NameEntry>,
+    profession: Res<ProfessionPicker>,
+    cover: TitleCover,
+    next: Res<NextState<GameState>>,
 ) {
     let target = pointer.target(|entity| targets.get(entity).ok().map(|target| target.0));
-    if creation.is_open()
-        && let Some(focus) = target
+    if let Some(focus) = target
+        && cover.owner(&next, (&entry, &creation, &profession)) == MenuOwner::Creation
         && focus != creation.focus()
     {
         creation.request(CreationAction::Focus(focus));
