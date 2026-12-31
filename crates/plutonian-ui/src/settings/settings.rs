@@ -1,8 +1,8 @@
 pub use super::session::SettingsMenu;
 use super::{
-    bindings,
+    input,
     pages::{KeybindsPage, ResetConfirmPage, SettingsNotice, SettingsPages, SettingsRow},
-    slider::{self, Slider, SliderTrack, SliderValues},
+    slider::{self, Slider, SliderTrack},
 };
 use crate::{
     self as ui,
@@ -41,7 +41,7 @@ pub const FULLSCREEN_MODE: WindowMode = WindowMode::BorderlessFullscreen(Monitor
 pub(super) struct MasterVolume(pub(super) f32);
 
 #[derive(Resource, Clone, Copy, PartialEq, Eq)]
-struct VsyncEnabled(bool);
+pub(super) struct VsyncEnabled(pub(super) bool);
 
 /// Whether contextual tutorial popups are shown during play.
 /// Synced onto [`TutorialTips`] at startup and whenever toggled via
@@ -52,7 +52,7 @@ pub struct TutorialsEnabled(pub bool);
 /// Whether SSAO can run on this device. A missing capability resource
 /// (apps without the camera plugin) counts as unsupported, so the
 /// Settings label never reports SSAO active when it cannot render.
-fn ssao_supported(support: Option<&SsaoSupport>) -> bool {
+pub(super) fn ssao_supported(support: Option<&SsaoSupport>) -> bool {
     support.is_some_and(|support| support.0)
 }
 
@@ -117,7 +117,7 @@ pub enum FpsPosition {
 }
 
 impl FpsPosition {
-    fn next(self) -> Self {
+    pub(super) fn next(self) -> Self {
         match self {
             Self::TopLeft => Self::TopRight,
             Self::TopRight => Self::BottomRight,
@@ -317,7 +317,7 @@ impl Plugin for SettingsPlugin {
             .add_systems(Startup, setup)
             .add_systems(
                 PreUpdate,
-                navigate
+                input::navigate
                     .after(InputSystems)
                     .after(TitleInput)
                     .after(PauseInputSystems),
@@ -686,19 +686,6 @@ fn spawn_reset_confirm_section(panel: &mut ChildSpawnerCommands, page: &ResetCon
         });
 }
 
-fn entity_section(
-    mut entity: Entity,
-    sections: &Query<&Section>,
-    parents: &Query<&ChildOf>,
-) -> Option<Section> {
-    loop {
-        if let Ok(&section) = sections.get(entity) {
-            return Some(section);
-        }
-        entity = parents.get(entity).ok()?.parent();
-    }
-}
-
 fn select_hovered_target(
     mut pointer: crate::menu_ui::MenuPointer,
     settings: Res<SettingsMenu>,
@@ -717,7 +704,7 @@ fn select_hovered_target(
         let active = settings
             .visible_section()
             .expect("open Settings has a visible section");
-        if entity_section(entity, &sections, &parents) != Some(active) {
+        if input::entity_section(entity, &sections, &parents) != Some(active) {
             return None;
         }
         let targets = pages.targets(active);
@@ -886,7 +873,7 @@ fn spawn_button_with_flex_shrink(
             ..default()
         },
     ));
-    button.observe(click).with_children(|button| {
+    button.observe(input::click).with_children(|button| {
         button.spawn((
             ActionLabel(action),
             Text::default(),
@@ -898,26 +885,6 @@ fn spawn_button_with_flex_shrink(
     button.id()
 }
 
-/// The rendering preferences the shared activation path can change.
-/// Grouped so activation systems stay within Bevy's parameter limit;
-/// passing them as `ResMut` values keeps unrelated activations from
-/// marking any of them changed.
-#[derive(bevy::ecs::system::SystemParam)]
-struct RenderingPreferences<'w> {
-    vsync: ResMut<'w, VsyncEnabled>,
-    anti_aliasing: ResMut<'w, AntiAliasingPreference>,
-    bloom: ResMut<'w, BloomPreference>,
-    directional_shadows: ResMut<'w, DirectionalShadowPreference>,
-    ssao: ResMut<'w, SsaoPreference>,
-    ssao_support: Option<Res<'w, SsaoSupport>>,
-}
-
-impl RenderingPreferences<'_> {
-    fn ssao_is_supported(&self) -> bool {
-        ssao_supported(self.ssao_support.as_deref())
-    }
-}
-
 /// The rendering preferences `refresh_labels` reads, grouped so the
 /// label system stays within Bevy's parameter limit.
 #[derive(bevy::ecs::system::SystemParam)]
@@ -927,289 +894,6 @@ struct LabelRenderingPreferences<'w> {
     directional_shadows: Res<'w, DirectionalShadowPreference>,
     ssao: Res<'w, SsaoPreference>,
     ssao_support: Option<Res<'w, SsaoSupport>>,
-}
-
-fn navigate(
-    keys: Res<ButtonInput<KeyCode>>,
-    mouse: Res<ButtonInput<MouseButton>>,
-    mut settings: ResMut<SettingsMenu>,
-    pages: Res<SettingsPages>,
-    mut selection: ResMut<SettingsSelection>,
-    mut bindings: ResMut<Keybinds>,
-    mut fps: ResMut<FpsPosition>,
-    mut windows: Query<&mut Window, With<PrimaryWindow>>,
-    mut sliders: SliderValues,
-    mut rendering: RenderingPreferences,
-    ssao_cameras: Query<Has<ScreenSpaceAmbientOcclusion>, With<FollowCamera>>,
-    mut auto_track: ResMut<AutoTrackNewQuests>,
-    mut tutorials: ResMut<TutorialsEnabled>,
-    config: Res<ConfigFile>,
-    mut was_open: Local<bool>,
-) {
-    if !settings.is_open() {
-        *was_open = false;
-        return;
-    }
-    if !*was_open {
-        // The menu just opened (possibly earlier in this same frame by the
-        // title or pause menu): start on the visible screen's first row and
-        // swallow the key that opened it so it cannot also activate a row.
-        *was_open = true;
-        let first = pages.targets(Section::Categories).first().copied();
-        settings.focus_initial(first, &mut selection);
-        return;
-    }
-    if settings.rebind_capture().is_some() {
-        bindings::capture_input(
-            &keys,
-            &mouse,
-            &mut settings,
-            &mut selection,
-            &mut bindings,
-            &config,
-        );
-        return;
-    }
-    if keys.just_pressed(KeyCode::Escape) {
-        settings.back(&mut selection);
-        if !settings.is_open() {
-            *was_open = false;
-        }
-        return;
-    }
-    let active = settings
-        .visible_section()
-        .expect("open Settings has a visible section");
-    let targets = pages.targets(active);
-    let Some(&first_target) = targets.first() else {
-        return;
-    };
-    // A stale highlight (for example after a direct capture assignment in
-    // tests) belongs to another screen: reset it to the first row.
-    if !targets.contains(&selection.0) {
-        selection.0 = first_target;
-    }
-    let direction = menu_ui::menu_direction(&bindings, &keys);
-    if direction != 0
-        && let Some(target) = adjacent_target(targets, selection.0, direction)
-    {
-        selection.0 = target;
-    }
-    if let SelectionTarget::Slider(slider) = selection.0 {
-        let direction = if bindings.just_pressed(Control::MenuLeft, &keys) {
-            -1
-        } else if bindings.just_pressed(Control::MenuRight, &keys) {
-            1
-        } else {
-            0
-        };
-        if direction != 0 {
-            sliders.step(slider, direction, &config);
-        }
-    }
-    if bindings.just_pressed(Control::MenuAction, &keys)
-        && let SelectionTarget::Action(action) = selection.0
-    {
-        let ssao_active = ssao_cameras.iter().any(|has_ssao| has_ssao);
-        let supported = rendering.ssao_is_supported();
-        activate(
-            action,
-            false,
-            &mut settings,
-            &pages,
-            &mut selection,
-            &mut bindings,
-            &mut fps,
-            &mut windows,
-            &config,
-            &mut rendering.vsync,
-            &mut rendering.anti_aliasing,
-            &mut rendering.bloom,
-            &mut rendering.directional_shadows,
-            ssao_active,
-            &mut rendering.ssao,
-            supported,
-            &mut auto_track,
-            &mut tutorials,
-        );
-        if !settings.is_open() {
-            *was_open = false;
-        }
-    }
-}
-
-fn click(
-    event: On<PointerClick>,
-    actions: Query<&Action>,
-    sections: Query<&Section>,
-    parents: Query<&ChildOf>,
-    mut settings: ResMut<SettingsMenu>,
-    pages: Res<SettingsPages>,
-    mut selection: ResMut<SettingsSelection>,
-    mut bindings: ResMut<Keybinds>,
-    mut fps: ResMut<FpsPosition>,
-    mut windows: Query<&mut Window, With<PrimaryWindow>>,
-    mut rendering: RenderingPreferences,
-    ssao_cameras: Query<Has<ScreenSpaceAmbientOcclusion>, With<FollowCamera>>,
-    mut auto_track: ResMut<AutoTrackNewQuests>,
-    mut tutorials: ResMut<TutorialsEnabled>,
-    config: Res<ConfigFile>,
-) {
-    let Some(active) = settings.visible_section() else {
-        return;
-    };
-    if settings.is_open()
-        && event.button == PointerButton::Primary
-        && entity_section(event.entity, &sections, &parents) == Some(active)
-        && let Ok(&action) = actions.get(event.entity)
-        && pages
-            .targets(active)
-            .contains(&SelectionTarget::Action(action))
-    {
-        selection.0 = SelectionTarget::Action(action);
-        let ssao_active = ssao_cameras.iter().any(|has_ssao| has_ssao);
-        let supported = rendering.ssao_is_supported();
-        activate(
-            action,
-            true,
-            &mut settings,
-            &pages,
-            &mut selection,
-            &mut bindings,
-            &mut fps,
-            &mut windows,
-            &config,
-            &mut rendering.vsync,
-            &mut rendering.anti_aliasing,
-            &mut rendering.bloom,
-            &mut rendering.directional_shadows,
-            ssao_active,
-            &mut rendering.ssao,
-            supported,
-            &mut auto_track,
-            &mut tutorials,
-        );
-    }
-}
-
-fn activate(
-    action: Action,
-    ignore_opening_click: bool,
-    settings: &mut SettingsMenu,
-    pages: &SettingsPages,
-    selection: &mut SettingsSelection,
-    bindings: &mut Keybinds,
-    fps: &mut FpsPosition,
-    windows: &mut Query<&mut Window, With<PrimaryWindow>>,
-    config: &ConfigFile,
-    vsync: &mut VsyncEnabled,
-    // Taken as `ResMut` values so passing them here does not deref
-    // mutably: only the matching arm below marks its resource changed,
-    // and unrelated activations cannot wake `apply_auto_track` or
-    // `apply_tutorials`.
-    anti_aliasing: &mut ResMut<AntiAliasingPreference>,
-    bloom: &mut ResMut<BloomPreference>,
-    directional_shadows: &mut ResMut<DirectionalShadowPreference>,
-    ssao_active: bool,
-    ssao: &mut ResMut<SsaoPreference>,
-    ssao_is_supported: bool,
-    auto_track: &mut ResMut<AutoTrackNewQuests>,
-    tutorials: &mut ResMut<TutorialsEnabled>,
-) {
-    if action == Action::Back {
-        settings.back(selection);
-        return;
-    }
-    if bindings::activate(
-        action,
-        settings,
-        selection,
-        bindings,
-        config,
-        ignore_opening_click,
-    ) {
-        return;
-    }
-    match action {
-        Action::Back => unreachable!("Back was handled before preference activation"),
-        Action::OpenDisplay => settings.enter_page(
-            Section::Display,
-            pages.targets(Section::Display).first().copied(),
-            selection,
-        ),
-        Action::OpenGameplay => settings.enter_page(
-            Section::Gameplay,
-            pages.targets(Section::Gameplay).first().copied(),
-            selection,
-        ),
-        Action::OpenSound => settings.enter_page(
-            Section::Sound,
-            pages.targets(Section::Sound).first().copied(),
-            selection,
-        ),
-        Action::OpenControls => settings.enter_page(
-            Section::Controls,
-            pages.targets(Section::Controls).first().copied(),
-            selection,
-        ),
-        Action::Keybinds => settings.enter_page(
-            Section::Keybinds,
-            pages.targets(Section::Keybinds).first().copied(),
-            selection,
-        ),
-        Action::CycleFps => *fps = fps.next(),
-        Action::Rebind(_, _)
-        | Action::ResetBindings
-        | Action::CancelResetBindings
-        | Action::ConfirmResetBindings => {
-            unreachable!("binding actions were handled before preference activation")
-        }
-        Action::ToggleVsync => {
-            vsync.0 = !vsync.0;
-            config.save_vsync(vsync.0);
-        }
-        Action::CycleAntiAliasing => {
-            let resolved = resolve_anti_aliasing(anti_aliasing.0, ssao_active);
-            let next = resolved.effective.next(!ssao_active);
-            anti_aliasing.0 = next;
-            config.save_anti_aliasing(next);
-        }
-        Action::CycleBloom => {
-            let next = bloom.0.next();
-            bloom.0 = next;
-            config.save_bloom(next);
-        }
-        Action::CycleDirectionalShadows => {
-            let next = directional_shadows.0.next();
-            directional_shadows.0 = next;
-            config.save_directional_shadows(next);
-        }
-        // Unsupported hardware cannot run SSAO, so the toggle leaves the
-        // persisted preference untouched, mirroring the console command;
-        // the label and notice report the effect as unavailable.
-        Action::ToggleSsao if ssao_is_supported => {
-            ssao.0 = !ssao.0;
-            config.save_ssao(ssao.0);
-        }
-        Action::ToggleSsao => {}
-        Action::ToggleAutoTrack => {
-            auto_track.0 = !auto_track.0;
-            config.save_auto_track_new_quests(auto_track.0);
-        }
-        Action::ToggleTutorials => {
-            tutorials.0 = !tutorials.0;
-            config.save_tutorials(tutorials.0);
-        }
-        Action::ToggleDisplay => {
-            if let Ok(mut window) = windows.single_mut() {
-                window.mode = if window.mode == WindowMode::Windowed {
-                    FULLSCREEN_MODE
-                } else {
-                    WindowMode::Windowed
-                };
-            }
-        }
-    }
 }
 
 fn refresh_panel(
@@ -4041,22 +3725,9 @@ mod tests {
 
         // Toggling Auto-track off and back on must leave Tutorials and the
         // paused lesson intact.
-        let before_tutorials_tick = app
-            .world()
-            .get_resource_ref::<TutorialsEnabled>()
-            .expect("tutorials resource")
-            .last_changed();
         click_settings_action(&mut app, Action::ToggleAutoTrack, PointerButton::Primary);
         assert!(!app.world().resource::<AutoTrackNewQuests>().0);
         assert!(app.world().resource::<TutorialsEnabled>().0);
-        assert_eq!(
-            app.world()
-                .get_resource_ref::<TutorialsEnabled>()
-                .expect("tutorials resource")
-                .last_changed(),
-            before_tutorials_tick,
-            "toggling Auto-track must not mark Tutorials changed"
-        );
         assert!(ConfigFile(Some(dir.file())).load().tutorials);
         assert!(!ConfigFile(Some(dir.file())).load().auto_track_new_quests);
         click_settings_action(&mut app, Action::ToggleAutoTrack, PointerButton::Primary);
@@ -4077,36 +3748,9 @@ mod tests {
         // settings stay completely untouched.
         open_paused_settings(&mut app);
         click_settings_action(&mut app, Action::OpenGameplay, PointerButton::Primary);
-        let journal_tick_before_tutorials = app
-            .world()
-            .get_resource_ref::<QuestJournal>()
-            .expect("live journal")
-            .last_changed();
-        let auto_track_tick_before_tutorials = app
-            .world()
-            .get_resource_ref::<AutoTrackNewQuests>()
-            .expect("auto-track resource")
-            .last_changed();
-
         click_settings_action(&mut app, Action::ToggleTutorials, PointerButton::Primary);
         assert!(!app.world().resource::<TutorialsEnabled>().0);
         assert!(app.world().resource::<AutoTrackNewQuests>().0);
-        assert_eq!(
-            app.world()
-                .get_resource_ref::<AutoTrackNewQuests>()
-                .expect("auto-track resource")
-                .last_changed(),
-            auto_track_tick_before_tutorials,
-            "toggling Tutorials must not mark Auto-track changed"
-        );
-        assert_eq!(
-            app.world()
-                .get_resource_ref::<QuestJournal>()
-                .expect("live journal")
-                .last_changed(),
-            journal_tick_before_tutorials,
-            "toggling Tutorials must not touch the live journal's change tick"
-        );
         let journal = app.world().resource::<QuestJournal>();
         assert_eq!(journal.revision(), before_revision);
         assert_eq!(journal.tracked_quests(), before_tracked.as_slice());

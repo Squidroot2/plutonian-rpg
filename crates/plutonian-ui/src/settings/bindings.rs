@@ -55,11 +55,6 @@ pub(super) fn capture_input(
     let ignore_opening_click = settings.consume_opening_click();
 
     selection.0 = SelectionTarget::Action(Action::Rebind(control, slot));
-    if keys.just_pressed(KeyCode::Escape) {
-        settings.capture_finished(control, slot, selection);
-        return;
-    }
-
     let key_binding = keys.get_just_pressed().next().copied().map(Binding::Key);
     let mouse_binding = if control.accepts_mouse() {
         mouse
