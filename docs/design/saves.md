@@ -108,6 +108,9 @@ Errors are reported as early as the bytes read can show them:
   and checks it against the preview and every load rule.
 - A failed load explains itself and changes nothing:
   the picker stays open, and the active save, rollback checkpoint, and paused world are kept.
+- The picker identifies a save by its file path, never by its row,
+  so a selection, queued action, or delete confirmation cannot move to another file when the list changes.
+  An action whose file has left the list is dropped.
 
 Load checks cover every required saved reference, the quest journal included,
 and all of them pass before the checkpoint replaces the run.
