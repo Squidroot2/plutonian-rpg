@@ -1,0 +1,261 @@
+use crate::{
+    character_ui::SkillTreeOpen,
+    inventory_ui::{InventoryOverlay, InventoryUiState},
+};
+use bevy::prelude::*;
+use plutonian_game::{
+    controls::{Control, Keybinds},
+    player_menu::{MenuTab, PlayerMenu},
+};
+use strum::VariantArray;
+
+/// The current owner of Playing input. Resolved at each input boundary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MenuOwner {
+    Blocked,
+    World,
+    Dialogue,
+    PlayerPage(MenuTab),
+    PlayerOverlay(MenuTab),
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct MenuShortcuts {
+    tab: bool,
+    inventory: bool,
+    quest_log: bool,
+    map: bool,
+    equipment: bool,
+    character: bool,
+    powers: bool,
+    escape: bool,
+}
+
+impl MenuShortcuts {
+    pub(crate) fn read(keys: &ButtonInput<KeyCode>, bindings: &Keybinds) -> Self {
+        Self {
+            tab: keys.just_pressed(KeyCode::Tab),
+            inventory: bindings.just_pressed(Control::Inventory, keys),
+            quest_log: bindings.just_pressed(Control::QuestLog, keys),
+            map: bindings.just_pressed(Control::Map, keys),
+            equipment: bindings.just_pressed(Control::Equipment, keys),
+            character: bindings.just_pressed(Control::Character, keys),
+            powers: bindings.just_pressed(Control::Powers, keys),
+            escape: keys.just_pressed(KeyCode::Escape),
+        }
+    }
+
+    pub(crate) fn any_pressed(self) -> bool {
+        self.tab
+            || self.inventory
+            || self.quest_log
+            || self.map
+            || self.equipment
+            || self.character
+            || self.powers
+            || self.escape
+    }
+
+    pub(crate) fn escape(self) -> bool {
+        self.escape
+    }
+
+    pub(crate) fn tab(self) -> bool {
+        self.tab
+    }
+}
+
+/// Resolve the player-menu branch from the state that is current right now.
+pub(crate) fn player_menu_owner(
+    menu: Option<&PlayerMenu>,
+    inventory_overlay: InventoryOverlay,
+    skill_tree_open: bool,
+) -> MenuOwner {
+    let Some(menu) = menu else {
+        return MenuOwner::World;
+    };
+    let Some(tab) = MenuTab::VARIANTS
+        .iter()
+        .copied()
+        .find(|&tab| menu.accepts(tab))
+    else {
+        return if menu.is_open() {
+            MenuOwner::Blocked
+        } else {
+            MenuOwner::World
+        };
+    };
+
+    let overlay_open = match tab {
+        MenuTab::Inventory => inventory_overlay != InventoryOverlay::None,
+        MenuTab::Character => skill_tree_open,
+        MenuTab::Quest | MenuTab::Equipment | MenuTab::Powers | MenuTab::Map => false,
+    };
+    if overlay_open {
+        MenuOwner::PlayerOverlay(tab)
+    } else {
+        MenuOwner::PlayerPage(tab)
+    }
+}
+
+/// Dialogue owns Playing input before the player-menu or world route.
+pub(crate) fn playing_owner(dialogue_open: bool, player_menu: MenuOwner) -> MenuOwner {
+    if dialogue_open {
+        MenuOwner::Dialogue
+    } else {
+        player_menu
+    }
+}
+
+/// Groups player-menu and feature-overlay state used at input boundaries.
+/// Overlay state is read through shared borrows; Back acquires only the
+/// mutable state for the overlay it is about to dismiss.
+#[derive(bevy::ecs::system::SystemParam)]
+pub(crate) struct PlayerMenuAdapter<'w, 's> {
+    menu: ParamSet<'w, 's, (Option<Res<'w, PlayerMenu>>, Option<ResMut<'w, PlayerMenu>>)>,
+    inventory: ParamSet<
+        'w,
+        's,
+        (
+            Option<Res<'w, InventoryUiState>>,
+            Option<ResMut<'w, InventoryUiState>>,
+        ),
+    >,
+    skill_tree: ParamSet<
+        'w,
+        's,
+        (
+            Option<Res<'w, SkillTreeOpen>>,
+            Option<ResMut<'w, SkillTreeOpen>>,
+        ),
+    >,
+}
+
+impl PlayerMenuAdapter<'_, '_> {
+    pub(crate) fn owner(&mut self) -> MenuOwner {
+        let menu = self.menu.p0();
+        let inventory = self.inventory.p0();
+        let skill_tree = self.skill_tree.p0();
+        player_menu_owner(
+            menu.as_deref(),
+            inventory
+                .as_deref()
+                .map_or(InventoryOverlay::None, InventoryUiState::active_overlay),
+            skill_tree
+                .as_deref()
+                .is_some_and(SkillTreeOpen::active_overlay),
+        )
+    }
+
+    pub(crate) fn back(&mut self, owner: MenuOwner) -> bool {
+        match owner {
+            MenuOwner::PlayerOverlay(MenuTab::Inventory) => self
+                .inventory
+                .p1()
+                .as_deref_mut()
+                .is_some_and(InventoryUiState::cancel_modal),
+            MenuOwner::PlayerOverlay(MenuTab::Character) => self
+                .skill_tree
+                .p1()
+                .as_deref_mut()
+                .is_some_and(SkillTreeOpen::cancel_modal),
+            MenuOwner::Blocked
+            | MenuOwner::World
+            | MenuOwner::Dialogue
+            | MenuOwner::PlayerPage(_)
+            | MenuOwner::PlayerOverlay(
+                MenuTab::Quest | MenuTab::Equipment | MenuTab::Powers | MenuTab::Map,
+            ) => false,
+        }
+    }
+
+    pub(crate) fn cycle_tab(&mut self, keys: &ButtonInput<KeyCode>) -> bool {
+        self.menu
+            .p1()
+            .as_deref_mut()
+            .is_some_and(|menu| menu.cycle_tab(keys))
+    }
+
+    pub(crate) fn shortcuts(&mut self, shortcuts: MenuShortcuts) -> bool {
+        self.menu.p1().as_deref_mut().is_some_and(|menu| {
+            menu.shortcuts(
+                shortcuts.tab,
+                shortcuts.inventory,
+                shortcuts.quest_log,
+                shortcuts.map,
+                shortcuts.equipment,
+                shortcuts.character,
+                shortcuts.powers,
+                shortcuts.escape,
+            )
+        })
+    }
+
+    pub(crate) fn show(&mut self, tab: MenuTab) {
+        if let Some(menu) = self.menu.p1().as_deref_mut() {
+            menu.show(tab);
+        }
+    }
+
+    pub(crate) fn request_close(&mut self) {
+        if let Some(menu) = self.menu.p1().as_deref_mut() {
+            menu.request_close();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn player_menu_owner_tracks_only_the_active_page_overlay() {
+        let mut menu = PlayerMenu::default();
+        assert_eq!(
+            player_menu_owner(None, InventoryOverlay::None, false),
+            MenuOwner::World
+        );
+        assert_eq!(
+            player_menu_owner(Some(&menu), InventoryOverlay::None, false),
+            MenuOwner::World
+        );
+
+        menu.show(MenuTab::Inventory);
+        assert_eq!(
+            player_menu_owner(Some(&menu), InventoryOverlay::None, false),
+            MenuOwner::PlayerPage(MenuTab::Inventory)
+        );
+        assert_eq!(
+            player_menu_owner(Some(&menu), InventoryOverlay::ItemPopup, true),
+            MenuOwner::PlayerOverlay(MenuTab::Inventory)
+        );
+
+        menu.show(MenuTab::Character);
+        assert_eq!(
+            player_menu_owner(Some(&menu), InventoryOverlay::ItemPopup, false),
+            MenuOwner::PlayerPage(MenuTab::Character)
+        );
+        assert_eq!(
+            player_menu_owner(Some(&menu), InventoryOverlay::None, true),
+            MenuOwner::PlayerOverlay(MenuTab::Character)
+        );
+
+        menu.request_close();
+        assert_eq!(
+            player_menu_owner(Some(&menu), InventoryOverlay::None, false),
+            MenuOwner::Blocked
+        );
+    }
+
+    #[test]
+    fn open_dialogue_owns_playing_input_before_the_menu_or_world() {
+        assert_eq!(
+            playing_owner(true, MenuOwner::PlayerOverlay(MenuTab::Inventory)),
+            MenuOwner::Dialogue
+        );
+        assert_eq!(
+            playing_owner(false, MenuOwner::PlayerPage(MenuTab::Map)),
+            MenuOwner::PlayerPage(MenuTab::Map)
+        );
+    }
+}

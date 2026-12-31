@@ -1,4 +1,8 @@
-use crate::{character_ui, inventory_ui, map_ui, powers_ui, quest_ui, text_style};
+use crate::{
+    character_ui, inventory_ui, map_ui,
+    menu_input::{MenuOwner, PlayerMenuAdapter},
+    powers_ui, quest_ui, text_style,
+};
 use bevy::{
     input::mouse::AccumulatedMouseScroll,
     prelude::*,
@@ -362,18 +366,17 @@ fn setup(mut commands: Commands, bindings: Option<Res<Keybinds>>) {
         });
 }
 
-fn select(click: On<PointerClick>, tabs: Query<&MenuTab>, mut menu: ResMut<PlayerMenu>) {
-    if menu.is_open()
-        && !menu.is_closing()
-        && click.button == PointerButton::Primary
+fn select(click: On<PointerClick>, tabs: Query<&MenuTab>, mut menu: PlayerMenuAdapter) {
+    if click.button == PointerButton::Primary
+        && matches!(menu.owner(), MenuOwner::PlayerPage(_))
         && let Ok(&tab) = tabs.get(click.entity)
     {
         menu.show(tab);
     }
 }
 
-fn close_button(click: On<PointerClick>, mut menu: ResMut<PlayerMenu>) {
-    if menu.is_open() && click.button == PointerButton::Primary {
+fn close_button(click: On<PointerClick>, mut menu: PlayerMenuAdapter) {
+    if click.button == PointerButton::Primary && matches!(menu.owner(), MenuOwner::PlayerPage(_)) {
         menu.request_close();
     }
 }
@@ -424,10 +427,8 @@ fn visible(show: bool) -> Visibility {
 }
 
 fn scroll(
-    menu: Res<PlayerMenu>,
+    mut menu: PlayerMenuAdapter,
     wheel: Res<AccumulatedMouseScroll>,
-    inventory: Option<Res<inventory_ui::InventoryUiState>>,
-    skill_tree: Option<Res<character_ui::SkillTreeOpen>>,
     mut panes: Query<(
         &ScrollPane,
         &ComputedNode,
@@ -435,15 +436,11 @@ fn scroll(
         &mut ScrollPosition,
     )>,
 ) {
-    if wheel.delta.y != 0.0 {
+    if wheel.delta.y != 0.0
+        && let MenuOwner::PlayerPage(active_tab) = menu.owner()
+    {
         for (pane, node, cursor, mut position) in &mut panes {
-            if menu.accepts(pane.0)
-                && !(pane.0 == MenuTab::Inventory
-                    && inventory.as_ref().is_some_and(|ui| ui.popup_is_open()))
-                // The full-screen skill tree covers the pane it opened from.
-                && !(pane.0 == MenuTab::Character
-                    && skill_tree.as_ref().is_some_and(|tree| tree.0))
-            {
+            if pane.0 == active_tab {
                 scroll_hovered(wheel.delta.y, cursor, node, &mut position);
             }
         }
@@ -568,7 +565,79 @@ pub(crate) fn scroll_row_into_view(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::character_ui::SkillTreeOpen;
     use plutonian_game::controls::Binding;
+
+    #[test]
+    fn an_open_child_blocks_player_menu_clicks_and_wheel_scrolling() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<PlayerMenu>()
+            .init_resource::<SkillTreeOpen>()
+            .init_resource::<AccumulatedMouseScroll>()
+            .add_observer(select)
+            .add_observer(close_button)
+            .add_systems(Update, scroll);
+        app.world_mut()
+            .resource_mut::<PlayerMenu>()
+            .show(MenuTab::Character);
+        app.world_mut().resource_mut::<SkillTreeOpen>().0 = true;
+
+        let tab = app.world_mut().spawn(MenuTab::Map).id();
+        let close = app.world_mut().spawn_empty().id();
+        app.world_mut()
+            .trigger(plutonian_game::interaction::pointer_click(tab));
+        app.world_mut()
+            .trigger(plutonian_game::interaction::pointer_click(close));
+
+        let start_y = SCROLL_STEP_PX * 3.0;
+        let pane = app
+            .world_mut()
+            .spawn((
+                ScrollPane(MenuTab::Character),
+                ComputedNode::default(),
+                RelativeCursorPosition {
+                    cursor_over: true,
+                    normalized: Some(Vec2::ZERO),
+                },
+                ScrollPosition(Vec2::new(0.0, start_y)),
+            ))
+            .id();
+        let mut wheel = AccumulatedMouseScroll::default();
+        wheel.delta.y = 1.0;
+        app.insert_resource(wheel);
+        let before = app
+            .world()
+            .get::<ScrollPosition>(pane)
+            .expect("the test scroll pane remains spawned")
+            .0;
+        app.update();
+
+        assert!(
+            app.world()
+                .resource::<PlayerMenu>()
+                .is_on(MenuTab::Character)
+        );
+        assert!(!app.world().resource::<PlayerMenu>().is_closing());
+        assert_eq!(
+            app.world()
+                .get::<ScrollPosition>(pane)
+                .expect("the test scroll pane remains spawned")
+                .0,
+            before
+        );
+
+        app.world_mut().resource_mut::<SkillTreeOpen>().0 = false;
+        app.update();
+        assert_ne!(
+            app.world()
+                .get::<ScrollPosition>(pane)
+                .expect("the test scroll pane remains spawned")
+                .0
+                .y,
+            before.y
+        );
+    }
 
     #[test]
     fn the_menu_builds_once_when_the_item_catalog_becomes_available() {
