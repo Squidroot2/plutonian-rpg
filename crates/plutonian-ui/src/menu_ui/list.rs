@@ -1,5 +1,41 @@
-use bevy::prelude::{Commands, Entity};
+use bevy::{
+    prelude::{Commands, Component, Entity},
+    ui::{ComputedNode, ScrollPosition, UiGlobalTransform},
+};
 use std::collections::BTreeMap;
+
+use super::{scroll_range_y, scroll_row_into_view};
+
+/// The key of a row that its scroll pane still has to bring into view.
+/// The owning screen drops the key once its row stops being the target.
+#[derive(Component)]
+pub(crate) struct PendingReveal<K>(pub(crate) Option<K>);
+
+/// Scroll the pane just far enough to show the row,
+/// aligning the top of a row taller than the pane.
+/// Call after UI layout.
+/// Returns `false`, to be retried, while the pane or row has no size.
+pub(crate) fn reveal_row(
+    pane: &ComputedNode,
+    pane_transform: &UiGlobalTransform,
+    position: &mut ScrollPosition,
+    row: &ComputedNode,
+    row_transform: &UiGlobalTransform,
+) -> bool {
+    let (pane_height, row_height) = (pane.size().y, row.size().y);
+    if pane_height <= 0.0 || row_height <= 0.0 {
+        return false;
+    }
+    if row_height > pane_height {
+        let offset = row_transform.translation.y - pane_transform.translation.y;
+        let top_overflow = offset - row_height * 0.5 + pane_height * 0.5;
+        position.0.y = (pane.scroll_position.y + top_overflow) * pane.inverse_scale_factor();
+    } else {
+        scroll_row_into_view(pane, pane_transform, position, row, row_transform);
+    }
+    position.0.y = position.0.y.clamp(0.0, scroll_range_y(pane));
+    true
+}
 
 /// Reuse row handles by key and apply the caller's display order to a parent.
 ///
