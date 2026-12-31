@@ -919,6 +919,10 @@ mod tests {
         assert_eq!(load_config(Some(&dir.file())).keybinds, loaded);
     }
 
+    #[allow(
+        clippy::unnecessary_operation,
+        reason = "field access triggers parsing panic in tests"
+    )]
     #[test]
     fn volume_and_bool_settings_load_defaults_clamp_and_reject_bad_values() {
         let dir = TestDirectory::new();
@@ -1151,6 +1155,10 @@ mod tests {
         }
     }
 
+    #[allow(
+        clippy::unnecessary_operation,
+        reason = "field access triggers parsing panic in tests"
+    )]
     #[test]
     fn mouse_sensitivity_loads_defaults_clamps_and_rejects_bad_values() {
         let dir = TestDirectory::new();
@@ -1679,6 +1687,10 @@ mod tests {
         );
     }
 
+    #[allow(
+        clippy::unnecessary_operation,
+        reason = "field access triggers parsing panic in tests"
+    )]
     #[test]
     fn malformed_configs_stop_startup_with_path_problem_and_remedy() {
         let dir = TestDirectory::new();
