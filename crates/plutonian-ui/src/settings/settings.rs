@@ -321,7 +321,7 @@ impl Plugin for SettingsPlugin {
     fn build(&self, app: &mut App) {
         // Seed the persisted bindings before the first input frame so every
         // consumer reads the configured bindings from the start.
-        let bindings = self.startup.keybinds.clone();
+        let bindings = self.startup.keybinds;
         let master_volume = MasterVolume(self.startup.master_volume);
         let music_volume = MusicVolume(self.startup.music_volume);
         let effects_volume = EffectsVolume(self.startup.effects_volume);

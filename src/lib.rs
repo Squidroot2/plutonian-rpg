@@ -446,7 +446,7 @@ mod tests {
                     PrimaryWindow,
                 ))
                 .id();
-            let bindings = app.world().resource::<Keybinds>().clone();
+            let bindings = *app.world().resource::<Keybinds>();
             app.update();
             let applied_present_mode = app
                 .world()
