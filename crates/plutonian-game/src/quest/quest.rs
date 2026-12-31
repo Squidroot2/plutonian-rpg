@@ -322,12 +322,88 @@ fn effects(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::content::AreaId;
+    use crate::content::ContentId;
+    use crate::enemy::EncounterClass;
+    use crate::experience::ExperienceReward;
+    use crate::interaction::CorpseLoot;
     use crate::quest::test_support::{
         advance_footing, journal_accepting_footing, quest_with_dependency,
     };
     use crate::quest::*;
+    use crate::save::{EncounterId, LiveAreaRecords, capture_area_records};
     use crate::world::WorldLayout;
-    use plutonian_content::Condition;
+    use bevy::ecs::system::RunSystemOnce;
+    use plutonian_content::{Condition, test_support::defeat_fixture_quest};
+
+    #[test]
+    fn restoring_infers_only_always_credit_from_resident_and_absent_records() {
+        let windows = [
+            ("always", "Always"),
+            ("from_start", "FromQuestStart"),
+            ("current", "CurrentObjective"),
+        ];
+        let mut catalog = crate::content::composition::shipped::<QuestCatalog>();
+        catalog.quests_mut().extend(windows.map(|(id, window)| {
+            defeat_fixture_quest(
+                id,
+                "SessionStart",
+                &format!(
+                    r#"(id: "prep", title: "Hunt", directions: "Go.",
+                        transitions: [(when: Defeated(placements: ["earned", "absent", "resident"],
+                            window: {window}), to: Complete)])"#
+                ),
+            )
+        }));
+        catalog.validate().expect("fixture catalog validates");
+        let mut journal =
+            QuestJournal::new_with_auto_track(catalog.clone(), WorldLayout::Campaign, true);
+        journal.record_defeat(ContentId::new("earned"));
+        let restored =
+            restore_test_journal_from(catalog, WorldLayout::Campaign, &journal.snapshot())
+                .expect("partial credit restores");
+
+        let mut world = World::new();
+        world.insert_resource(crate::content::test_npcs());
+        world.init_resource::<LiveAreaRecords>();
+        let corpse = |name| {
+            (
+                EncounterId::Added(ContentId::new(name)),
+                EncounterClass::Consequential,
+                Transform::default(),
+                Health::new(1.0),
+                CorpseLoot {
+                    stacks: Vec::new(),
+                    scrip: 0,
+                    area: AreaId::NivalisBasin,
+                },
+                ExperienceReward::new(1),
+                Dead,
+            )
+        };
+        let absent = world.spawn(corpse("absent")).id();
+        capture_area_records(&mut world, AreaId::NivalisBasin);
+        world.despawn(absent);
+        world.spawn(corpse("resident"));
+        world.insert_resource(restored);
+
+        for _ in 0..2 {
+            world
+                .run_system_once(sync_defeat_history)
+                .expect("reconcile defeat history");
+            let journal = world.resource::<QuestJournal>();
+            for ((id, window), credited) in windows.into_iter().zip([3, 1, 1]) {
+                let id = QuestId::new(id);
+                assert_eq!(journal.defeat_count(id, "prep"), credited, "{window}");
+                assert_eq!(journal.is_complete(id), credited == 3, "{window}");
+            }
+        }
+        let mut journal = world.resource_mut::<QuestJournal>();
+        let reward = journal
+            .completion_reward(QuestId::new("always"))
+            .expect("fixture reward");
+        assert_eq!(journal.take_completion_xp(), reward);
+    }
 
     #[test]
     fn the_guard_alarm_reaction_fails_the_drill_and_a_restored_journal_resyncs() {

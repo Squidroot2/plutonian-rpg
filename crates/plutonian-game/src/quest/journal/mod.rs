@@ -2,6 +2,7 @@
 //! tracking and the saved form.
 //! Everything outside this subtree reads it through queries.
 
+mod defeat;
 mod journal;
 #[cfg(test)]
 mod tests;

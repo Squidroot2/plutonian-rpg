@@ -163,108 +163,111 @@ fn a_defeat_count_accepts_fewer_targets_and_omitting_it_requires_all() {
 
 #[test]
 fn defeat_windows_gate_credit_by_when_the_kill_happens() {
-    // One row per window, each with a fresh journal: `Always` counts
-    // before the quest starts, `FromQuestStart` only while it runs,
-    // and `CurrentObjective` only while its objective is current.
-    let cases: [(&str, &str, bool); 3] = [
-        (
-            "always",
-            r#"(id: "prep", title: "Prep", directions: "Go.",
-                transitions: [(when: Defeated(placements: ["place_a"], window: Always), to: Complete)])"#,
-            true,
-        ),
-        (
-            "from_start",
-            r#"(id: "prep", title: "Prep", directions: "Go.",
-                transitions: [(when: Action(EnteredRelay), to: Objective("hunt"))]),
-               (id: "hunt", title: "Hunt", directions: "Go.",
-                transitions: [(when: Defeated(placements: ["place_a"], count: 1, window: FromQuestStart), to: Complete, credit_early: true)])"#,
-            false,
-        ),
-        (
-            "fresh",
-            r#"(id: "prep", title: "Prep", directions: "Go.",
-                transitions: [(when: Action(EnteredRelay), to: Objective("hunt"))]),
-               (id: "hunt", title: "Hunt", directions: "Go.",
-                transitions: [(when: Defeated(placements: ["place_a"], count: 1, window: CurrentObjective), to: Complete)])"#,
-            false,
-        ),
+    #[derive(Clone, Copy, Debug)]
+    enum Kill {
+        BeforeStart,
+        DuringEarlierObjective,
+        DuringGoal,
+        AfterExit,
+        AfterReentry,
+    }
+    use Kill::*;
+    // Whether each moment's kill earns credit, per window.
+    let cases = [
+        ("Always", [true, true, true, true, true]),
+        ("FromQuestStart", [false, true, true, true, true]),
+        ("CurrentObjective", [false, false, true, false, true]),
     ];
-    for (window_name, objectives, credited_before_start) in cases {
-        let id = QuestId::new(window_name);
-        let quest = defeat_fixture_quest(window_name, "Action(RecoveredCore)", objectives);
-        let mut journal = fixture_journal(vec![quest]);
-        let place_a = ContentId::new("place_a");
-
-        journal.record_defeat(place_a);
-        assert_eq!(
-            journal.defeat_satisfied(id, "prep"),
-            credited_before_start && window_name == "always",
-            "{window_name}: only the Always window credits the prep objective itself"
-        );
-        journal.record(QuestAction::RecoveredCore);
-        if window_name == "always" {
-            assert!(
-                journal.is_complete(id),
-                "always: the pre-start defeat settles on acceptance"
+    for (window, expected) in cases {
+        let kills = [
+            BeforeStart,
+            DuringEarlierObjective,
+            DuringGoal,
+            AfterExit,
+            AfterReentry,
+        ];
+        for (kill, earns) in kills.into_iter().zip(expected) {
+            // Both placements are needed, so one kill never ends the quest.
+            let objectives = format!(
+                r#"(id: "prep", title: "Prep", directions: "Go.",
+                    transitions: [(when: Action(EnteredRelay), to: Objective("hunt"))]),
+                   (id: "hunt", title: "Hunt", directions: "Go.",
+                    transitions: [
+                        (when: Defeated(placements: ["place_a", "place_b"], window: {window}), to: Complete),
+                        (when: Action(ReadSurveyLog), to: Objective("prep")),
+                    ])"#
             );
-            continue;
-        }
-        assert_eq!(
-            journal.defeat_count(id, "hunt"),
-            0,
-            "{window_name}: the pre-start defeat never counts"
-        );
-        // A kill during the earlier objective counts for
-        // FromQuestStart (credited early) but not for a fresh hunt.
-        journal.record_defeat(place_a);
-        if window_name == "from_start" {
-            assert!(journal.defeat_satisfied(id, "hunt"));
-        } else {
-            assert_eq!(journal.defeat_count(id, "hunt"), 0);
-        }
-        journal.record(QuestAction::EnteredRelay);
-        if window_name == "from_start" {
-            assert!(journal.is_complete(id), "from_start: early credit settles");
-        } else {
-            assert_eq!(journal.status(id), Some(QuestStatus::Active));
-            journal.record_defeat(place_a);
-            journal.record_defeat(place_a);
-            assert!(
-                journal.is_complete(id),
-                "fresh: a current-objective defeat counts once"
+            let quest = defeat_fixture_quest("windowed", "Action(RecoveredCore)", &objectives);
+            let id = quest.id;
+            let mut journal = fixture_journal(vec![quest]);
+            let steps: &[QuestAction] = match kill {
+                BeforeStart => &[],
+                DuringEarlierObjective => &[QuestAction::RecoveredCore],
+                DuringGoal => &[QuestAction::RecoveredCore, QuestAction::EnteredRelay],
+                AfterExit => &[
+                    QuestAction::RecoveredCore,
+                    QuestAction::EnteredRelay,
+                    QuestAction::ReadSurveyLog,
+                ],
+                AfterReentry => &[
+                    QuestAction::RecoveredCore,
+                    QuestAction::EnteredRelay,
+                    QuestAction::ReadSurveyLog,
+                    QuestAction::EnteredRelay,
+                ],
+            };
+            for &step in steps {
+                journal.record(step);
+            }
+            let place_a = ContentId::new("place_a");
+            assert_eq!(
+                journal.can_earn_defeat_credit(place_a),
+                earns,
+                "{window} {kill:?}"
             );
+            journal.record_defeat(place_a);
+            assert_eq!(
+                journal.defeat_count(id, "hunt"),
+                usize::from(earns),
+                "{window} {kill:?}"
+            );
+            // A renewed encounter killed again changes nothing.
+            let revision = journal.revision();
+            assert!(!journal.can_earn_defeat_credit(place_a));
+            journal.record_defeat(place_a);
+            assert_eq!(journal.revision(), revision, "{window} {kill:?}");
         }
     }
 }
 
 #[test]
-fn fresh_defeat_credit_resets_when_its_objective_is_reentered() {
-    let objectives = r#"(id: "prep", title: "Prep", directions: "Go.",
-            transitions: [(when: Action(EnteredRelay), to: Objective("hunt"))]),
-           (id: "hunt", title: "Hunt", directions: "Go.",
-            transitions: [
-                (when: Defeated(placements: ["place_a", "place_b"], window: CurrentObjective), to: Complete),
-                (when: Action(ReadSurveyLog), to: Objective("prep")),
-            ])"#;
-    let quest = defeat_fixture_quest("fresh_reset", "SessionStart", objectives);
-    let id = quest.id;
-    let mut journal = fixture_journal(vec![quest]);
+fn entering_an_objective_resets_only_current_objective_credit() {
+    for (window, kept) in [
+        ("Always", 1),
+        ("FromQuestStart", 1),
+        ("CurrentObjective", 0),
+    ] {
+        let objectives = format!(
+            r#"(id: "prep", title: "Prep", directions: "Go.",
+                transitions: [(when: Action(EnteredRelay), to: Objective("hunt"))]),
+               (id: "hunt", title: "Hunt", directions: "Go.",
+                transitions: [
+                    (when: Defeated(placements: ["place_a", "place_b"], window: {window}), to: Complete),
+                    (when: Action(ReadSurveyLog), to: Objective("prep")),
+                ])"#
+        );
+        let quest = defeat_fixture_quest("reentered", "SessionStart", &objectives);
+        let id = quest.id;
+        let mut journal = fixture_journal(vec![quest]);
 
-    journal.record(QuestAction::EnteredRelay);
-    journal.record_defeat(ContentId::new("place_a"));
-    assert_eq!(journal.defeat_count(id, "hunt"), 1);
-    journal.record(QuestAction::ReadSurveyLog);
-    journal.record(QuestAction::EnteredRelay);
-    assert_eq!(
-        journal.defeat_count(id, "hunt"),
-        0,
-        "re-entering the objective starts the fresh count over"
-    );
-    journal.record_defeat(ContentId::new("place_b"));
-    assert!(!journal.is_complete(id));
-    journal.record_defeat(ContentId::new("place_a"));
-    assert!(journal.is_complete(id));
+        journal.record(QuestAction::EnteredRelay);
+        journal.record_defeat(ContentId::new("place_a"));
+        journal.record(QuestAction::ReadSurveyLog);
+        journal.record(QuestAction::EnteredRelay);
+        assert_eq!(journal.defeat_count(id, "hunt"), kept, "{window}");
+        journal.record_defeat(ContentId::new("place_b"));
+        assert_eq!(journal.is_complete(id), kept == 1, "{window}");
+    }
 }
 
 #[test]
