@@ -52,19 +52,22 @@ with `AreaId` constants the catalog must supply.
    an `id` unique across all Areas, a debug `name`,
    the interaction point `anchor_local` in the Area's local metres,
    and the `arrival_offset` from that point to where the player wakes.
-   Spawn it from its fixture observer with `spawn_checkpoint_bed`.
    Saves store the `id`, so renaming one retires every save made there.
-   Area-specific fixtures (gates, lights, encounters with their own
-   spawn logic) keep their Rust observers keyed to the new `AreaId` constant,
-   following the pattern of the existing Areas.
-   Everything generic — terrain loading and readiness, navigation,
-   lighting defaults, renewal, live records, map sheets, HUD fallback labels —
-   follows the definition with no new code.
+   Beds, crafting stations, point lights, and generic portal mouths are
+   spawned from Area records by shared code.
+   They need no Area-specific plugin or observer.
+   Add Rust only when the Area has a unique mechanic,
+   such as the Abbey's readable hunting note or the Ridge's stateful snare rig.
+   Keep those hooks keyed to the relevant `AreaId` constant.
+   Terrain loading, navigation, default lighting, renewal, live records,
+   map sheets, and fallback HUD labels follow the definition without new code.
 5. Place content by key in the other catalogs:
    Locations, Landmarks and Regions in `data/locations/catalog.location.ron`,
    placements in `data/world/catalog.placement.ron`,
-   and NPC homes in `data/npcs/catalog.npc.ron`,
-   each with `area: "your_area_key"`.
+   and NPC homes in `data/npcs/catalog.npc.ron`.
+   Those records use world-space positions;
+   Area fixture records use local metres and add the Area's `origin`.
+   See [placing content](world-placements.md) for the coordinate distinction.
    Renewal applies to every Area by key, so nothing per-Area is declared there.
 6. Place both landings on clear, level ground a few steps from each mouth,
    facing away from it, clear of encounters.
@@ -74,18 +77,58 @@ with `AreaId` constants the catalog must supply.
 7. Compare the finished Area against the size budget in
    [residency baseline](residency_baseline.md) at realistic population.
 
+## Data-only outdoor example
+
+An Area can reuse shipped terrain, lighting, and backdrop data
+while defining its fixtures in the Area catalog.
+This excerpt shows an outdoor definition with a nonzero origin,
+a checkpoint bed, a point light, and two station sites:
+
+```ron
+(
+    id: "authoring_example_reach",
+    kind: Outdoor,
+    origin: (400.0, 0.0, 481.0),
+    scenes: [
+        (visual: "models/trapper_ridge.glb", collision: "models/trapper_ridge_collision.glb"),
+    ],
+    backdrop: Some((model: "models/outpost.glb", center_local: (100.0, 0.0, 15.0))),
+    lighting: surface_trail,
+    map_sheet: true,
+    beds: [
+        (id: "authoring_example_bed", name: "Example camp bed", anchor_local: (88.8, 7.64, -26.0), arrival_offset: (1.2, 0.6, 0.6)),
+    ],
+    point_lights: [
+        (profile: "nivalis_lantern_amber", position_local: (98.0, 10.0, -14.0), lumens: 18000.0, range_m: 9.0, name: Some("Example camp lantern")),
+    ],
+    stations: [
+        (kind: CraftingStation, ground_local: (101.6, 7.0, -26.0)),
+        (kind: CookingPot, ground_local: (98.0, 7.0, -14.0)),
+    ],
+)
+```
+
+The origin adds to each local fixture coordinate.
+For the bed, anchor `(88.8, 7.64, -26.0)` resolves to
+world position `(488.8, 7.64, 455.0)`.
+Its arrival offset `(1.2, 0.6, 0.6)` resolves to
+`(490.0, 8.24, 455.6)`.
+The same origin is applied to local fixture coordinates
+and to each transition endpoint's local mouth and landing coordinates.
+
 ## Verification
 
 Run `cargo run --locked -p plutonian-validate`:
 a definition missing a required fact fails there,
 naming the Area and the field, before the game ever starts.
 Run `cargo run --locked -p plutonian-assets` for the scene and landing checks.
-Then walk both directions of every new transition in a headless scenario:
-arrival headings, blocked-landing rollback, checkpoint load at any bed
-in the Area, and sleep renewal all follow the shared paths above.
+Then walk both directions of every new transition and check arrival headings,
+blocked-landing rollback, checkpoint load at each bed in the Area,
+and sleep renewal.
 
 Falling outside the map needs no per-Area setup:
 the bounds come from the Area's own terrain colliders,
-and recovery returns the player to where they entered the Area
-(a transition landing, a checkpoint bed, or the start of a new run)
-and logs the Area and position.
+and recovery returns the player to the entry point for the current visit.
+After loading a checkpoint, that entry point is the saved bed;
+during a visit reached through a transition, it is the transition landing.
+Recovery logs the Area and position.

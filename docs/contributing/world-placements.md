@@ -2,7 +2,12 @@
 
 Edit the [world placement catalog](../../data/world/catalog.placement.ron).
 Give a pickup or encounter a stable ID in its own namespace,
-choose the Area and supply the world position in meters.
+choose the Area and supply its world position in meters.
+These placement positions are already in world space,
+so the Area's `origin` is not added to them.
+Beds, stations, point lights, transition mouth anchors, and destination landing
+probes in the Area catalog instead use local metres relative to their Area's origin.
+See the [Area guide](adding-an-area.md) for an example of the conversion.
 For example, a new entry in `pickups` can look like this:
 
 ```ron

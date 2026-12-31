@@ -130,14 +130,16 @@ A definition holds:
 
 - its key, fallback HUD label, and whether it is outdoor or interior;
 - for an interior, the Area that holds its main entrance;
-- its visual and collision scenes, including any backdrop;
-- the lighting profile it uses by default;
+- the world origin for its visual and collision scenes, including any backdrop;
+- the lighting profile it uses by default, plus authored point lights;
+- checkpoint beds and crafting stations at local fixture coordinates;
 - whether it has a map sheet, which an outdoor Area always does.
 
 A transition is one record in the same catalog that names both of its ends.
 Each end gives the Area the player stands in, the mouth there,
 and the landing probe and arrival heading in the other end's Area.
-Every mouth is a `PortalMouth` fixture described by its record;
+Its local fixture coordinates are resolved against the owning Area's origin.
+Every mouth is a generic `PortalMouth` fixture described by its record;
 appearance is independent of permission,
 and what a gate requires is decided in Rust.
 Writing both ends together means a border cannot lead out without leading back.
@@ -146,9 +148,15 @@ Other catalogs keep their own content and refer to an Area by key:
 Locations, Landmarks and Regions, placements, and NPC homes.
 Quiet-day renewal applies to every Area, so a definition does not mention it.
 
-Rust keeps the behavior: how a transfer works, what a lighting profile looks like
-and how it blends at a doorway, locked entrances, moving fixtures and encounters with their own logic.
+Shared code builds and owns the catalog's terrain, beds, stations, point lights,
+portal mouths, and sky for each Area instance.
+Rust keeps behavior: how a transfer works, what a lighting profile looks like
+and how it blends at a doorway, locked entrances, moving fixtures, and encounters
+with their own logic.
 A definition selects one of these by name and never describes its steps.
+Add an Area-specific observer only for behavior that does not fit a shared fixture,
+such as a readable notice with its own story response or a stateful world prop.
+The [Area guide](../contributing/adding-an-area.md) includes a data-only outdoor example.
 
 Validation rejects a missing or unknown fact and names the Area and the field.
 It also rejects an outdoor Area with no transition
