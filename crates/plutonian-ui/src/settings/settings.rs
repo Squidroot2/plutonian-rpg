@@ -1,5 +1,5 @@
 use super::{
-    pages::{SettingsNotice, SettingsPages, SettingsRow},
+    pages::{KeybindsPage, ResetConfirmPage, SettingsNotice, SettingsPages, SettingsRow},
     slider::{self, Slider, SliderTrack, SliderValues},
 };
 use crate::{
@@ -26,13 +26,12 @@ use plutonian_game::{
         SsaoSupport, resolve_anti_aliasing,
     },
     config::{self, ConfigFile, UserConfig},
-    controls::{Binding, Control, KeybindCategory, KeybindSlot, Keybinds},
+    controls::{Binding, Control, KeybindSlot, Keybinds},
     pause::PauseInputSystems,
     quest::AutoTrackNewQuests,
     quest::QuestJournal,
     world::DirectionalShadowPreference,
 };
-use strum::VariantArray;
 
 pub const FULLSCREEN_MODE: WindowMode = WindowMode::BorderlessFullscreen(MonitorSelection::Primary);
 
@@ -304,7 +303,10 @@ fn adjacent_target(
     targets: &[SelectionTarget],
     current: SelectionTarget,
     direction: isize,
-) -> SelectionTarget {
+) -> Option<SelectionTarget> {
+    if targets.is_empty() {
+        return None;
+    }
     let index = targets
         .iter()
         .position(|target| *target == current)
@@ -312,7 +314,7 @@ fn adjacent_target(
     let index = isize::try_from(index).expect("settings target count fits in isize");
     let length = isize::try_from(targets.len()).expect("settings target count fits in isize");
     let index = (index + direction).rem_euclid(length);
-    targets[usize::try_from(index).expect("remainder is non-negative")]
+    Some(targets[usize::try_from(index).expect("remainder is non-negative")])
 }
 
 impl Plugin for SettingsPlugin {
@@ -540,9 +542,9 @@ fn setup(mut commands: Commands, pages: Res<SettingsPages>) {
                     .expect("ordinary settings sections have row descriptions");
                 spawn_page(panel, section, rows);
             }
-            spawn_keybinds_section(panel);
+            spawn_keybinds_section(panel, pages.keybinds());
             spawn_capture_section(panel);
-            spawn_reset_confirm_section(panel);
+            spawn_reset_confirm_section(panel, pages.reset_confirm());
         });
 }
 
@@ -599,7 +601,7 @@ fn spawn_notice(parent: &mut ChildSpawnerCommands, marker: impl Component, text:
     ));
 }
 
-fn spawn_keybinds_section(panel: &mut ChildSpawnerCommands) {
+fn spawn_keybinds_section(panel: &mut ChildSpawnerCommands, page: &KeybindsPage) {
     // The container grows to fill the panel below the title, so the whole
     // list fits on tall windows and scrolls beside its scrollbar on short
     // ones. The list row takes the shrink when the window is short; the
@@ -651,12 +653,12 @@ fn spawn_keybinds_section(panel: &mut ChildSpawnerCommands) {
                 ));
                 let pane_entity = pane.id();
                 pane.with_children(|menu| {
-                    for (category, header) in [
-                        (KeybindCategory::Gameplay, "Gameplay"),
-                        (KeybindCategory::Menu, "Menu"),
-                        (KeybindCategory::MenuShortcuts, "Menu shortcuts"),
-                    ] {
-                        menu.spawn((Text::new(header), ui::text_style(20.0), Pickable::IGNORE));
+                    for group in &page.groups {
+                        menu.spawn((
+                            Text::new(group.title),
+                            ui::text_style(20.0),
+                            Pickable::IGNORE,
+                        ));
                         menu.spawn(Node {
                             width: percent(100),
                             flex_direction: FlexDirection::Column,
@@ -665,19 +667,17 @@ fn spawn_keybinds_section(panel: &mut ChildSpawnerCommands) {
                             ..default()
                         })
                         .with_children(|table| {
-                            for control in Control::VARIANTS
-                                .iter()
-                                .filter(|control| control.keybind_category() == category)
-                            {
-                                spawn_keybind_row(table, *control);
+                            for row in &group.rows {
+                                spawn_keybind_row(table, row.control, row.slot_actions);
                             }
                         });
                     }
                 });
                 menu_ui::spawn_vertical_scrollbar(row, pane_entity);
             });
-            spawn_footer_button(menu, Action::ResetBindings);
-            spawn_footer_button(menu, Action::Back);
+            for action in page.footer {
+                spawn_footer_button(menu, action);
+            }
         });
 }
 
@@ -718,15 +718,12 @@ fn spawn_capture_section(panel: &mut ChildSpawnerCommands) {
 /// The Restore defaults confirmation prompt, shown in place of the
 /// Keybinds list under the same title, like the capture prompt. Cancel
 /// comes first so a second Menu Action press cannot confirm by accident.
-fn spawn_reset_confirm_section(panel: &mut ChildSpawnerCommands) {
+fn spawn_reset_confirm_section(panel: &mut ChildSpawnerCommands, page: &ResetConfirmPage) {
     panel
         .spawn((Section::ResetConfirm, section_layout()))
         .with_children(|menu| {
             menu.spawn((
-                Text::new(
-                    "Restore all keybinds to their defaults? \
-                     Your current bindings will be lost.",
-                ),
+                Text::new(page.prompt),
                 ui::text_style(18.0),
                 TextLayout::new(Justify::Center, LineBreak::WordBoundary),
                 Node {
@@ -735,8 +732,9 @@ fn spawn_reset_confirm_section(panel: &mut ChildSpawnerCommands) {
                 },
                 Pickable::IGNORE,
             ));
-            spawn_button(menu, Action::CancelResetBindings, percent(100));
-            spawn_button(menu, Action::ConfirmResetBindings, percent(100));
+            for action in page.actions {
+                spawn_button(menu, action, percent(100));
+            }
         });
 }
 
@@ -882,7 +880,11 @@ fn scroll_keybinds(
     }
 }
 
-fn spawn_keybind_row(parent: &mut ChildSpawnerCommands, control: Control) {
+fn spawn_keybind_row(
+    parent: &mut ChildSpawnerCommands,
+    control: Control,
+    slot_actions: [Action; 2],
+) {
     parent
         .spawn(Node {
             width: percent(100),
@@ -902,16 +904,9 @@ fn spawn_keybind_row(parent: &mut ChildSpawnerCommands, control: Control) {
                     ..default()
                 },
             ));
-            spawn_button(
-                row,
-                Action::Rebind(control, KeybindSlot::Primary),
-                percent(28),
-            );
-            spawn_button(
-                row,
-                Action::Rebind(control, KeybindSlot::Secondary),
-                percent(28),
-            );
+            for action in slot_actions {
+                spawn_button(row, action, percent(28));
+            }
         });
 }
 
@@ -1103,14 +1098,19 @@ fn navigate(
         return;
     }
     let targets = pages.targets(settings.active_section());
+    let Some(&first_target) = targets.first() else {
+        return;
+    };
     // A stale highlight (for example after a direct capture assignment in
     // tests) belongs to another screen: reset it to the first row.
     if !targets.contains(&selection.0) {
-        selection.0 = targets[0];
+        selection.0 = first_target;
     }
     let direction = menu_ui::menu_direction(&bindings, &keys);
-    if direction != 0 {
-        selection.0 = adjacent_target(targets, selection.0, direction);
+    if direction != 0
+        && let Some(target) = adjacent_target(targets, selection.0, direction)
+    {
+        selection.0 = target;
     }
     if let SelectionTarget::Slider(slider) = selection.0 {
         let direction = if bindings.just_pressed(Control::MenuLeft, &keys) {
@@ -2786,6 +2786,64 @@ mod tests {
         );
     }
 
+    fn verify_keybind_navigation_crosses_groups(app: &mut App) {
+        let (last_gameplay, first_menu, steps_to_gameplay_end) = {
+            let pages = app.world().resource::<SettingsPages>();
+            let keybinds = pages.keybinds();
+            let last_gameplay = keybinds.groups[0]
+                .rows
+                .last()
+                .expect("the Gameplay keybind group")
+                .slot_actions[1];
+            let first_menu = keybinds.groups[1]
+                .rows
+                .first()
+                .expect("the Menu keybind group")
+                .slot_actions[0];
+            let steps = pages
+                .targets(Section::Keybinds)
+                .iter()
+                .position(|target| *target == SelectionTarget::Action(last_gameplay))
+                .expect("the last Gameplay slot belongs to Keybinds");
+            (last_gameplay, first_menu, steps)
+        };
+        for _ in 0..steps_to_gameplay_end {
+            press_key(app, KeyCode::KeyS);
+        }
+        assert_eq!(
+            app.world().resource::<SettingsSelection>().0,
+            SelectionTarget::Action(last_gameplay)
+        );
+        press_key(app, KeyCode::KeyS);
+        assert_eq!(
+            app.world().resource::<SettingsSelection>().0,
+            SelectionTarget::Action(first_menu),
+            "Menu Down crosses into the next control group"
+        );
+    }
+
+    fn verify_keybind_pointer_focus_after_capture(app: &mut App) {
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+        app.world_mut().resource_mut::<SettingsSelection>().0 =
+            SelectionTarget::Action(Action::ResetBindings);
+        let menu_down =
+            action_button_entity(app, Action::Rebind(Control::MenuDown, KeybindSlot::Primary));
+        app.world_mut()
+            .entity_mut(menu_down)
+            .get_mut::<ComputedNode>()
+            .expect("the Menu Down binding layout")
+            .size = Vec2::splat(20.0);
+        menu_ui::move_pointer(app, menu_down);
+        app.update();
+        assert_eq!(
+            app.world().resource::<SettingsSelection>().0,
+            SelectionTarget::Action(Action::Rebind(Control::MenuDown, KeybindSlot::Primary)),
+            "pointer can focus a binding after capture ends"
+        );
+    }
+
     #[test]
     fn settings_keyboard_navigation_uses_rebound_keys_and_capture_owns_input() {
         // Wrap-around at both ends of every page's target list.
@@ -2801,15 +2859,25 @@ mod tests {
             let targets = pages.targets(section);
             assert_eq!(
                 adjacent_target(targets, targets[0], -1),
-                SelectionTarget::Action(Action::Back),
+                Some(SelectionTarget::Action(Action::Back)),
                 "wrapping up from first target on {section:?} lands on Back"
             );
             assert_eq!(
                 adjacent_target(targets, targets[targets.len() - 1], 1),
-                targets[0],
+                Some(targets[0]),
                 "wrapping down from Back on {section:?} lands on first target"
             );
         }
+        assert!(pages.targets(Section::Capture).is_empty());
+        assert_eq!(
+            adjacent_target(
+                pages.targets(Section::Capture),
+                SelectionTarget::Action(Action::Back),
+                1,
+            ),
+            None,
+            "an empty capture target slice cannot wrap"
+        );
 
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatesPlugin, test_plugin()))
@@ -2829,16 +2897,9 @@ mod tests {
         );
         verify_settings_categories_round_trip(&mut app);
 
-        let press = |app: &mut App, key| {
-            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-            keys.reset_all();
-            keys.press(key);
-            app.update();
-        };
-
         // Controls -> Keybinds -> Back restores Keybinds -> Back restores Controls.
-        press(&mut app, KeyCode::KeyS);
-        press(&mut app, KeyCode::Enter);
+        press_key(&mut app, KeyCode::KeyS);
+        press_key(&mut app, KeyCode::Enter);
         assert_eq!(
             app.world().resource::<SettingsMenu>().page,
             Section::Controls
@@ -2847,19 +2908,21 @@ mod tests {
             app.world().resource::<SettingsSelection>().0,
             SelectionTarget::Slider(Slider::MouseSensitivity)
         );
-        press(&mut app, KeyCode::KeyS);
-        press(&mut app, KeyCode::Enter);
+        press_key(&mut app, KeyCode::KeyS);
+        press_key(&mut app, KeyCode::Enter);
         assert!(app.world().resource::<SettingsMenu>().is_keybinds_open());
         assert_eq!(
             app.world().resource::<SettingsSelection>().0,
             SelectionTarget::Action(Action::Rebind(Control::Forward, KeybindSlot::Primary))
         );
 
+        verify_keybind_navigation_crosses_groups(&mut app);
+
         // Rebind MenuDown from the keyboard.
         app.world_mut().resource_mut::<SettingsSelection>().0 =
             SelectionTarget::Action(Action::Rebind(Control::MenuDown, KeybindSlot::Primary));
-        press(&mut app, KeyCode::Enter);
-        press(&mut app, KeyCode::KeyJ);
+        press_key(&mut app, KeyCode::Enter);
+        press_key(&mut app, KeyCode::KeyJ);
         assert_eq!(app.world().resource::<SettingsMenu>().capture, None);
         assert_eq!(
             app.world().resource::<Keybinds>().get(Control::MenuDown),
@@ -2872,8 +2935,8 @@ mod tests {
 
         // A second capture consumes the rebound navigation key rather than
         // moving the selection while capture is active.
-        press(&mut app, KeyCode::Enter);
-        press(&mut app, KeyCode::KeyJ);
+        press_key(&mut app, KeyCode::Enter);
+        press_key(&mut app, KeyCode::KeyJ);
         assert_eq!(app.world().resource::<SettingsMenu>().capture, None);
         assert_eq!(
             app.world().resource::<SettingsSelection>().0,
@@ -2881,9 +2944,9 @@ mod tests {
         );
 
         // Esc during capture cancels only capture and keeps focus on the row.
-        press(&mut app, KeyCode::Enter);
+        press_key(&mut app, KeyCode::Enter);
         assert!(app.world().resource::<SettingsMenu>().capture.is_some());
-        press(&mut app, KeyCode::Escape);
+        press_key(&mut app, KeyCode::Escape);
         assert_eq!(app.world().resource::<SettingsMenu>().capture, None);
         assert!(app.world().resource::<SettingsMenu>().is_keybinds_open());
         assert_eq!(
@@ -2891,14 +2954,16 @@ mod tests {
             SelectionTarget::Action(Action::Rebind(Control::MenuDown, KeybindSlot::Primary))
         );
 
+        verify_keybind_pointer_focus_after_capture(&mut app);
+
         // After capture ends, the rebound MenuDown key resumes navigation and
         // wraps within Keybinds; Back restores Keybinds focus in Controls.
-        press(&mut app, KeyCode::KeyJ);
+        press_key(&mut app, KeyCode::KeyJ);
         assert_eq!(
             app.world().resource::<SettingsSelection>().0,
             SelectionTarget::Action(Action::Rebind(Control::MenuDown, KeybindSlot::Secondary))
         );
-        press(&mut app, KeyCode::Escape);
+        press_key(&mut app, KeyCode::Escape);
         assert_eq!(
             app.world().resource::<SettingsMenu>().page,
             Section::Controls
@@ -2907,7 +2972,7 @@ mod tests {
             app.world().resource::<SettingsSelection>().0,
             SelectionTarget::Action(Action::Keybinds)
         );
-        press(&mut app, KeyCode::Escape);
+        press_key(&mut app, KeyCode::Escape);
         assert_eq!(
             app.world().resource::<SettingsMenu>().page,
             Section::Categories
@@ -2918,7 +2983,7 @@ mod tests {
         );
 
         // Reopening resets to the category list with focus on Display.
-        press(&mut app, KeyCode::Escape);
+        press_key(&mut app, KeyCode::Escape);
         assert!(!app.world().resource::<SettingsMenu>().is_open());
         app.world_mut().resource_mut::<SettingsMenu>().open();
         app.update();

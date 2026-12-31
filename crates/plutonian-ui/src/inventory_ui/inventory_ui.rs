@@ -433,32 +433,15 @@ fn sync_inventory_rows(
         return;
     }
     let desired = desired_rows(&items, &inventory, &equipment);
-    if list
-        .rows
-        .iter()
-        .map(|&(row, _)| row)
-        .eq(desired.iter().copied())
-    {
-        return;
-    }
-
-    let mut old: BTreeMap<_, _> = list.rows.iter().copied().collect();
-    list.rows = desired
-        .into_iter()
-        .map(|row| {
-            let entity = old
-                .remove(&row)
-                .unwrap_or_else(|| spawn_item_row(&items, &mut commands, row));
-            (row, entity)
-        })
-        .collect();
-    let children: Vec<_> = std::iter::once(empty_label)
-        .chain(list.rows.iter().map(|&(_, entity)| entity))
-        .collect();
-    commands.entity(list_entity).replace_children(&children);
-    for entity in old.into_values() {
-        commands.entity(entity).despawn();
-    }
+    menu_ui::sync_rows(
+        &mut commands,
+        list_entity,
+        &mut list.rows,
+        desired,
+        [empty_label],
+        |commands, row| spawn_item_row(&items, commands, *row),
+        |&entity| entity,
+    );
 }
 
 fn spawn_item_row(items: &Items, commands: &mut Commands, row: InventoryRow) -> Entity {

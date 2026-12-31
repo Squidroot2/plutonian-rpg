@@ -6,6 +6,12 @@ use bevy::prelude::Resource;
 use plutonian_game::controls::{Control, KeybindCategory, KeybindSlot};
 use strum::VariantArray;
 
+const KEYBIND_GROUPS: [(KeybindCategory, &str); 3] = [
+    (KeybindCategory::Gameplay, "Gameplay"),
+    (KeybindCategory::Menu, "Menu"),
+    (KeybindCategory::MenuShortcuts, "Menu shortcuts"),
+];
+
 #[derive(Clone, Copy)]
 pub(super) enum SettingsNotice {
     AntiAliasing,
@@ -42,6 +48,87 @@ impl SettingsPageRows {
     }
 }
 
+pub(super) struct KeybindRow {
+    pub(super) control: Control,
+    pub(super) slot_actions: [Action; 2],
+}
+
+impl KeybindRow {
+    fn new(control: Control) -> Self {
+        Self {
+            control,
+            slot_actions: [
+                Action::Rebind(control, KeybindSlot::Primary),
+                Action::Rebind(control, KeybindSlot::Secondary),
+            ],
+        }
+    }
+}
+
+pub(super) struct KeybindGroup {
+    pub(super) title: &'static str,
+    pub(super) rows: Vec<KeybindRow>,
+}
+
+pub(super) struct KeybindsPage {
+    pub(super) groups: Vec<KeybindGroup>,
+    pub(super) footer: [Action; 2],
+    targets: Vec<SelectionTarget>,
+}
+
+impl KeybindsPage {
+    fn new() -> Self {
+        let groups = KEYBIND_GROUPS
+            .into_iter()
+            .map(|(category, title)| KeybindGroup {
+                title,
+                rows: Control::VARIANTS
+                    .iter()
+                    .copied()
+                    .filter(|control| control.keybind_category() == category)
+                    .map(KeybindRow::new)
+                    .collect(),
+            })
+            .collect::<Vec<_>>();
+        let footer = [Action::ResetBindings, Action::Back];
+        let targets = groups
+            .iter()
+            .flat_map(|group| {
+                group
+                    .rows
+                    .iter()
+                    .flat_map(|row| row.slot_actions.iter().copied())
+            })
+            .chain(footer.iter().copied())
+            .map(SelectionTarget::Action)
+            .collect();
+
+        Self {
+            groups,
+            footer,
+            targets,
+        }
+    }
+}
+
+pub(super) struct ResetConfirmPage {
+    pub(super) prompt: &'static str,
+    pub(super) actions: [Action; 2],
+    targets: [SelectionTarget; 2],
+}
+
+impl ResetConfirmPage {
+    fn new() -> Self {
+        let actions = [Action::CancelResetBindings, Action::ConfirmResetBindings];
+        Self {
+            prompt: "Restore all keybinds to their defaults? \
+                     Your current bindings will be lost.",
+            actions,
+            targets: actions.map(SelectionTarget::Action),
+        }
+    }
+}
+
 /// Ordered ordinary-page rows and the selectable targets derived from them.
 /// This resource is built once with the Settings plugin and then only read.
 #[derive(Resource)]
@@ -51,9 +138,8 @@ pub(super) struct SettingsPages {
     gameplay: SettingsPageRows,
     sound: SettingsPageRows,
     controls: SettingsPageRows,
-    keybind_targets: Vec<SelectionTarget>,
-    capture_targets: Vec<SelectionTarget>,
-    reset_targets: [SelectionTarget; 2],
+    keybinds: KeybindsPage,
+    reset_confirm: ResetConfirmPage,
 }
 
 impl SettingsPages {
@@ -95,12 +181,8 @@ impl SettingsPages {
                 SettingsRow::Button(Action::Keybinds),
                 SettingsRow::Button(Action::Back),
             ]),
-            keybind_targets: keybind_targets(),
-            capture_targets: Vec::new(),
-            reset_targets: [
-                SelectionTarget::Action(Action::CancelResetBindings),
-                SelectionTarget::Action(Action::ConfirmResetBindings),
-            ],
+            keybinds: KeybindsPage::new(),
+            reset_confirm: ResetConfirmPage::new(),
         }
     }
 
@@ -122,33 +204,17 @@ impl SettingsPages {
             Section::Gameplay => &self.gameplay.targets,
             Section::Sound => &self.sound.targets,
             Section::Controls => &self.controls.targets,
-            Section::Keybinds => &self.keybind_targets,
-            Section::Capture => &self.capture_targets,
-            Section::ResetConfirm => &self.reset_targets,
+            Section::Keybinds => &self.keybinds.targets,
+            Section::Capture => &[],
+            Section::ResetConfirm => &self.reset_confirm.targets,
         }
     }
-}
 
-fn keybind_targets() -> Vec<SelectionTarget> {
-    let mut targets = Vec::new();
-    for category in [
-        KeybindCategory::Gameplay,
-        KeybindCategory::Menu,
-        KeybindCategory::MenuShortcuts,
-    ] {
-        for control in Control::VARIANTS
-            .iter()
-            .filter(|control| control.keybind_category() == category)
-        {
-            targets.extend([
-                SelectionTarget::Action(Action::Rebind(*control, KeybindSlot::Primary)),
-                SelectionTarget::Action(Action::Rebind(*control, KeybindSlot::Secondary)),
-            ]);
-        }
+    pub(super) fn keybinds(&self) -> &KeybindsPage {
+        &self.keybinds
     }
-    targets.extend([
-        SelectionTarget::Action(Action::ResetBindings),
-        SelectionTarget::Action(Action::Back),
-    ]);
-    targets
+
+    pub(super) fn reset_confirm(&self) -> &ResetConfirmPage {
+        &self.reset_confirm
+    }
 }

@@ -164,6 +164,11 @@ impl Merchant {
         self.stock.get(&item).copied().unwrap_or(0)
     }
 
+    /// Current stock as positive `(item, quantity)` pairs, in no display order.
+    pub fn stock_entries(&self) -> impl Iterator<Item = (ItemKind, u32)> + '_ {
+        self.stock.iter().map(|(&item, &quantity)| (item, quantity))
+    }
+
     pub fn purse(&self) -> u64 {
         self.purse
     }
