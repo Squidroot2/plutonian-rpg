@@ -1,6 +1,7 @@
 use super::super::*;
 use super::*;
 use crate::{
+    inventory_ui::InventoryInput,
     menu_ui::{self, BUTTON, DISABLED, SELECTED, column, set_display},
     text_style as font,
 };
@@ -296,20 +297,22 @@ fn keyboard(
     mut notice: ResMut<InventoryNotice>,
     mut commands: Commands,
 ) {
-    if !menu.accepts(MenuTab::Inventory)
-        || ui.drop_is_open()
-        || keys.just_pressed(KeyCode::Escape)
-        || ui.warning.is_some()
-    {
+    if keys.just_pressed(KeyCode::Escape) {
         return;
     }
     let menu_action = bindings.just_pressed(Control::MenuAction, &keys);
     let Some(popup) = ui.popup else {
-        if menu_action && ui.open_popup() {
+        if ui.accepts_input(&menu, InventoryInput::Page(MenuTab::Inventory))
+            && menu_action
+            && ui.open_popup()
+        {
             notice.0.clear();
         }
         return;
     };
+    if !ui.accepts_input(&menu, InventoryInput::Popup) {
+        return;
+    }
     let Some(actions) = context.row(popup.row) else {
         return;
     };
@@ -330,8 +333,15 @@ fn keyboard(
     }
 }
 
-fn click_action(click: On<PointerClick>, actions: Query<&ItemAction>, mut commands: Commands) {
+fn click_action(
+    click: On<PointerClick>,
+    actions: Query<&ItemAction>,
+    menu: Res<PlayerMenu>,
+    ui: Res<InventoryUiState>,
+    mut commands: Commands,
+) {
     if click.button == PointerButton::Primary
+        && ui.accepts_input(&menu, InventoryInput::Popup)
         && let Ok(&action) = actions.get(click.entity)
     {
         commands.trigger(Activate(action));
@@ -345,8 +355,7 @@ fn hover(
     context: ActionContext,
     mut ui: ResMut<InventoryUiState>,
 ) {
-    if menu.accepts(MenuTab::Inventory)
-        && ui.warning.is_none()
+    if ui.accepts_input(&menu, InventoryInput::Popup)
         && let Ok(&action) = buttons.get(event.entity)
         && let Some(popup) = ui.popup
         && popup.highlighted != Some(action)
@@ -367,7 +376,7 @@ fn activate(
     mut ui: ResMut<InventoryUiState>,
     mut commands: Commands,
 ) {
-    if !menu.accepts(MenuTab::Inventory) || ui.warning.is_some() {
+    if !ui.accepts_input(&menu, InventoryInput::Popup) {
         return;
     }
     let Some(popup) = ui.popup else {
@@ -413,7 +422,7 @@ fn activate(
             commands.trigger(RestoreLantern);
         }
         ItemAction::Drop => {
-            ui.popup = None;
+            ui.close_popup();
             ui.open_drop(&context.items, &context.inventory);
         }
         ItemAction::Load | ItemAction::Unload => {
@@ -426,7 +435,9 @@ fn activate(
                 commands.trigger(HandleChamber { target, action });
             }
         }
-        ItemAction::Close => ui.popup = None,
+        ItemAction::Close => {
+            ui.close_popup();
+        }
     }
 }
 
@@ -718,12 +729,33 @@ fn refresh(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::input::keyboard::KeyboardInput;
+    use bevy::input::keyboard::{Key, KeyboardInput};
     use bevy::{input::mouse::AccumulatedMouseScroll, state::app::StatesPlugin};
+    use plutonian_game::controls::{Binding, KeybindSlot};
     use plutonian_game::equipment::EquipmentSlot;
+    use plutonian_game::inventory::{DropRequest, InventoryKey};
     use plutonian_game::player::PlayerWorldExt as _;
     use plutonian_game::{GameState, content::test_items, interaction::pointer_click};
     use std::collections::BTreeMap;
+
+    #[derive(Resource, Default)]
+    struct AppliedDropRequests(Vec<(InventoryKey, u32)>);
+
+    fn apply_test_drop(
+        request: On<DropRequest>,
+        mut inventories: Query<&mut Inventory, With<Player>>,
+        mut applied: ResMut<AppliedDropRequests>,
+    ) {
+        let Ok(mut inventory) = inventories.single_mut() else {
+            return;
+        };
+        let Some(item) = inventory.entry(request.key).map(|entry| entry.item) else {
+            return;
+        };
+        if inventory.remove(item, request.quantity) {
+            applied.0.push((request.key, request.quantity));
+        }
+    }
 
     fn app(bag: Inventory, equipment: Equipment) -> App {
         let mut app = App::new();
@@ -767,6 +799,29 @@ mod tests {
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
             .press(key);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+    }
+
+    fn tap_text(app: &mut App, key_code: KeyCode, text: Option<&str>) {
+        let logical_key = if key_code == KeyCode::Enter {
+            Key::Enter
+        } else {
+            Key::Character(text.unwrap_or_default().into())
+        };
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(key_code);
+        app.world_mut().write_message(KeyboardInput {
+            key_code,
+            logical_key,
+            state: bevy::input::ButtonState::Pressed,
+            text: text.map(Into::into),
+            repeat: false,
+            window: Entity::PLACEHOLDER,
+        });
         app.update();
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
@@ -957,28 +1012,92 @@ mod tests {
     #[test]
     fn keyboard_navigation_stays_in_the_popup_and_drop_opens_the_quantity_prompt() {
         let mut bag = Inventory::default();
-        assert!(bag.add(ItemKind::Scrap, 2, test_items()));
-        assert!(bag.add(ItemKind::Battery, 3, test_items()));
-        let row = bag_row(&bag, ItemKind::Scrap);
+        assert!(bag.add(ItemKind::WormMeat, 5, test_items()));
+        assert!(bag.add(ItemKind::Battery, 2, test_items()));
+        let key = bag
+            .entries_of(ItemKind::WormMeat)
+            .next()
+            .expect("Worm Meat stack")
+            .key;
+        let row = bag_row(&bag, ItemKind::WormMeat);
+        let covered_row = bag_row(&bag, ItemKind::Battery);
         let mut app = app(bag, Equipment::default());
+        app.insert_resource(AppliedDropRequests::default())
+            .add_observer(apply_test_drop);
+        app.world_mut()
+            .resource_mut::<Keybinds>()
+            .assign(
+                Control::MenuAction,
+                KeybindSlot::Primary,
+                Binding::Key(KeyCode::Digit3),
+            )
+            .expect("Digit3 is available in the Menu category");
         click(&mut app, InventoryAction::Select(row));
-        tap(&mut app, KeyCode::KeyE);
-        tap(&mut app, KeyCode::KeyS);
-        tap(&mut app, KeyCode::KeyQ);
+
+        // A rebound Menu Action opens the popup, without activating its first action.
+        tap_text(&mut app, KeyCode::Digit3, Some("3"));
         let ui = app.world().resource::<InventoryUiState>();
         assert_eq!(ui.selected, Some(row));
+        assert!(ui.popup_is_open() && !ui.drop_is_open());
+
+        // Covered rows and footer controls cannot change the selection or open another layer.
+        click(&mut app, InventoryAction::Select(covered_row));
+        click(&mut app, InventoryAction::Drop);
+        let ui = app.world().resource::<InventoryUiState>();
+        assert_eq!(ui.selected, Some(row));
+        assert!(ui.popup_is_open() && !ui.drop_is_open());
+
+        // Worm Meat focuses Eat first; move focus to Drop and activate it.
+        tap(&mut app, KeyCode::ArrowDown);
         assert_eq!(
-            ui.popup.expect("open popup").highlighted,
-            Some(ItemAction::Close)
+            app.world()
+                .resource::<InventoryUiState>()
+                .popup
+                .expect("popup remains open")
+                .highlighted,
+            Some(ItemAction::Drop)
         );
-        assert!(!ui.drop_is_open());
-        tap(&mut app, KeyCode::Enter);
-        assert!(!app.world().resource::<InventoryUiState>().popup_is_open());
-        tap(&mut app, KeyCode::KeyE);
-        tap(&mut app, KeyCode::KeyE);
+        tap_text(&mut app, KeyCode::Digit3, Some("3"));
         let ui = app.world().resource::<InventoryUiState>();
         assert!(ui.drop_is_open() && !ui.popup_is_open());
         assert_eq!(ui.quantity, "1");
+        assert_eq!(
+            app.world()
+                .actor_data::<Inventory>()
+                .count(ItemKind::WormMeat),
+            5
+        );
+
+        // Covered rows and footer actions are ignored while quantity owns input.
+        click(&mut app, InventoryAction::Select(covered_row));
+        click(&mut app, InventoryAction::Actions);
+        let ui = app.world().resource::<InventoryUiState>();
+        assert_eq!(ui.selected, Some(row));
+        assert!(ui.drop_is_open() && !ui.popup_is_open());
+
+        // Cancel and reopen starts a fresh edit instead of reusing typed text.
+        click(&mut app, InventoryAction::Quantity);
+        tap_text(&mut app, KeyCode::Digit3, Some("3"));
+        assert_eq!(app.world().resource::<InventoryUiState>().quantity, "3");
+        click(&mut app, InventoryAction::CancelDrop);
+        click(&mut app, InventoryAction::Drop);
+        let ui = app.world().resource::<InventoryUiState>();
+        assert!(ui.drop_is_open() && !ui.popup_is_open());
+        assert_eq!(ui.quantity, "1");
+
+        // Menu Action's digit binding enters a quantity; Enter confirms it once.
+        tap_text(&mut app, KeyCode::Digit3, Some("3"));
+        assert_eq!(app.world().resource::<InventoryUiState>().quantity, "3");
+        tap_text(&mut app, KeyCode::Enter, None);
+        let world = app.world();
+        assert_eq!(world.actor_data::<Inventory>().count(ItemKind::WormMeat), 2);
+        assert_eq!(
+            world.resource::<AppliedDropRequests>().0,
+            vec![(key, 3)],
+            "the selected stack should be dropped once with the edited quantity"
+        );
+        assert!(!world.resource::<InventoryUiState>().drop_is_open());
+        assert!(!world.resource::<InventoryUiState>().popup_is_open());
     }
 
     #[test]
@@ -1156,6 +1275,12 @@ mod tests {
                 InventoryOverlay::Warning(expected)
             );
             assert!(world.resource::<InventoryUiState>().popup_is_open());
+
+            // The covered popup cannot close itself while the warning is active.
+            click(&mut app, ItemAction::Close);
+            let ui = app.world().resource::<InventoryUiState>();
+            assert_eq!(ui.active_overlay(), InventoryOverlay::Warning(expected));
+            assert!(ui.popup_is_open());
 
             // First cancel dismisses only the warning and resumes the same popup.
             assert!(
