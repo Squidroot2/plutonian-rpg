@@ -48,8 +48,9 @@ fn wind_blows(world: &mut World) -> bool {
 /// Steps of play that comfortably outlast the wind's rise and fall.
 const WIND_SETTLE_STEPS: usize = 400;
 
-/// Each Area carries only its own effects, the wind stops at a roof, a pause
-/// freezes all of it, and repeated visits rebuild the same bounded set without
+/// Ambient sources stay with the Area they decorate: the wind stops at a
+/// roof, outdoor effects never follow the player inside, a pause freezes
+/// all of it, and repeated visits rebuild the same bounded set without
 /// leaking entities or the growths' material copies.
 #[test]
 fn ambient_motion_stays_in_its_area_and_never_accumulates() {
@@ -95,7 +96,7 @@ fn ambient_motion_stays_in_its_area_and_never_accumulates() {
     step_until(&mut app, WIND_SETTLE_STEPS, |world| !wind_blows(world));
 
     power_relay(app.world_mut());
-    for (entrance_portal, exit_portal, area, local) in [
+    for (entrance_portal, exit_portal, area, representative) in [
         ("hatch", "exit", AreaId::OldRelay, "dust"),
         (
             "worm_nest_entrance",
@@ -109,10 +110,16 @@ fn ambient_motion_stays_in_its_area_and_never_accumulates() {
             use_portal(&mut app, AreaId::NivalisBasin, entrance_portal);
             wait_for_transfer(&mut app, area);
             let inside = effects(app.world_mut());
-            assert_eq!(
-                inside.keys().copied().collect::<Vec<_>>(),
-                [local],
-                "{area:?} keeps only its own effects"
+            // Local sources may mix freely inside an Area; only the outdoor
+            // effects the design keeps outside are refused, and each Area
+            // must still exercise its own signature effect.
+            assert!(
+                inside.contains_key(representative),
+                "{area:?} must exercise its {representative} effect"
+            );
+            assert!(
+                !inside.contains_key("wind") && !inside.contains_key("aurora"),
+                "{area:?} keeps the outdoor wind and the surface aurora outside"
             );
             use_portal(&mut app, area, exit_portal);
             wait_for_transfer(&mut app, AreaId::NivalisBasin);

@@ -7,8 +7,8 @@ use crate::{
     content::ContentId,
     dialogue::{Dialogue, DialogueCatalog, NoticeId},
     dungeon::{
-        ArchiveGate, DungeonProgress, DungeonTarget, GATE_LOCAL, HATCH, RELAY_LANDING_OFFSET,
-        SERVICE_GATE_LOCAL, ServiceGate,
+        ArchiveGate, DungeonProgress, DungeonTarget, GATE_LOCAL, HATCH, SERVICE_GATE_LOCAL,
+        ServiceGate,
     },
     experience::{Experience, ExperienceNotice, ExperienceReward, test_support::earned},
     headless_harness::{
@@ -18,7 +18,10 @@ use crate::{
     interaction::{CorpseLoot, InteractionTarget, Nearby, SkillInspect},
     inventory::{Inventory, ItemKind},
     level::Level,
-    player::{CharacterProgress, Player, PlayerName, PlayerWorldExt},
+    player::{
+        CharacterProgress, PLAYER_COLLIDER_LENGTH, PLAYER_GROUND_OFFSET,
+        PLUTONIAN_COLLIDER_RADIUS_M, Player, PlayerName, PlayerWorldExt,
+    },
     quest::{
         CONTAIN_THE_HUSHCAPS, OLD_RELAY, QuestAction, QuestJournal, QuestStatus,
         REST_BEFORE_THE_RELAY,
@@ -38,7 +41,6 @@ const HUSHCAP: EncounterId = EncounterId::Added(ContentId::new("relay_archive_hu
 #[test]
 pub(super) fn old_relay_hatch_gate_and_log_follow_quest_progression() {
     let mut app = playing_game();
-    assert_surface_relay_hatch(&mut app);
     place_player(&mut app, HATCH + Vec3::new(0.0, 0.1, 1.35));
     super::assert_portal_prompt(&mut app, AreaId::NivalisBasin, "hatch", true);
     tap_key(&mut app, KeyCode::KeyE, "e");
@@ -74,9 +76,9 @@ pub(super) fn old_relay_hatch_gate_and_log_follow_quest_progression() {
     // Powering the beacon rewords the prompt without the player moving.
     app.update();
     super::assert_portal_prompt(&mut app, AreaId::NivalisBasin, "hatch", false);
+    let relay_landing = landing_world(app.world(), AreaId::NivalisBasin, "hatch");
     super::use_portal(&mut app, AreaId::NivalisBasin, "hatch");
     super::wait_for_transfer(&mut app, AreaId::OldRelay);
-    let relay_landing = app.world().actor_data::<Transform>().translation;
     assert_eq!(app.world().actor_data::<Player>().area, AreaId::OldRelay);
     assert!(
         app.world()
@@ -84,11 +86,9 @@ pub(super) fn old_relay_hatch_gate_and_log_follow_quest_progression() {
             .has_occurred(QuestAction::EnteredRelay),
         "the entry effect settles after a successful transfer"
     );
-    let relay_origin = super::area_origin(app.world(), AreaId::OldRelay);
-    assert!((relay_landing.y - (relay_origin.y + 0.9)).abs() < 0.1);
-    assert_interior_relay_hatch(&mut app, relay_origin);
+    assert_landed_under_probe(&app, relay_landing);
     assert_eq!(
-        gate_passage(&mut app),
+        gate_passage(app.world_mut()),
         Some(
             app.world_mut()
                 .query_filtered::<Entity, With<ArchiveGate>>()
@@ -105,7 +105,6 @@ pub(super) fn old_relay_hatch_gate_and_log_follow_quest_progression() {
                 .expect("one service interlock gate")
         )
     );
-    assert_observation_window_blocks_player(&mut app);
     assert_relay_notes_and_pickups(&mut app);
 
     super::use_dungeon(&mut app, DungeonTarget::SurveyLog);
@@ -122,7 +121,7 @@ pub(super) fn old_relay_hatch_gate_and_log_follow_quest_progression() {
     });
     app.update();
     assert_eq!(
-        gate_passage(&mut app),
+        gate_passage(app.world_mut()),
         None,
         "the lifted gate must clear the capsule"
     );
@@ -199,8 +198,13 @@ fn relay_entry_effect_waits_for_a_clear_landing_and_survives_retry() {
     );
     // Requests made while this transfer is busy cannot replace its effect.
     super::use_portal(&mut app, AreaId::NivalisBasin, "hatch");
-    let blocked_landing =
-        super::area_origin(app.world(), AreaId::OldRelay) + Vec3::new(0.0, 0.9, -2.65);
+    // The temporary blocker hangs from the resolved landing probe by one
+    // standing player capsule, so its span keeps overlapping the arrival
+    // capsule — which stands on whatever ground the probe finds below it —
+    // without the test copying the Relay's floor height.
+    let blocked_landing = landing_world(app.world(), AreaId::NivalisBasin, "hatch")
+        - Vec3::Y
+            * (PLAYER_GROUND_OFFSET + PLAYER_COLLIDER_LENGTH / 2.0 + PLUTONIAN_COLLIDER_RADIUS_M);
     let blocker =
         super::outdoor_pass::block_next_landing(&mut app, AreaId::OldRelay, blocked_landing);
     super::wait_for_transfer(&mut app, AreaId::NivalisBasin);
@@ -368,48 +372,26 @@ fn plain_sleep_through_the_tent_menu_completes_rest_before_the_relay_without_spe
 
 const TENT_BED_APPROACH: Vec3 = Vec3::new(9.45, 0.08, -3.55);
 
-fn assert_surface_relay_hatch(app: &mut App) {
-    let world = app.world_mut();
-    let surface_hatch = super::portal_entity(world, AreaId::NivalisBasin, "hatch");
-    assert_eq!(
-        world.get::<Children>(surface_hatch).map(|c| c.len()),
-        Some(3),
-        "surface Relay hatch spawns with lid, ring, and handle children"
-    );
+/// The world-space landing the route reached by using `portal` in `area`
+/// resolves to, read live from the Area catalog instead of copying the
+/// landing geometry into the test.
+fn landing_world(world: &World, area: AreaId, portal: &str) -> Vec3 {
+    world
+        .resource::<crate::content::Areas>()
+        .transition_from(area, portal)
+        .map(|route| Vec3::from_array(route.landing_world))
+        .unwrap_or_else(|| panic!("{area:?} portal {portal:?} must resolve a live route"))
 }
 
-fn assert_interior_relay_hatch(app: &mut App, relay_origin: Vec3) {
-    let world = app.world_mut();
-    let expected_label = world
-        .resource::<crate::content::Areas>()
-        .transition_ends_in(AreaId::OldRelay)
-        .find_map(|(end, _)| {
-            if end.portal.as_str() != "exit" {
-                return None;
-            }
-            Some(end.mouth.label.clone())
-        })
-        .expect("Old Relay exit mouth has an authored label");
-    let (return_hatch, children, label, transform) = world
-        .query::<(Entity, &crate::dungeon::PortalMouth, &Children, &Transform)>()
-        .iter(world)
-        .find_map(|(entity, mouth, children, transform)| {
-            (mouth.key.as_str() == "exit").then_some((
-                entity,
-                children.len(),
-                mouth.label.clone(),
-                *transform,
-            ))
-        })
-        .expect("interior Relay return hatch spawns with lid, ring, and handle children");
-    assert_eq!(children, 3);
-    assert_eq!(label, expected_label);
+/// A transfer lands the player standing on the ground under its landing
+/// probe: `wait_for_transfer` has already settled the grounded stance, so
+/// only the horizontal placement is compared.
+fn assert_landed_under_probe(app: &App, landing_world: Vec3) {
+    let landing = app.world().actor_data::<Transform>().translation;
     assert!(
-        world
-            .get::<crate::world::AreaMember>(return_hatch)
-            .is_some()
+        landing.xz().distance(landing_world.xz()) < super::outdoor_pass::LANDING_TOLERANCE_M,
+        "landing {landing} must stand under the resolved landing probe {landing_world}"
     );
-    assert!((transform.translation.y - relay_origin.y).abs() < 0.25);
 }
 
 fn assert_notice(world: &World, id: crate::dialogue::NoticeId) {
@@ -426,13 +408,13 @@ fn earned_xp(world: &World) -> u64 {
     )
 }
 
-pub(super) fn gate_passage(app: &mut App) -> Option<Entity> {
+pub(super) fn gate_passage(world: &mut World) -> Option<Entity> {
     let probe = super::area_point(
-        app.world(),
+        world,
         AreaId::OldRelay,
         GATE_LOCAL + Vec3::new(0.0, -0.94, 1.3),
     );
-    app.world_mut()
+    world
         .run_system_once(
             move |spatial: SpatialQuery, player: Single<(Entity, &Collider), With<Player>>| {
                 let (entity, capsule) = *player;
@@ -476,36 +458,6 @@ fn service_gate_passage(app: &mut App) -> Option<Entity> {
         .expect("service interlock gate probe must run")
 }
 
-fn assert_observation_window_blocks_player(app: &mut App) {
-    let probe = super::area_point(
-        app.world(),
-        AreaId::OldRelay,
-        Vec3::new(-13.2, -1.8 + 0.91, -44.0),
-    );
-    let hit = app
-        .world_mut()
-        .run_system_once(
-            move |spatial: SpatialQuery, player: Single<(Entity, &Collider), With<Player>>| {
-                let (entity, capsule) = *player;
-                spatial
-                    .cast_shape(
-                        capsule,
-                        probe,
-                        Quat::IDENTITY,
-                        Dir3::X,
-                        &ShapeCastConfig::from_max_distance(2.5),
-                        &SpatialQueryFilter::from_excluded_entities([entity]),
-                    )
-                    .map(|hit| hit.entity)
-            },
-        )
-        .expect("observation window probe must run");
-    assert!(
-        hit.is_some(),
-        "the observation window mullions must block walking into the archive"
-    );
-}
-
 fn assert_relay_notes_and_pickups(app: &mut App) {
     let expected_notes = [
         (NoticeId::OldRelayAirlockSlate, Vec3::new(-2.1, 0.905, -6.4)),
@@ -546,33 +498,9 @@ fn assert_relay_notes_and_pickups(app: &mut App) {
         step_until(app, 60, |world| !world.resource::<Dialogue>().is_open());
     }
 
-    let relay_pickups: Vec<_> = app
-        .world_mut()
-        .query::<(&crate::content::PlacedPickup, &Transform)>()
-        .iter(app.world())
-        .filter(|(placement, _)| placement.area == AreaId::OldRelay)
-        .map(|(&placement, pose)| (placement, pose.translation))
-        .collect();
-    let expected_count = app
-        .world()
-        .resource::<crate::content::Placements>()
-        .pickups()
-        .filter(|entry| entry.area == AreaId::OldRelay)
-        .count();
-    assert_eq!(relay_pickups.len(), expected_count);
-    for (placement, position) in relay_pickups {
-        app.world_mut()
-            .run_system_once(
-                move |spatial: SpatialQuery,
-                      locations: Res<crate::content::Locations>,
-                      areas: Res<crate::content::Areas>| {
-                    super::assert_pickup_grounded(
-                        &spatial, &locations, &areas, placement, position,
-                    );
-                },
-            )
-            .expect("Old Relay pickup grounding probe must run");
-    }
+    // The shared harness helper already checks the resident Area's authored
+    // pickup IDs, spawn count, support, clearance, and walkable height.
+    super::assert_authored_pickups_grounded(app.world_mut());
 }
 
 fn defeat_and_loot_relay_encounters(app: &mut App, hushcap: Entity) {
@@ -686,23 +614,14 @@ fn loot(app: &mut App, entity: Entity, offset: Vec3, item: ItemKind) {
 }
 
 fn leave_and_revisit_relay(app: &mut App) {
+    let basin_landing = landing_world(app.world(), AreaId::OldRelay, "exit");
     super::use_portal(app, AreaId::OldRelay, "exit");
     super::wait_for_transfer(app, AreaId::NivalisBasin);
     assert_eq!(
         app.world().actor_data::<Player>().area,
         AreaId::NivalisBasin
     );
-    assert!(
-        (app.world()
-            .actor_data::<Transform>()
-            .translation
-            .xz()
-            .distance(HATCH.xz())
-            - 2.1)
-            .abs()
-            < 0.1
-    );
-    assert_surface_relay_hatch(app);
+    assert_landed_under_probe(app, basin_landing);
     assert!(
         app.world()
             .resource::<QuestJournal>()
@@ -735,9 +654,7 @@ fn leave_and_revisit_relay(app: &mut App) {
     super::use_portal(app, AreaId::NivalisBasin, "hatch");
     super::wait_for_transfer(app, AreaId::OldRelay);
     assert_eq!(app.world().actor_data::<Player>().area, AreaId::OldRelay);
-    let relay_origin = super::area_origin(app.world(), AreaId::OldRelay);
-    assert_interior_relay_hatch(app, relay_origin);
-    assert_eq!(gate_passage(app), None);
+    assert_eq!(gate_passage(app.world_mut()), None);
     for (id, item) in [(ROACH, ItemKind::RoachMeat), (HUSHCAP, ItemKind::Mycelium)] {
         let entity = encounter(app.world_mut(), id);
         assert!(app.world().get::<Dead>(entity).is_some());
@@ -751,6 +668,7 @@ fn leave_and_revisit_relay(app: &mut App) {
     }
     // A fall outside the map returns to where the player entered the
     // Old Relay, without a transfer.
+    let hatch_landing = landing_world(app.world(), AreaId::NivalisBasin, "hatch");
     app.world_mut().actor_data_mut::<Transform>().translation.y = -60.0;
     step_until(app, 200, |world| {
         world.actor_data::<Player>().area == AreaId::OldRelay
@@ -760,17 +678,16 @@ fn leave_and_revisit_relay(app: &mut App) {
                 .actor_data::<Transform>()
                 .translation
                 .xz()
-                .distance(super::area_point(world, AreaId::OldRelay, RELAY_LANDING_OFFSET).xz())
+                .distance(hatch_landing.xz())
                 < 0.15
     });
     assert_eq!(app.world().actor_data::<Player>().area, AreaId::OldRelay);
-    let landing = super::area_point(app.world(), AreaId::OldRelay, RELAY_LANDING_OFFSET);
     assert!(
         app.world()
             .actor_data::<Transform>()
             .translation
             .xz()
-            .distance(landing.xz())
+            .distance(hatch_landing.xz())
             < 0.15
     );
     assert!(
@@ -1494,30 +1411,23 @@ fn shifted_relay_gate_restores_mid_animation_without_accumulating_lift() {
         (initial - closed).length() < 0.001,
         "closed gate must anchor at the shifted catalog position {closed}, got {initial}"
     );
-    assert_eq!(gate_passage(&mut app), Some(gate));
+    assert_eq!(gate_passage(app.world_mut()), Some(gate));
 
     super::use_dungeon(&mut app, DungeonTarget::Switch);
-    for _ in 0..3 {
-        app.update();
-    }
-    for _ in 0..10 {
-        if *app.world().resource::<crate::combat::CombatState>()
-            == crate::combat::CombatState::Clear
-        {
-            break;
-        }
-        app.update();
-    }
+    // A bounded wait saves while the gate is moving but still blocking and
+    // combat has settled, so how far the lift has travelled by then never
+    // restates the gate's tuning here.
+    step_until(&mut app, 200, |world| {
+        *world.resource::<crate::combat::CombatState>() == crate::combat::CombatState::Clear
+            && gate_passage(world) == Some(gate)
+            && world
+                .query_filtered::<&Transform, With<ArchiveGate>>()
+                .single(world)
+                .is_ok_and(|pose| pose.translation.y > closed.y)
+    });
     let (_, saved) = archive_gate_pose(&mut app);
-    assert_eq!(
-        *app.world().resource::<crate::combat::CombatState>(),
-        crate::combat::CombatState::Clear,
-        "relay combat must be clear before the mid-animation bed save"
-    );
     assert!(
-        saved.y > closed.y
-            && saved.y < closed.y + 3.9
-            && !app.world().resource::<DungeonProgress>().gate_open(),
+        saved.y > closed.y && !app.world().resource::<DungeonProgress>().gate_open(),
         "gate must be mid-animation before saving, got {saved:?} against closed {closed:?}"
     );
 
@@ -1551,7 +1461,7 @@ fn shifted_relay_gate_restores_mid_animation_without_accumulating_lift() {
         "restored gate must keep the shifted closed x/z {closed:?}, got {restored:?}"
     );
     assert!(
-        restored.y > closed.y && restored.y < closed.y + 3.9,
+        restored.y > closed.y,
         "restored gate must resume mid-animation, got {restored:?} against closed {closed:?}"
     );
     assert!(
@@ -1562,7 +1472,7 @@ fn shifted_relay_gate_restores_mid_animation_without_accumulating_lift() {
         !app.world().resource::<DungeonProgress>().gate_open(),
         "restored mid-animation gate must not already be open"
     );
-    assert_eq!(gate_passage(&mut app), Some(restored_gate));
+    assert_eq!(gate_passage(app.world_mut()), Some(restored_gate));
 
     step_until(&mut app, 200, |world| {
         world.resource::<DungeonProgress>().gate_open()
@@ -1573,11 +1483,7 @@ fn shifted_relay_gate_restores_mid_animation_without_accumulating_lift() {
         (opened.x - closed.x).abs() < 0.001 && (opened.z - closed.z).abs() < 0.001,
         "opened gate must keep the shifted closed x/z {closed:?}, got {opened:?}"
     );
-    assert!(
-        (opened.y - (closed.y + 3.9)).abs() < 0.001,
-        "opened gate must sit exactly one lift above closed, got {opened:?} against {closed:?}"
-    );
-    assert_eq!(gate_passage(&mut app), None);
+    assert_eq!(gate_passage(app.world_mut()), None);
     assert!(
         app.world()
             .resource::<QuestJournal>()

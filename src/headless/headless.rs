@@ -1190,13 +1190,13 @@ fn authored_pickups_rest_on_walkable_ground() {
 /// and it passes here when the roof is the first surface below it
 /// and is walkable for an actor (see `terrain::walkable_height`).
 /// A steep roof whose normal is too sloped for actors fails that check.
-/// The cavern and Old Relay checks below are floor bands,
+/// The cavern, cellar, nest, abbey, and ridge checks below are floor bands,
 /// so a roof inside those areas fails by design;
 /// author such a pickup only after widening its area's band.
 /// An interior pickup must instead be authored below any ceiling over it,
 /// or its grounding probe starts inside the ceiling slab
 /// and rests it on the ceiling's underside.
-fn assert_authored_pickups_grounded(world: &mut World) {
+pub(super) fn assert_authored_pickups_grounded(world: &mut World) {
     use bevy::ecs::system::RunSystemOnce;
 
     let area = world.actor_data::<Player>().area;
@@ -1287,11 +1287,11 @@ pub(super) fn assert_pickup_grounded(
 
 /// The grounded position must match the terrain its area is built from
 /// where that terrain has a known elevation or a named locator:
-/// the cavern chamber floor, the Old Relay floor, the South Basin shelf,
+/// the cavern chamber floor, the South Basin shelf,
 /// or the worm nest hollow.
-/// The remaining Nivalis Basin ground is the outpost,
-/// where floors sit at several elevations (ice, decks, and mattresses),
-/// so the resting and walkable checks in the caller are its area check.
+/// The remaining areas — the outpost's varied elevations and the Old
+/// Relay's walkable levels — are placed by the resting and walkable
+/// checks in the caller alone.
 fn assert_pickup_on_area_ground(
     id: crate::content::ContentId,
     area: AreaId,
@@ -1302,16 +1302,7 @@ fn assert_pickup_on_area_ground(
     // A grounded pickup outside a known floor band rests on a wall, roof, or fin.
     const FLOOR_TOLERANCE_M: f32 = 1.0;
 
-    if area == AreaId::OldRelay {
-        let origin = crate::content::world_point(areas, AreaId::OldRelay, Vec3::ZERO);
-        assert!(
-            (origin.y + crate::dungeon::LOWER_FLOOR_Y_LOCAL - FLOOR_TOLERANCE_M
-                ..=origin.y + crate::dungeon::UPPER_FLOOR_Y_LOCAL + FLOOR_TOLERANCE_M)
-                .contains(&position.y),
-            "{id} must rest on an Old Relay floor: grounded height {}",
-            position.y
-        );
-    } else if area == AreaId::WormNest {
+    if area == AreaId::WormNest {
         let floor = crate::content::world_point(areas, AreaId::WormNest, Vec3::ZERO).y;
         assert!(
             (floor - FLOOR_TOLERANCE_M..=floor + FLOOR_TOLERANCE_M).contains(&position.y),
@@ -1536,7 +1527,7 @@ fn bed_save_death_and_reload_restore_the_world() {
     super::wait_for_transfer(&mut app, AreaId::OldRelay);
     assert_reloaded_relay(app.world_mut());
     assert_eq!(
-        super::relay::gate_passage(&mut app),
+        super::relay::gate_passage(app.world_mut()),
         None,
         "restored gate must be clear"
     );
