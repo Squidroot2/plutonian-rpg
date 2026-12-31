@@ -204,6 +204,22 @@ fn sync_rows(
 #[derive(Component)]
 struct TradePane;
 
+/// Whether one unit of a live row can trade, for styling only.
+/// Actions revalidate with `preview_trade`.
+#[derive(Component)]
+struct RowAvailability(bool);
+
+/// A control of the fixed header and trade bar, as opposed to an item row.
+#[derive(Component)]
+struct FixedControl;
+
+/// The focus and selection that the current styles show.
+#[derive(Clone, Copy)]
+struct Presented {
+    focus: TradeControl,
+    selected: Option<(TradeSide, ItemKind)>,
+}
+
 #[derive(Clone, Copy)]
 struct TradeRowHandle {
     root: Entity,
@@ -495,6 +511,7 @@ fn spawn_trade_row(
         TradeControl::Row(side, item),
         button(),
         BorderColor::all(MENU_IDLE_BORDER),
+        RowAvailability(false),
     ));
     row.insert(Node {
         min_height: px(34),
@@ -698,7 +715,12 @@ fn spawn_control_button(
     font_size: f32,
 ) {
     parent
-        .spawn((control, button(), BorderColor::all(MENU_IDLE_BORDER)))
+        .spawn((
+            control,
+            FixedControl,
+            button(),
+            BorderColor::all(MENU_IDLE_BORDER),
+        ))
         .insert(Node {
             min_height: px(34),
             padding: UiRect::axes(px(12), px(8)),
@@ -884,6 +906,11 @@ fn click(
         next.set(GameState::Playing);
         return;
     };
+    if let TradeControl::Row(side, item) = control
+        && available_for(side, item, merchant, bag) == 0
+    {
+        return;
+    }
     // Clicking a control selects it, like the other menus: the next
     // keyboard navigation continues from the clicked control even when
     // the pointer never moved over it. Row activation still moves focus
@@ -1091,17 +1118,26 @@ fn select_hovered(
     mut pointer: crate::menu_ui::MenuPointer,
     mut ui: ResMut<TradeUiState>,
     controls: Query<&TradeControl>,
+    rows: Res<TradeRows>,
 ) {
-    let target = pointer.target(|entity| controls.get(entity).ok());
-    if let Some(&control) = target {
+    // A row that left the current pane is not a target.
+    let target = pointer.target(|entity| {
+        let control = *controls.get(entity).ok()?;
+        navigable_controls(&rows, &ui)
+            .any(|live| live == control)
+            .then_some(control)
+    });
+    if let Some(control) = target
+        && ui.focus != control
+    {
         ui.focus = control;
     }
 }
 
-fn trade_inputs_changed(
+/// Whether anything that prices or permits a trade changed.
+fn trade_economy_changed(
     items: &Res<Items>,
     active: &Res<ActiveMerchant>,
-    ui: &Res<TradeUiState>,
     merchant: Ref<Merchant>,
     bag: Ref<Inventory>,
     scrip: Ref<Scrip>,
@@ -1109,7 +1145,6 @@ fn trade_inputs_changed(
 ) -> bool {
     items.is_changed()
         || active.is_changed()
-        || ui.is_changed()
         || merchant.is_changed()
         || bag.is_changed()
         || scrip.is_changed()
@@ -1136,7 +1171,7 @@ fn refresh_views(
     // Writers of these inputs only touch them on real edits (trades,
     // selection, feedback), so a clean check means the view is already
     // current and this frame can skip every string format below.
-    if !trade_inputs_changed(&items, &active, &ui, merchant, bag, scrip, charm) {
+    if !trade_economy_changed(&items, &active, merchant, bag, scrip, charm) && !ui.is_changed() {
         return;
     }
     let (merchant, bag, scrip, charm) = (&*merchant, &*bag, *scrip, *charm);
@@ -1227,7 +1262,16 @@ fn refresh_styles(
         (Ref<Inventory>, Ref<Scrip>, Ref<PriceMultiplier>),
         (With<Player>, Without<Dead>),
     >,
-    mut controls: Query<(&TradeControl, &mut BorderColor, &mut BackgroundColor)>,
+    lists: Query<Ref<TradeRowList>>,
+    mut row_styles: Query<
+        (&mut RowAvailability, &mut BorderColor, &mut BackgroundColor),
+        Without<FixedControl>,
+    >,
+    mut fixed_styles: Query<
+        (&TradeControl, &mut BorderColor, &mut BackgroundColor),
+        With<FixedControl>,
+    >,
+    mut presented: Local<Option<Presented>>,
 ) {
     let (Some(merchant), Ok((bag, scrip, charm))) = (
         active.0.and_then(|entity| merchants.get(entity).ok()),
@@ -1235,52 +1279,74 @@ fn refresh_styles(
     ) else {
         return;
     };
-    if !trade_inputs_changed(&items, &active, &ui, merchant, bag, scrip, charm) {
+    // A changed list may hold new rows, which have no availability yet.
+    let availability_stale = trade_economy_changed(&items, &active, merchant, bag, scrip, charm)
+        || lists.iter().any(|list| list.is_changed());
+    if !availability_stale && !ui.is_changed() {
         return;
     }
     let (merchant, bag, scrip, charm) = (&*merchant, &*bag, *scrip, *charm);
-    for (&control, mut border, mut background) in &mut controls {
-        border.set_if_neq(BorderColor::all(if control == ui.focus {
-            MENU_SELECTED_BORDER
-        } else {
-            MENU_IDLE_BORDER
-        }));
-        let color = match control {
-            TradeControl::Row(side, item) => {
-                let can_trade_one =
+    let current = Presented {
+        focus: ui.focus,
+        selected: ui.selected,
+    };
+    let previous = presented.replace(current).unwrap_or(current);
+    let focus_moved = previous.focus != current.focus;
+    let selection_moved = previous.selected != current.selected;
+
+    for list in &lists {
+        let side = list.side;
+        for &(item, handle) in &list.rows {
+            let control = TradeControl::Row(side, item);
+            let key = Some((side, item));
+            let affected = availability_stale
+                || (focus_moved && (control == previous.focus || control == current.focus))
+                || (selection_moved && (key == previous.selected || key == current.selected));
+            if !affected {
+                continue;
+            }
+            let Ok((mut availability, mut border, mut background)) =
+                row_styles.get_mut(handle.root)
+            else {
+                continue;
+            };
+            if availability_stale {
+                availability.0 =
                     preview_trade(side, item, 1, merchant, &items, charm, bag, scrip).is_ok();
-                if !can_trade_one {
-                    DISABLED
-                } else if ui.selected == Some((side, item)) {
-                    SELECTED
-                } else {
-                    BUTTON
-                }
             }
-            TradeControl::DecreaseQty => {
-                if ui.selected.is_some() && ui.quantity > 1 {
-                    BUTTON
-                } else {
-                    DISABLED
-                }
-            }
-            TradeControl::IncreaseQty => {
-                let can_increase = ui.selected.is_some_and(|(side, item)| {
-                    ui.quantity < available_for(side, item, merchant, bag)
-                });
-                if can_increase { BUTTON } else { DISABLED }
-            }
-            TradeControl::Confirm => {
-                let can_confirm = ui.selected.is_some_and(|(side, item)| {
-                    preview_trade(side, item, ui.quantity, merchant, &items, charm, bag, scrip)
-                        .is_ok()
-                });
-                if can_confirm { BUTTON } else { DISABLED }
-            }
-            TradeControl::Close => BUTTON,
-        };
-        background.set_if_neq(BackgroundColor(color));
+            border.set_if_neq(control_border(control, &ui));
+            background.set_if_neq(BackgroundColor(if !availability.0 {
+                DISABLED
+            } else if ui.selected == key {
+                SELECTED
+            } else {
+                BUTTON
+            }));
+        }
     }
+
+    for (&control, mut border, mut background) in &mut fixed_styles {
+        let enabled = match control {
+            TradeControl::DecreaseQty => ui.selected.is_some() && ui.quantity > 1,
+            TradeControl::IncreaseQty => ui
+                .selected
+                .is_some_and(|(side, item)| ui.quantity < available_for(side, item, merchant, bag)),
+            TradeControl::Confirm => ui.selected.is_some_and(|(side, item)| {
+                preview_trade(side, item, ui.quantity, merchant, &items, charm, bag, scrip).is_ok()
+            }),
+            TradeControl::Close | TradeControl::Row(..) => true,
+        };
+        border.set_if_neq(control_border(control, &ui));
+        background.set_if_neq(BackgroundColor(if enabled { BUTTON } else { DISABLED }));
+    }
+}
+
+fn control_border(control: TradeControl, ui: &TradeUiState) -> BorderColor {
+    BorderColor::all(if control == ui.focus {
+        MENU_SELECTED_BORDER
+    } else {
+        MENU_IDLE_BORDER
+    })
 }
 
 fn scroll(
@@ -1374,16 +1440,18 @@ mod tests {
         app.update();
     }
 
+    fn control_entity(app: &mut App, target: TradeControl) -> Entity {
+        let world = app.world_mut();
+        let mut controls = world.query::<(Entity, &TradeControl)>();
+        controls
+            .iter(world)
+            .find(|(_, control)| **control == target)
+            .map(|(entity, _)| entity)
+            .expect("trade control exists")
+    }
+
     fn click_control(app: &mut App, target: TradeControl) {
-        let entity = {
-            let world = app.world_mut();
-            let mut controls = world.query::<(Entity, &TradeControl)>();
-            controls
-                .iter(world)
-                .find(|(_, control)| **control == target)
-                .map(|(entity, _)| entity)
-                .expect("trade control exists")
-        };
+        let entity = control_entity(app, target);
         app.world_mut().trigger(pointer_click(entity));
         app.update();
     }
@@ -1606,17 +1674,9 @@ mod tests {
     #[test]
     fn hover_sync_respects_parked_pointer_guard() {
         let stock = BTreeMap::from([(ItemKind::Scrap, 2), (ItemKind::MethaneIce, 2)]);
-        let (mut app, _player, _merchant) = trade_app(500, &[], stock, 200, 10);
+        let (mut app, _player, merchant) = trade_app(500, &[], stock, 200, 10);
 
-        let close_entity = {
-            let world = app.world_mut();
-            let mut query = world.query::<(Entity, &TradeControl)>();
-            query
-                .iter(world)
-                .find(|(_, control)| **control == TradeControl::Close)
-                .map(|(entity, _)| entity)
-                .expect("close button")
-        };
+        let close_entity = control_entity(&mut app, TradeControl::Close);
 
         app.world_mut().resource_mut::<TradeUiState>().focus = TradeControl::Confirm;
         app.world_mut()
@@ -1650,6 +1710,92 @@ mod tests {
             TradeControl::DecreaseQty
         );
         assert_eq!(app.world().resource::<TradeUiState>().quantity(), 1);
+
+        // Hovering another row moves focus, not the pending purchase.
+        click_control(&mut app, TradeControl::IncreaseQty);
+        let pending = app.world().resource::<TradeUiState>().selected();
+        let (_, pending_item) = pending.expect("a purchase is pending");
+        let other_item = if pending_item == ItemKind::Scrap {
+            ItemKind::MethaneIce
+        } else {
+            ItemKind::Scrap
+        };
+        let other = TradeControl::Row(TradeSide::Merchant, other_item);
+        let other_entity = control_entity(&mut app, other);
+        crate::menu_ui::move_pointer(&mut app, other_entity);
+        app.update();
+        let ui = app.world().resource::<TradeUiState>();
+        assert_eq!(ui.focus(), other);
+        assert_eq!(ui.selected(), pending);
+        assert_eq!(ui.quantity(), 2);
+
+        // Removing the focused item returns focus to the pending row,
+        // and a late move over the removed row is ignored.
+        app.world_mut().entity_mut(merchant).insert(Merchant::new(
+            plutonian_game::content::ShopId::new("tovan"),
+            BTreeMap::from([(pending_item, 2)]),
+            200,
+        ));
+        app.update();
+        crate::menu_ui::move_pointer(&mut app, other_entity);
+        app.update();
+        let ui = app.world().resource::<TradeUiState>();
+        let pending_row = TradeControl::Row(TradeSide::Merchant, pending_item);
+        assert_eq!(ui.focus(), pending_row);
+        assert_eq!(ui.selected(), pending);
+        assert_eq!(ui.quantity(), 2);
+
+        press_key(&mut app, KeyCode::KeyS);
+        assert_eq!(
+            app.world().resource::<TradeUiState>().focus(),
+            TradeControl::DecreaseQty
+        );
+    }
+
+    #[test]
+    fn selling_funds_a_refused_purchase_and_drains_the_purse() {
+        let items = test_items()
+            .with_test_base_value(ItemKind::WormMeat, 20)
+            .with_test_base_value(ItemKind::Scrap, 1);
+        let charm = PriceMultiplier::for_rank(10);
+        let price = |item| item_prices(&items, item, charm).expect("fixture item is tradable");
+        let (sale, cost) = (price(ItemKind::WormMeat).sell, price(ItemKind::Scrap).buy);
+        assert!(sale >= cost, "one sale must fund the purchase");
+        let (mut app, _player, _merchant) = trade_app(
+            0,
+            &[(ItemKind::WormMeat, 2)],
+            BTreeMap::from([(ItemKind::Scrap, 1)]),
+            sale,
+            10,
+        );
+        app.insert_resource(items);
+        app.update();
+        let scrap = TradeControl::Row(TradeSide::Merchant, ItemKind::Scrap);
+        let meat = TradeControl::Row(TradeSide::Player, ItemKind::WormMeat);
+
+        click_control(&mut app, TradeControl::Confirm);
+        assert!(text_of(&mut app, TradeText::Status).contains("need"));
+
+        click_control(&mut app, meat);
+        click_control(&mut app, TradeControl::Confirm);
+        assert_eq!(app.world().actor_data::<Scrip>().get(), sale);
+
+        // The purse is now empty, so the second sale is refused.
+        click_control(&mut app, meat);
+        assert!(text_of(&mut app, TradeText::Status).contains("merchant purse"));
+        click_control(&mut app, TradeControl::IncreaseQty);
+        assert_eq!(app.world().resource::<TradeUiState>().quantity(), 1);
+        click_control(&mut app, TradeControl::Confirm);
+        assert_eq!(app.world().actor_data::<Scrip>().get(), sale);
+
+        click_control(&mut app, scrap);
+        assert_eq!(text_of(&mut app, TradeText::Status), "");
+        click_control(&mut app, TradeControl::Confirm);
+        assert_eq!(app.world().actor_data::<Scrip>().get(), sale - cost);
+        assert_eq!(
+            app.world().actor_data::<Inventory>().count(ItemKind::Scrap),
+            1
+        );
     }
 
     #[test]
