@@ -328,32 +328,20 @@ impl SkillDefinition {
         groups: &BTreeMap<ContentId, &ModifierGroupDefinition>,
     ) -> Result<(), String> {
         if self.name.trim().is_empty() {
-            return Err(format!(
-                "{} entry {}: name must not be empty",
-                Skills::PATH,
-                self.id
-            ));
+            return Err(format!("entry {}: name must not be empty", self.id));
         }
         if self.description.trim().is_empty() {
-            return Err(format!(
-                "{} entry {}: description must not be empty",
-                Skills::PATH,
-                self.id
-            ));
+            return Err(format!("entry {}: description must not be empty", self.id));
         }
         self.position
             .validate(&format!("skill {}", self.id))
-            .map_err(|error| format!("{} entry {}: {error}", Skills::PATH, self.id))?;
+            .map_err(|error| format!("entry {}: {error}", self.id))?;
         if self.ranks.is_empty() {
-            return Err(format!(
-                "{} entry {}: must define at least one rank",
-                Skills::PATH,
-                self.id
-            ));
+            return Err(format!("entry {}: must define at least one rank", self.id));
         }
         for (index, rank) in self.ranks.iter().enumerate() {
             rank.validate(self.id, index + 1, groups)
-                .map_err(|error| format!("{} entry {}: {error}", Skills::PATH, self.id))?;
+                .map_err(|error| format!("entry {}: {error}", self.id))?;
         }
         Ok(())
     }
@@ -479,40 +467,26 @@ impl Skills {
 
     pub fn validate(&self) -> Result<(), String> {
         if self.skills.is_empty() {
-            return Err(format!("{}: must define at least one skill", Self::PATH));
+            return Err(String::from("must define at least one skill"));
         }
-        self.centre
-            .validate("centre")
-            .map_err(|error| format!("{}: {error}", Self::PATH))?;
-        let groups = self
-            .modifier_group_map()
-            .map_err(|error| format!("{}: {error}", Self::PATH))?;
+        self.centre.validate("centre")?;
+        let groups = self.modifier_group_map()?;
         let mut seen = BTreeSet::new();
         for skill in &self.skills {
             if !seen.insert(skill.id) {
-                return Err(format!(
-                    "{} entry {}: duplicate skill ID",
-                    Self::PATH,
-                    skill.id
-                ));
+                return Err(format!("entry {}: duplicate skill ID", skill.id));
             }
             skill.validate(&groups)?;
             if skill.position.overlaps(self.centre) {
-                return Err(format!(
-                    "{} entry {}: position overlaps the centre",
-                    Self::PATH,
-                    skill.id
-                ));
+                return Err(format!("entry {}: position overlaps the centre", skill.id));
             }
         }
         for (index, left) in self.skills.iter().enumerate() {
             for right in &self.skills[index + 1..] {
                 if left.position.overlaps(right.position) {
                     return Err(format!(
-                        "{} entry {}: position overlaps skill {}",
-                        Self::PATH,
-                        left.id,
-                        right.id
+                        "entry {}: position overlaps skill {}",
+                        left.id, right.id
                     ));
                 }
             }
@@ -523,8 +497,7 @@ impl Skills {
         let unreachable: Vec<String> = seen.difference(&reached).map(|id| id.to_string()).collect();
         if !unreachable.is_empty() {
             return Err(format!(
-                "{}: skills unreachable from the centre: {}",
-                Self::PATH,
+                "skills unreachable from the centre: {}",
                 unreachable.join(", ")
             ));
         }
@@ -533,20 +506,16 @@ impl Skills {
 
     fn validate_centre_links(&self, known: &BTreeSet<ContentId>) -> Result<(), String> {
         if self.centre_links.is_empty() {
-            return Err(format!(
-                "{}: at least one skill must touch the centre",
-                Self::PATH
-            ));
+            return Err(String::from("at least one skill must touch the centre"));
         }
         let mut seen = BTreeSet::new();
         for id in &self.centre_links {
             if !seen.insert(*id) {
-                return Err(format!("{}: centre links repeat skill {id}", Self::PATH));
+                return Err(format!("centre links repeat skill {id}"));
             }
             if !known.contains(id) {
                 return Err(format!(
-                    "{} field centre_links: centre link names missing skill {id}",
-                    Self::PATH
+                    "field centre_links: centre link names missing skill {id}"
                 ));
             }
         }
@@ -558,28 +527,23 @@ impl Skills {
         for link in &self.links {
             if link.from == link.to {
                 return Err(format!(
-                    "{}: link from {} to itself is not a connection between skills",
-                    Self::PATH,
+                    "link from {} to itself is not a connection between skills",
                     link.from
                 ));
             }
             for endpoint in [link.from, link.to] {
                 if !known.contains(&endpoint) {
                     return Err(format!(
-                        "{} field links: link {}-{} names missing skill {endpoint}",
-                        Self::PATH,
-                        link.from,
-                        link.to
+                        "field links: link {}-{} names missing skill {endpoint}",
+                        link.from, link.to
                     ));
                 }
             }
             let pair = (link.from.min(link.to), link.from.max(link.to));
             if !seen.insert(pair) {
                 return Err(format!(
-                    "{}: links repeat the connection {}-{}",
-                    Self::PATH,
-                    link.from,
-                    link.to
+                    "links repeat the connection {}-{}",
+                    link.from, link.to
                 ));
             }
         }

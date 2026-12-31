@@ -18,7 +18,10 @@ use plutonian_game::{
     pause::PauseInputSystems,
     save::{PlutonianDate, RunSave, SaveEntry, SaveSlot},
 };
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::{
+    path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 const SAVE_ROW_HEIGHT_PX: f32 = 40.0;
 
@@ -26,10 +29,12 @@ const SAVE_ROW_HEIGHT_PX: f32 = 40.0;
 pub(crate) struct SavePicker {
     /// Whether the save list is open and accepting input.
     pub(super) open: bool,
-    /// Index of the highlighted save in `SaveSlot::entries`.
-    selected: usize,
-    /// Whether the picker is showing its delete confirmation prompt.
-    confirming: bool,
+    /// File of the highlighted save: the selection's identity.
+    selected: Option<PathBuf>,
+    /// Position of `selected` in `SaveSlot::entries`, for navigation and fallback.
+    cursor: usize,
+    /// File the delete confirmation prompt, if shown, would remove.
+    confirming: Option<PathBuf>,
     /// Admitted input action queued for the picker update system to process.
     pending: Option<PickerAction>,
     /// Latest load or delete failure shown in the picker.
@@ -39,9 +44,7 @@ pub(crate) struct SavePicker {
 impl SavePicker {
     pub(crate) fn open(&mut self) {
         self.open = true;
-        self.selected = 0;
-        self.confirming = false;
-        self.pending = None;
+        self.clear_session();
         self.error = None;
     }
 
@@ -51,30 +54,66 @@ impl SavePicker {
 
     fn close(&mut self) {
         self.open = false;
-        self.confirming = false;
+        self.clear_session();
+    }
+
+    fn clear_session(&mut self) {
+        self.selected = None;
+        self.cursor = 0;
+        self.confirming = None;
         self.pending = None;
     }
 
+    /// Follow the selected file through changes to the list.
+    /// If it is gone, select the entry now at its old position,
+    /// otherwise the preceding one.
+    /// A confirmation whose file is gone is cancelled.
+    /// Writes only on a difference, so an unchanged picker is not marked changed.
+    fn reconcile(picker: &mut ResMut<Self>, entries: &[SaveEntry]) {
+        let cursor = picker
+            .selected
+            .as_deref()
+            .and_then(|path| position(entries, path))
+            .unwrap_or_else(|| picker.cursor.min(entries.len().saturating_sub(1)));
+        let selected = entries.get(cursor).map(|entry| &entry.path);
+        if picker.cursor != cursor || picker.selected.as_ref() != selected {
+            picker.cursor = cursor;
+            picker.selected = selected.cloned();
+        }
+        if picker
+            .confirming
+            .as_deref()
+            .is_some_and(|path| position(entries, path).is_none())
+        {
+            picker.confirming = None;
+        }
+    }
+
     /// Whether the exposed layer (list or delete confirmation) offers `action`
-    /// for a list of `entries` saves.
-    fn accepts(&self, action: PickerAction, entries: usize) -> bool {
+    /// for the listed `entries`.
+    fn accepts(&self, action: &PickerAction, entries: &[SaveEntry]) -> bool {
         match action {
-            PickerAction::Select(index)
-            | PickerAction::Load(index)
-            | PickerAction::Delete(index) => !self.confirming && index < entries,
-            PickerAction::Close => !self.confirming,
-            PickerAction::Confirm | PickerAction::Cancel => self.confirming,
+            PickerAction::Select(path) | PickerAction::Load(path) | PickerAction::Delete(path) => {
+                self.confirming.is_none() && position(entries, path).is_some()
+            }
+            PickerAction::Close => self.confirming.is_none(),
+            PickerAction::Confirm(path) => self.confirming.as_ref() == Some(path),
+            PickerAction::Cancel => self.confirming.is_some(),
         }
     }
 
     /// The single way keyboard and pointer input queue an action.
     /// The first valid request is kept until `process` drains it.
     /// Takes `ResMut` so a rejected request does not mark the picker changed.
-    fn admit(picker: &mut ResMut<Self>, action: PickerAction, entries: usize) {
-        if picker.pending.is_none() && picker.accepts(action, entries) {
+    fn admit(picker: &mut ResMut<Self>, action: PickerAction, entries: &[SaveEntry]) {
+        if picker.pending.is_none() && picker.accepts(&action, entries) {
             picker.pending = Some(action);
         }
     }
+}
+
+fn position(entries: &[SaveEntry], path: &Path) -> Option<usize> {
+    entries.iter().position(|entry| entry.path == path)
 }
 
 /// What decides, besides the picker itself, whether it owns input right now.
@@ -104,12 +143,12 @@ impl PickerHost<'_> {
     }
 }
 
-#[derive(Clone, Copy, Component)]
+#[derive(Clone, Component)]
 enum PickerAction {
-    Select(usize),
-    Load(usize),
-    Delete(usize),
-    Confirm,
+    Select(PathBuf),
+    Load(PathBuf),
+    Delete(PathBuf),
+    Confirm(PathBuf),
     Cancel,
     Close,
 }
@@ -171,32 +210,34 @@ fn keyboard(
     if !host.owned_by(&picker, &next) {
         return;
     }
-    let entries = slot.entries.len();
-    let action = if keys.just_pressed(KeyCode::Escape) {
-        Some(if picker.confirming {
-            PickerAction::Cancel
+    SavePicker::reconcile(&mut picker, &slot.entries);
+    let escape = keys.just_pressed(KeyCode::Escape);
+    let confirm = bindings.just_pressed(Control::MenuAction, &keys);
+    let step_to = |cursor: usize| {
+        let entry = slot.entries.get(cursor)?;
+        Some(PickerAction::Select(entry.path.clone()))
+    };
+    let action = if let Some(target) = &picker.confirming {
+        if escape {
+            Some(PickerAction::Cancel)
         } else {
-            PickerAction::Close
-        })
-    } else if picker.confirming {
-        bindings
-            .just_pressed(Control::MenuAction, &keys)
-            .then_some(PickerAction::Confirm)
+            confirm.then(|| PickerAction::Confirm(target.clone()))
+        }
+    } else if escape {
+        Some(PickerAction::Close)
     } else if bindings.just_pressed(Control::MenuUp, &keys) {
-        Some(PickerAction::Select(picker.selected.saturating_sub(1)))
+        step_to(picker.cursor.saturating_sub(1))
     } else if bindings.just_pressed(Control::MenuDown, &keys) {
-        Some(PickerAction::Select(
-            (picker.selected + 1).min(entries.saturating_sub(1)),
-        ))
+        step_to((picker.cursor + 1).min(slot.entries.len().saturating_sub(1)))
     } else if keys.just_pressed(KeyCode::Delete) {
-        Some(PickerAction::Delete(picker.selected))
+        picker.selected.clone().map(PickerAction::Delete)
+    } else if confirm {
+        picker.selected.clone().map(PickerAction::Load)
     } else {
-        bindings
-            .just_pressed(Control::MenuAction, &keys)
-            .then_some(PickerAction::Load(picker.selected))
+        None
     };
     if let Some(action) = action {
-        SavePicker::admit(&mut picker, action, entries);
+        SavePicker::admit(&mut picker, action, &slot.entries);
     }
 }
 
@@ -208,6 +249,10 @@ fn process(
     host: PickerHost,
     mut next: ResMut<NextState<GameState>>,
 ) {
+    if !picker.open {
+        return;
+    }
+    SavePicker::reconcile(&mut picker, &slot.entries);
     if picker.pending.is_none() {
         return;
     }
@@ -215,13 +260,15 @@ fn process(
         return;
     };
     // The owner, mode, or list may have changed since the action was admitted.
-    if !host.owned_by(&picker, &next) || !picker.accepts(action, slot.entries.len()) {
+    if !host.owned_by(&picker, &next) || !picker.accepts(&action, &slot.entries) {
         return;
     }
     match action {
-        PickerAction::Select(index) => picker.selected = index,
-        PickerAction::Load(index) => {
-            if let Some(catalogs) = catalogs {
+        PickerAction::Select(path) => picker.selected = Some(path),
+        PickerAction::Load(path) => {
+            if let Some(catalogs) = catalogs
+                && let Some(index) = position(&slot.entries, &path)
+            {
                 if slot.load_into(index, &mut run, catalogs.save_catalogs()) {
                     picker.close();
                     next.set(GameState::Loading);
@@ -230,19 +277,23 @@ fn process(
                 }
             }
         }
-        PickerAction::Delete(index) => {
-            picker.selected = index;
-            picker.confirming = true;
+        PickerAction::Delete(path) => {
+            picker.selected = Some(path.clone());
+            picker.confirming = Some(path);
         }
-        PickerAction::Confirm => {
-            if let Err(error) = slot.delete(picker.selected) {
+        PickerAction::Confirm(path) => {
+            if let Some(index) = position(&slot.entries, &path)
+                && let Err(error) = slot.delete(index)
+            {
                 picker.error = Some(format!("Could not delete save: {error}"));
             }
-            picker.confirming = false;
-            picker.selected = picker.selected.min(slot.entries.len().saturating_sub(1));
+            picker.confirming = None;
         }
-        PickerAction::Cancel => picker.confirming = false,
+        PickerAction::Cancel => picker.confirming = None,
         PickerAction::Close => picker.close(),
+    }
+    if picker.open {
+        SavePicker::reconcile(&mut picker, &slot.entries);
     }
 }
 
@@ -297,7 +348,7 @@ fn render(
                                 0.0,
                                 // CheckedAs checks range, not precision; save slot counts are below 2^24.
                                 picker
-                                    .selected
+                                    .cursor
                                     .checked_as::<f32>()
                                     .expect("selected row is within the small save slot list")
                                     * SAVE_ROW_HEIGHT_PX,
@@ -313,7 +364,7 @@ fn render(
                             },
                         ))
                         .with_children(|list| {
-                            for (index, entry) in slot.entries.iter().enumerate() {
+                            for entry in &slot.entries {
                                 // Minimum height: a label that wraps at compact
                                 // widths grows the row instead of clipping.
                                 list.spawn((Node {
@@ -324,18 +375,21 @@ fn render(
                                     ..default()
                                 },))
                                     .with_children(|row| {
-                                        let label = entry_label(index == picker.selected, entry);
+                                        let label = entry_label(
+                                            picker.selected.as_ref() == Some(&entry.path),
+                                            entry,
+                                        );
                                         row_button(
                                             row,
                                             &label,
-                                            PickerAction::Load(index),
+                                            PickerAction::Load(entry.path.clone()),
                                             entry.name.is_some(),
                                             true,
                                         );
                                         row_button(
                                             row,
                                             "Delete",
-                                            PickerAction::Delete(index),
+                                            PickerAction::Delete(entry.path.clone()),
                                             true,
                                             false,
                                         );
@@ -348,7 +402,7 @@ fn render(
                             TextColor(Color::srgb(1.0, 0.6, 0.5)),
                         ));
                     }
-                    if picker.confirming {
+                    if let Some(target) = &picker.confirming {
                         panel.spawn(Text::new("Delete this save permanently?"));
                         panel
                             .spawn(Node {
@@ -356,7 +410,8 @@ fn render(
                                 ..default()
                             })
                             .with_children(|row| {
-                                row_button(row, "Delete", PickerAction::Confirm, true, false);
+                                let confirm = PickerAction::Confirm(target.clone());
+                                row_button(row, "Delete", confirm, true, false);
                                 row_button(row, "Cancel", PickerAction::Cancel, true, false);
                             });
                     } else {
@@ -416,10 +471,10 @@ fn click(
     mut picker: ResMut<SavePicker>,
 ) {
     if event.button == PointerButton::Primary
-        && let Ok(&action) = actions.get(event.entity)
+        && let Ok(action) = actions.get(event.entity)
         && host.owned_by(&picker, &next)
     {
-        SavePicker::admit(&mut picker, action, slot.entries.len());
+        SavePicker::admit(&mut picker, action.clone(), &slot.entries);
     }
 }
 
@@ -432,7 +487,7 @@ fn scroll(
     >,
 ) {
     // The delete prompt covers the list, so the list does not scroll behind it.
-    if picker.confirming {
+    if picker.confirming.is_some() {
         return;
     }
     if let Some(wheel) = wheel {
@@ -493,12 +548,12 @@ mod tests {
     use std::{fs, time::Duration};
 
     /// Click the rendered button carrying `wanted` (not merely queue the action).
-    fn click_button(app: &mut App, wanted: impl Fn(PickerAction) -> bool) {
+    fn click_button(app: &mut App, wanted: impl Fn(&PickerAction) -> bool) {
         let world = app.world_mut();
         let button = world
             .query::<(Entity, &PickerAction)>()
             .iter(world)
-            .find_map(|(entity, &action)| wanted(action).then_some(entity))
+            .find_map(|(entity, action)| wanted(action).then_some(entity))
             .expect("the picker shows the button");
         world.trigger(pointer_click(button));
     }
@@ -511,6 +566,18 @@ mod tests {
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
             .reset_all();
+    }
+
+    fn listed(app: &App) -> Vec<PathBuf> {
+        let slot = app.world().resource::<SaveSlot>();
+        slot.entries
+            .iter()
+            .map(|entry| entry.path.clone())
+            .collect()
+    }
+
+    fn selected(app: &App) -> Option<PathBuf> {
+        app.world().resource::<SavePicker>().selected.clone()
     }
 
     fn files(app: &App) -> Vec<bool> {
@@ -541,41 +608,105 @@ mod tests {
             app.update();
 
             // The prompt ignores the list behind it and keeps its target.
-            click_button(&mut app, |a| matches!(a, PickerAction::Delete(1)));
+            let [first, middle, last] =
+                <[PathBuf; 3]>::try_from(listed(&app)).expect("three saves");
+            let delete = |path: &PathBuf| {
+                let path = path.clone();
+                move |a: &PickerAction| matches!(a, PickerAction::Delete(p) if *p == path)
+            };
+            click_button(&mut app, delete(&middle));
             app.update();
-            click_button(&mut app, |a| matches!(a, PickerAction::Delete(2)));
+            click_button(&mut app, delete(&last));
             app.update();
-            click_button(&mut app, |a| matches!(a, PickerAction::Load(0)));
+            click_button(
+                &mut app,
+                |a| matches!(a, PickerAction::Load(p) if *p == first),
+            );
             app.update();
             press(&mut app, KeyCode::ArrowDown);
             press(&mut app, KeyCode::Escape);
             let picker = app.world().resource::<SavePicker>();
-            assert!(picker.is_open() && !picker.confirming, "{host:?}");
-            assert_eq!(picker.selected, 1, "{host:?}");
+            assert!(picker.is_open() && picker.confirming.is_none(), "{host:?}");
+            assert_eq!(selected(&app).as_ref(), Some(&middle), "{host:?}");
             assert_eq!(files(&app), [true; 3], "{host:?}");
 
             // The first request wins, so a second one cannot replace it.
             press(&mut app, KeyCode::Delete);
-            click_button(&mut app, |a| matches!(a, PickerAction::Confirm));
+            click_button(&mut app, |a| matches!(a, PickerAction::Confirm(_)));
             click_button(&mut app, |a| matches!(a, PickerAction::Cancel));
-            let target = app.world().resource::<SaveSlot>().entries[1].path.clone();
             app.update();
-            assert!(!target.exists(), "{host:?}");
+            assert!(!middle.exists(), "{host:?}");
             assert_eq!(files(&app), [true; 2], "{host:?}");
+            // The save now at the deleted row's position takes the selection.
+            assert_eq!(selected(&app).as_ref(), Some(&last), "{host:?}");
+
+            // Selection and the prompt follow their file through a reorder.
+            press(&mut app, KeyCode::Delete);
+            app.world_mut().resource_mut::<SaveSlot>().entries.reverse();
+            app.update();
+            assert_eq!(selected(&app).as_ref(), Some(&last), "{host:?}");
+            assert_eq!(
+                app.world().resource::<SavePicker>().confirming.as_ref(),
+                Some(&last),
+                "{host:?}"
+            );
+            press(&mut app, KeyCode::Escape);
+
+            // A queued request whose file left the list touches no other file.
+            for queued in ["delete", "confirm"] {
+                app.world_mut().resource_mut::<SaveSlot>().refresh();
+                app.update();
+                let target = selected(&app).expect("a selected save");
+                if queued == "confirm" {
+                    press(&mut app, KeyCode::Delete);
+                    click_button(&mut app, |a| matches!(a, PickerAction::Confirm(_)));
+                } else {
+                    click_button(&mut app, delete(&target));
+                }
+                app.world_mut()
+                    .resource_mut::<SaveSlot>()
+                    .entries
+                    .retain(|entry| entry.path != target);
+                app.update();
+                let picker = app.world().resource::<SavePicker>();
+                assert!(picker.confirming.is_none(), "{host:?} {queued}");
+                assert!(first.exists() && last.exists(), "{host:?} {queued}");
+            }
+            app.world_mut().resource_mut::<SaveSlot>().refresh();
+            app.update();
 
             // Neither reopening nor a pending state change applies an old request.
             press(&mut app, KeyCode::Delete);
-            click_button(&mut app, |a| matches!(a, PickerAction::Confirm));
+            click_button(&mut app, |a| matches!(a, PickerAction::Confirm(_)));
             app.world_mut().resource_mut::<SavePicker>().open();
             app.update();
             press(&mut app, KeyCode::Delete);
-            click_button(&mut app, |a| matches!(a, PickerAction::Confirm));
+            click_button(&mut app, |a| matches!(a, PickerAction::Confirm(_)));
             app.world_mut()
                 .resource_mut::<NextState<GameState>>()
                 .set(GameState::Playing);
             app.update();
             assert!(!app.world().resource::<SavePicker>().is_open(), "{host:?}");
             assert_eq!(files(&app), [true; 2], "{host:?}");
+
+            // Deleting the last row selects the one before it, then nothing.
+            app.world_mut()
+                .resource_mut::<NextState<GameState>>()
+                .set(host);
+            app.update();
+            app.world_mut().resource_mut::<SavePicker>().open();
+            app.update();
+            press(&mut app, KeyCode::ArrowDown);
+            for expected in [Some(listed(&app)[0].clone()), None] {
+                press(&mut app, KeyCode::Delete);
+                press(&mut app, KeyCode::Enter);
+                assert_eq!(selected(&app), expected, "{host:?}");
+            }
+            assert!(listed(&app).is_empty(), "{host:?}");
+            app.world_mut().resource_mut::<SavePicker>().open();
+            press(&mut app, KeyCode::Enter);
+            press(&mut app, KeyCode::Escape);
+            assert!(!app.world().resource::<SavePicker>().is_open(), "{host:?}");
         }
     }
 
@@ -583,8 +714,9 @@ mod tests {
     fn opening_picker_resets_previous_selection_and_errors() {
         let mut picker = SavePicker {
             open: false,
-            selected: 3,
-            confirming: true,
+            selected: Some("old.save".into()),
+            cursor: 3,
+            confirming: Some("old.save".into()),
             pending: Some(PickerAction::Close),
             error: Some("old error".into()),
         };
@@ -592,8 +724,9 @@ mod tests {
         picker.open();
 
         assert!(picker.is_open());
-        assert_eq!(picker.selected, 0);
-        assert!(!picker.confirming);
+        assert!(picker.selected.is_none());
+        assert_eq!(picker.cursor, 0);
+        assert!(picker.confirming.is_none());
         assert!(picker.pending.is_none());
         assert!(picker.error.is_none());
     }

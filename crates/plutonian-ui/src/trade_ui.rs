@@ -981,10 +981,6 @@ fn navigate(
     if !matches!(*next, NextState::Unchanged) {
         return;
     }
-    if keys.just_pressed(KeyCode::Escape) {
-        next.set(GameState::Playing);
-        return;
-    }
     let (Some(merchant_entity), Ok((bag, &scrip, &charm))) = (active.0, players.single()) else {
         next.set(GameState::Playing);
         return;
@@ -1477,6 +1473,7 @@ mod tests {
         test_app::{base_app, finish_app, spawn_player, spawn_static_floor},
         trading::TradingPlugin,
     };
+    use plutonian_game::{dialogue::Dialogue, pause::PauseInputSystems};
     use std::{collections::BTreeMap, time::Duration};
 
     fn trade_app(
@@ -2021,6 +2018,41 @@ mod tests {
             *app.world().resource::<State<GameState>>().get(),
             GameState::Playing
         );
+    }
+
+    #[test]
+    fn closing_keys_beat_a_simultaneous_confirm() {
+        for exit in [KeyCode::Escape, KeyCode::Tab] {
+            let stock = BTreeMap::from([(ItemKind::Scrap, 5)]);
+            let (mut app, _player, _merchant) = trade_app_with(
+                |app| {
+                    app.init_resource::<Dialogue>()
+                        .add_systems(PreUpdate, crate::ui::pause.in_set(PauseInputSystems));
+                },
+                500,
+                &[],
+                stock,
+                200,
+                10,
+            );
+            press_key(&mut app, KeyCode::Enter);
+            assert_eq!(
+                app.world().resource::<TradeUiState>().focus(),
+                TradeControl::Confirm
+            );
+
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.press(exit);
+            keys.press(KeyCode::Enter);
+            app.update();
+
+            assert_eq!(
+                *app.world().resource::<State<GameState>>().get(),
+                GameState::Playing,
+                "{exit:?}"
+            );
+            assert_eq!(app.world().actor_data::<Scrip>().get(), 500, "{exit:?}");
+        }
     }
 
     fn pane_entity(app: &mut App, side: TradeSide) -> Entity {

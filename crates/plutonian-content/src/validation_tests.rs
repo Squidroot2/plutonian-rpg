@@ -10,6 +10,66 @@ fn validate_data_root(root: &std::path::Path) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
+/// A status that only a Power could grant, and that none does.
+const UNGRANTED_STATUS: &str = r#"(id: "ungranted_ward", name: "Ward", description: "Ward.",
+    group: "defense_ward", trigger: ConfirmedCast, recipient: SourceActor,
+    eligible_actors: [Player], required_capabilities: [Casting],
+    strength: (direction: Increase, amount: 1.0, unit: Flat), duration_s: Some(1.0)),"#;
+
+#[test]
+fn each_rule_failure_names_only_the_record_that_must_change() {
+    let ungranted = format!("statuses: [{UNGRANTED_STATUS}");
+    for (path, from, to, needles) in [
+        (
+            catalog_relative_path::<Statuses>(),
+            "statuses: [",
+            ungranted.as_str(),
+            &[
+                "ungranted_ward",
+                "field trigger",
+                "ConfirmedCast",
+                "no Power grants",
+            ],
+        ),
+        (
+            catalog_relative_path::<Powers>(),
+            r#"status: "mending""#,
+            r#"status: "no_such_status""#,
+            &[
+                "mending",
+                "field targeting",
+                "unknown status",
+                "no_such_status",
+            ],
+        ),
+        (
+            catalog_relative_path::<Npcs>(),
+            r#"protection: Some("nivalis_outpost")"#,
+            r#"protection: Some("no_such_group")"#,
+            &[
+                "entry ",
+                "field protection",
+                "unknown defense group",
+                "no_such_group",
+            ],
+        ),
+    ] {
+        let temp = TempDataRoot::copy_shipped("rule-owner");
+        let file = temp.path().join(path);
+        let text = std::fs::read_to_string(&file).expect("shipped catalog reads");
+        assert!(text.contains(from), "{path} lacks {from}");
+        std::fs::write(file, text.replacen(from, to, 1)).expect("broken catalog writes");
+
+        let error = validate_data_root(temp.path()).expect_err("the broken rule is rejected");
+        assert!(error.starts_with(&format!("{path}: ")), "{error}");
+        assert_eq!(error.matches(".ron").count(), 1, "{error}");
+        assert!(!error.contains("data://"), "{error}");
+        for needle in needles {
+            assert!(error.contains(needle), "{needle}: {error}");
+        }
+    }
+}
+
 #[test]
 fn each_catalog_selection_reads_and_checks_only_its_stages() {
     let save_temp = TempDataRoot::copy_shipped("save-subset");

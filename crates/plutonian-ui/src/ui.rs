@@ -1,7 +1,8 @@
 use super::{
     consumable_hud, death_screen, dialogue_ui,
     menu_input::{
-        HostMenu, MenuOwner, MenuShortcuts, PlayerMenuAdapter, host_owner, playing_owner,
+        HostMenu, MenuOwner, MenuShortcuts, PlayerMenuAdapter, closes_interaction, host_owner,
+        playing_owner,
     },
     menu_ui, power_hud, quest_hud, ranged_hud, sleep, title,
 };
@@ -780,23 +781,11 @@ pub(crate) fn pause(
         if (shortcuts.any_pressed() && player_menu.shortcuts(shortcuts)) || page_is_open {
             return;
         }
-    }
-    if keys.just_pressed(KeyCode::Escape)
-        || (keys.just_pressed(KeyCode::Tab)
-            && matches!(
-                state.get(),
-                GameState::Looting | GameState::Storage | GameState::Trading | GameState::Crafting
-            ))
-    {
-        match state.get() {
-            GameState::Playing => next.set(GameState::Paused),
-            GameState::Paused
-            | GameState::Looting
-            | GameState::Storage
-            | GameState::Trading
-            | GameState::Crafting => next.set(GameState::Playing),
-            _ => (),
+        if shortcuts.escape() {
+            next.set(GameState::Paused);
         }
+    } else if closes_interaction(*state.get(), MenuShortcuts::read(&keys, &bindings)) {
+        next.set(GameState::Playing);
     }
 }
 fn buttons(
@@ -2148,6 +2137,42 @@ mod tests {
             app.world().resource::<State<GameState>>().get(),
             &GameState::Playing
         );
+    }
+
+    #[test]
+    fn keyboard_exits_close_interaction_screens_unless_a_request_is_pending() {
+        let screens = [
+            GameState::Looting,
+            GameState::Storage,
+            GameState::Trading,
+            GameState::Crafting,
+        ];
+        for screen in screens {
+            for key in [KeyCode::Escape, KeyCode::Tab] {
+                for pending in [None, Some(GameState::GameOver)] {
+                    let mut app = App::new();
+                    app.add_plugins((MinimalPlugins, StatesPlugin))
+                        .insert_state(screen)
+                        .init_resource::<ButtonInput<KeyCode>>()
+                        .init_resource::<Keybinds>()
+                        .init_resource::<Dialogue>()
+                        .add_systems(PreUpdate, pause.in_set(PauseInputSystems));
+                    app.update();
+                    if let Some(requested) = pending {
+                        app.world_mut()
+                            .resource_mut::<NextState<GameState>>()
+                            .set(requested);
+                    }
+                    press_pause_key(&mut app, key);
+                    app.update();
+                    assert_eq!(
+                        *app.world().resource::<State<GameState>>().get(),
+                        pending.unwrap_or(GameState::Playing),
+                        "{key:?} from {screen:?} with pending {pending:?}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

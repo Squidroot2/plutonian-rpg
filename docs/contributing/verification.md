@@ -19,7 +19,7 @@ cargo run --locked -p plutonian-save -- schema                      # Save schem
 cargo run --locked -p plutonian-assets                              # GLB, rig, and asset contract validation
 cargo run --locked --features headless --bin plutonian-navmesh -- build  # Generate prebuilt .nav files under assets/navmesh/
 cargo run --locked --features headless --bin plutonian-navmesh -- verify # Verify prebuilt .nav files load with zero generation
-cargo run --locked --bin plutonian-sim                              # Headless combat/travel balance report (`--help` for flags)
+cargo run --locked --features sim --bin plutonian-sim                 # Headless combat/travel balance report (`--help` for flags)
 ruff check scripts/                                                 # Python lint, including Blender scripts
 ruff format --check scripts/                                        # Python formatting, including Blender scripts
 python3 -m unittest discover -s scripts/release -p 'test_*.py'      # Release policy and preparation tests

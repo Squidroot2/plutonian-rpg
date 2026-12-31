@@ -54,13 +54,12 @@ impl Powers {
         for (&id, entry) in &self.0 {
             entry
                 .validate()
-                .map_err(|error| format!("{} entry {id}: {error}", Self::PATH))?;
+                .map_err(|error| format!("entry {id}: {error}"))?;
         }
         Ok(())
     }
 
-    /// Every status a Power grants must exist and be granted by that Power's cast or hits,
-    /// and every status those events grant must belong to a Power, or nothing would ever grant it.
+    /// Every status a Power grants must exist and be granted by that Power's cast or hits.
     pub fn validate_statuses(&self, statuses: &Statuses) -> Result<(), String> {
         for (&id, entry) in &self.0 {
             let Some((status, trigger)) = entry.targeting.granted_status() else {
@@ -68,25 +67,26 @@ impl Powers {
             };
             let Some(definition) = statuses.get(status) else {
                 return Err(format!(
-                    "{} entry {id} field targeting: references unknown status {status}",
-                    Self::PATH
+                    "entry {id} field targeting: references unknown status {status}"
                 ));
             };
             if definition.trigger != trigger {
                 return Err(format!(
-                    "{} entry {id} field targeting.trigger: status {status} must use the {trigger:?} trigger",
-                    Self::PATH
+                    "entry {id} field targeting.trigger: status {status} must use the {trigger:?} trigger"
                 ));
             }
             if definition.conditions.iter().any(|condition| {
                 matches!(condition, StatusEventCondition::Power(required) if *required != id)
             }) {
-                return Err(format!(
-                    "{} entry {id}: status {status} is conditioned on another Power",
-                    Self::PATH
-                ));
+                return Err(format!("entry {id}: status {status} is conditioned on another Power"));
             }
         }
+        Ok(())
+    }
+
+    /// Every status that a cast or Power hit grants must belong to a Power,
+    /// or nothing would ever grant it. Failures belong to the status catalog.
+    pub fn validate_required_grants(&self, statuses: &Statuses) -> Result<(), String> {
         for definition in &statuses.statuses {
             let from_power = matches!(
                 definition.trigger,
@@ -100,10 +100,8 @@ impl Powers {
             });
             if from_power && !granted {
                 return Err(format!(
-                    "{} entry {}: no Power grants this {:?} status",
-                    Statuses::PATH,
-                    definition.id,
-                    definition.trigger
+                    "entry {} field trigger: no Power grants this {:?} status",
+                    definition.id, definition.trigger
                 ));
             }
         }
@@ -266,7 +264,9 @@ mod tests {
             ("timed_movement_slow", true),
         ] {
             assert_eq!(
-                powers.validate_statuses(&only_status(status)).is_ok(),
+                powers
+                    .validate_required_grants(&only_status(status))
+                    .is_ok(),
                 valid,
                 "{status}"
             );
@@ -280,10 +280,7 @@ mod tests {
             .expect_err("the granted status is not authored");
         assert_eq!(
             error,
-            format!(
-                "{} entry test field targeting: references unknown status missing_status",
-                Powers::PATH
-            )
+            "entry test field targeting: references unknown status missing_status"
         );
     }
 
@@ -317,7 +314,10 @@ mod tests {
             ] {
                 let powers = catalog(&targeting);
                 powers.validate().expect("the Power itself is valid");
-                let result = powers.validate_statuses(&only_status(status));
+                let statuses = only_status(status);
+                let result = powers
+                    .validate_statuses(&statuses)
+                    .and_then(|()| powers.validate_required_grants(&statuses));
                 assert_eq!(result.is_ok(), valid, "{targeting}");
                 if status == "missing_status" && targeting.contains("on_hit_status") {
                     let error = result.expect_err("a missing on-hit status must be rejected");
