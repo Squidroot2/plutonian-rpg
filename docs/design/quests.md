@@ -69,5 +69,7 @@ Shipped quest definitions and completion XP values live in the modules that
 Quest definitions and their validation live in
 [`crates/plutonian-content/src/quests.rs`](../../crates/plutonian-content/src/quests.rs).
 Journal state, settlement, saves and the tracking cap live in
-[`crates/plutonian-game/src/quest.rs`](../../crates/plutonian-game/src/quest.rs),
+[`crates/plutonian-game/src/quest/journal/journal.rs`](../../crates/plutonian-game/src/quest/journal/journal.rs),
+shared predicates are evaluated in
+[`crates/plutonian-game/src/quest/predicate.rs`](../../crates/plutonian-game/src/quest/predicate.rs),
 with dialogue-driven actions authored in [dialogue.md](dialogue.md).

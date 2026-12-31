@@ -2,7 +2,12 @@
 //! The vocabulary and its static checks live in `plutonian-content`.
 
 use super::{DialogueContextMut, DialogueContextRef};
-use crate::{content::Items, inventory::Inventory, quest::QuestPredicate, trading::item_prices};
+use crate::{
+    content::Items,
+    inventory::Inventory,
+    quest::{QuestPredicate, predicate},
+    trading::item_prices,
+};
 use bevy::prelude::DetectChangesMut;
 use plutonian_content::{DefenseGroup, DialogueCondition, DialogueEffect, DialogueOutcome};
 
@@ -57,12 +62,12 @@ pub(super) fn apply_effects(
 fn holds(condition: &DialogueCondition, context: &DialogueContextRef<'_>) -> bool {
     let journal = context.journal;
     match condition {
-        DialogueCondition::Predicate(predicate) => journal.holds(predicate),
+        DialogueCondition::Predicate(rule) => predicate::holds(rule, journal),
         DialogueCondition::QuestActive(quest) => {
-            journal.holds(&QuestPredicate::QuestActive(*quest))
+            predicate::holds(&QuestPredicate::QuestActive(*quest), journal)
         }
         DialogueCondition::QuestComplete(quest) => {
-            journal.holds(&QuestPredicate::QuestCompleted(*quest))
+            predicate::holds(&QuestPredicate::QuestCompleted(*quest), journal)
         }
         DialogueCondition::CanStart { quest, action } => journal.can_start(*quest, *action),
         DialogueCondition::Expects(action) => journal.expects(*action),
@@ -70,18 +75,25 @@ fn holds(condition: &DialogueCondition, context: &DialogueContextRef<'_>) -> boo
             journal.can_start_on_fact(*quest, *fact)
         }
         DialogueCondition::ExpectsFact(fact) => journal.expects_fact(*fact),
-        DialogueCondition::Occurred(action) => journal.holds(&QuestPredicate::Occurred(*action)),
-        DialogueCondition::Remembered(event) => journal.holds(&QuestPredicate::Remembered(*event)),
-        DialogueCondition::HasFact(fact) => journal.holds(&QuestPredicate::HasFact(*fact)),
-        DialogueCondition::LocationDiscovered(location) => {
-            journal.holds(&QuestPredicate::LocationDiscovered(*location))
+        DialogueCondition::Occurred(action) => {
+            predicate::holds(&QuestPredicate::Occurred(*action), journal)
         }
-        DialogueCondition::Defeated { quest, objective } => {
-            journal.holds(&QuestPredicate::Defeated {
+        DialogueCondition::Remembered(event) => {
+            predicate::holds(&QuestPredicate::Remembered(*event), journal)
+        }
+        DialogueCondition::HasFact(fact) => {
+            predicate::holds(&QuestPredicate::HasFact(*fact), journal)
+        }
+        DialogueCondition::LocationDiscovered(location) => {
+            predicate::holds(&QuestPredicate::LocationDiscovered(*location), journal)
+        }
+        DialogueCondition::Defeated { quest, objective } => predicate::holds(
+            &QuestPredicate::Defeated {
                 quest: *quest,
                 objective: objective.clone(),
-            })
-        }
+            },
+            journal,
+        ),
         DialogueCondition::BeaconPowered => journal.beacon_powered(),
         DialogueCondition::HasItem { item, count } => context.inventory.count(*item) >= *count,
         DialogueCondition::UniqueItemIssued(item) => journal.is_unique_item_issued(*item),

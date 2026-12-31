@@ -25,7 +25,7 @@ use crate::{
     crossing::village,
     enemy::GroundMovement,
     npc_route::NpcRoute,
-    quest::QuestJournal,
+    quest::{QuestJournal, predicate},
 };
 use bevy::prelude::*;
 use std::collections::BTreeMap;
@@ -122,7 +122,7 @@ pub(crate) fn sync_route_rules(
             }
             continue;
         };
-        if dead || !journal.holds(rule.when()) {
+        if dead || !predicate::holds(rule.when(), &journal) {
             if marker.is_some() {
                 remove_owned_route(entity, &mut commands);
             }
@@ -212,14 +212,17 @@ mod tests {
         journal.record_fact(FactId::new("accepted_waystone_repair"));
         journal.record(QuestAction::LitRoadWaystones);
         assert!(
-            !journal.holds(ilo.when()),
+            !predicate::holds(ilo.when(), &journal),
             "lighting the last waystone satisfies its objective before the report completes the quest"
         );
-        assert!(!journal.holds(door.when()));
+        assert!(!predicate::holds(door.when(), &journal));
         journal.record_fact(FactId::new("reported_waystone_repair"));
-        assert!(journal.holds(ilo.when()), "the report activates the rounds");
+        assert!(
+            predicate::holds(ilo.when(), &journal),
+            "the report activates the rounds"
+        );
         journal.record(QuestAction::AuditorAtInn);
-        assert!(journal.holds(door.when()));
+        assert!(predicate::holds(door.when(), &journal));
     }
 
     fn journal_revision(app: &App) -> u64 {

@@ -118,7 +118,7 @@ the lesson recognizes it without wasting a duplicate manual and advances straigh
 - Shared status lifecycles and Orbit perk rules live in [status-effects.md](status-effects.md) and [skill-trees.md](skill-trees.md).
 - Dialogue conditions, quest actions, and save state live in `crates/plutonian-content/src/dialogue_rules.rs`,
   `crates/plutonian-game/src/dialogue/rules.rs`,
-  `crates/plutonian-game/src/quest.rs`, `crates/plutonian-content/src/quests.rs`, `crates/plutonian-content/src/quest_events.rs`,
+  `crates/plutonian-game/src/quest/`, `crates/plutonian-content/src/quests.rs`, `crates/plutonian-content/src/quest_events.rs`,
   and `crates/plutonian-game/src/save/`.
 - Authored catalogs live in `data/powers/catalog.power.ron`, `data/statuses/catalog.status.ron`,
   `data/items/catalog.item.ron`, `data/quests/catalog.quest.ron`, and `data/dialogue/catalog.dialogue.ron`.
