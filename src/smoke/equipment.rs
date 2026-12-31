@@ -739,7 +739,7 @@ pub(super) fn drive(
                 transform,
             )
         }
-        120..=124 => {
+        120..=126 => {
             check_strength_warning(smoke, &menu, &equipment, &view, keys, commands, player)
         }
         49..=59 => check_worn_armor_in_motion(
@@ -1210,8 +1210,11 @@ fn check_strength_warning(
                 count: 2,
                 ..pointer_click(row)
             });
-            smoke.stage = 122;
+            smoke.stage = 125;
         }
+        // The UI applies the warning's `Visibility` in `Last`,
+        // so `InheritedVisibility` only follows in the next frame's `PostUpdate`.
+        125 => smoke.stage = 122,
         122 => {
             let (visibility, layout, children) = view
                 .strength_warning
@@ -1245,8 +1248,9 @@ fn check_strength_warning(
                 .single()
                 .expect("Strength warning Close button");
             commands.ecs.trigger(pointer_click(close));
-            smoke.stage = 124;
+            smoke.stage = 126;
         }
+        126 => smoke.stage = 124,
         124 => {
             let (visibility, ..) = view
                 .strength_warning
