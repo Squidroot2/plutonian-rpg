@@ -58,6 +58,11 @@ enum Write {
     Replace(&'static str),
     /// One more entry for a shipped list the catalog cannot do without.
     Append(&'static str),
+    /// One more entry at the head of the named list in a shipped record.
+    Prepend {
+        list: &'static str,
+        entry: &'static str,
+    },
 }
 
 /// A catalog file whose one broken reference fails `group`.
@@ -70,6 +75,20 @@ struct Fault {
 }
 
 const FAULTS: &[Fault] = &[
+    // The status catalog owns the missing grant, though the check reads Powers.
+    Fault {
+        name: "status-grant",
+        path: "statuses/catalog.status.ron",
+        write: Write::Prepend {
+            list: "statuses: [",
+            entry: r#"(id: "ungranted_ward", name: "Ward", description: "Ward.",
+                group: "defense_ward", trigger: ConfirmedCast, recipient: SourceActor,
+                eligible_actors: [Player], required_capabilities: [Casting],
+                strength: (direction: Increase, amount: 1.0, unit: Flat), duration_s: Some(1.0)),"#,
+        },
+        group: Group::Boot,
+        needles: &["ungranted_ward", "field trigger", "no Power grants"],
+    },
     Fault {
         name: "location-area",
         path: "locations/catalog.location.ron",
@@ -140,6 +159,9 @@ fn broken_references_are_reported_alike_by_tools_and_loading() {
                 &std::fs::read_to_string(&file).expect("shipped module reads"),
                 entry,
             ),
+            Write::Prepend { list, entry } => std::fs::read_to_string(&file)
+                .expect("shipped catalog reads")
+                .replacen(list, &format!("{list}{entry}"), 1),
         };
         std::fs::write(file, contents).expect("write broken catalog");
 
@@ -152,6 +174,8 @@ fn broken_references_are_reported_alike_by_tools_and_loading() {
         for needle in std::iter::once(&fault.path).chain(fault.needles) {
             assert!(tool_error.contains(needle), "{needle}: {tool_error}");
         }
+        assert_eq!(tool_error.matches(fault.path).count(), 1, "{tool_error}");
+        assert!(!tool_error.contains("data://"), "{tool_error}");
 
         let mut app = game_with_data(temp.path());
         let loading_error = loading_failure(&mut app, fault.group);

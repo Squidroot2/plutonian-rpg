@@ -524,7 +524,6 @@ This section is for changing the rules in Rust, not for authoring content.
 
 [`validation.rs`](../../crates/plutonian-content/src/validation.rs) owns every cross-catalog rule.
 Rules are grouped into stages, and each stage's inputs name the catalogs it reads.
-A new catalog gets a `CATALOGS` entry naming the stage that brings it in.
 
 | Stage | Owns the rules of |
 | --- | --- |
@@ -549,10 +548,68 @@ and calls the same stages through `validate_catalogs`, `validate_story_catalogs`
 Checks local to one assembled split catalog run during composition instead.
 
 `plutonian-content` has a `bevy` feature that only adds derives,
-such as `Asset`, `Resource` and `Reflect`, to the catalog types.
+`Asset`, `TypePath`, `Resource` and `Component` where applicable.
 The game enables it.
 Parsing and diagnostics never depend on it,
 so no rule may be written behind that feature.
+
+### Adding a rule
+
+A new rule over catalogs a stage already reads needs no new wiring.
+Call it once from that stage in
+[`validation.rs`](../../crates/plutonian-content/src/validation.rs),
+after the rules it relies on, since the first failure is the one reported.
+Wrap a single-file rule in `owned_by::<T>`,
+where `T` is the catalog the author has to edit,
+even when the check is a method on another catalog's type.
+The rule's message names the record, field and bad value, not the file:
+`owned_by` adds the path.
+A split catalog's rule names the defining module itself and takes no wrapper.
+A rule that needs another catalog adds it to the stage's borrowed inputs.
+
+### Adding a catalog
+
+Follow `Locations`, a single-file catalog that every profile reads.
+
+1. Define the type in [`locations.rs`](../../crates/plutonian-content/src/locations.rs).
+   Implement `Catalog` with its `data://` `PATH` and its `EXTENSION`,
+   derive `Deserialize`, gate `Asset`, `TypePath` and `Resource` behind the `bevy` feature,
+   and export it from [`lib.rs`](../../crates/plutonian-content/src/lib.rs).
+2. In [`validation.rs`](../../crates/plutonian-content/src/validation.rs),
+   add a `CatalogKey` and an entry in `CATALOGS`, raising `CATALOG_COUNT`.
+   The entry names the stage that brings the catalog in,
+   and its position is its place in the validator's report.
+3. In [`loading.rs`](../../crates/plutonian-content/src/loading.rs),
+   add a field to `LoadedCatalogs` and read it with `read_catalog`,
+   in the same position as in `CATALOGS`.
+4. Back in `validation.rs`, add the borrowed input to the stage
+   (`CommonCatalogs`), supply it from `validate_selected`,
+   and add it to `ValidationCatalogs` so `validate_catalogs` can pass it on.
+   Register each of its rules once, as [above](#adding-a-rule).
+5. In the game's [`content.rs`](../../crates/plutonian-game/src/content/content.rs),
+   call `register` in `ContentPlugin`, add the handle to `CatalogHandles`
+   and request it in `request_catalogs`.
+   Add its assets to `CatalogAssets`,
+   then add it to `prepare_catalogs` in the failed-load list,
+   the readiness check, the validation inputs and the `insert_resource` publication.
+
+A catalog outside the `Common` stage is optional in `LoadedCatalogs`:
+read it only when `selection.selects(CatalogKey::...)`, as `Skills` is.
+
+A split catalog implements `ModularCatalog` instead,
+with a `PATH` relative to the data root.
+It is composed rather than read whole,
+and the game registers it with `register_modular`.
+
+A session catalog, such as dialogue or world rules,
+is validated by `validate_session_catalogs`
+and requested and checked in [`loading.rs`](../../crates/plutonian-game/src/loading.rs),
+not during boot.
+
+Then check two things in
+[`validation_tests.rs`](../../crates/plutonian-content/src/validation_tests.rs):
+that each `CatalogSelection` reads the catalog only if it runs its stage,
+and that a broken record reports the one file the author has to edit.
 
 ### Keeping it engine-free
 

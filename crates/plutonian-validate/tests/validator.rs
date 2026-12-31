@@ -1,5 +1,5 @@
 use plutonian_content::{
-    Entry, ModularCatalog, Placements, QuestCatalog, VALIDATED_CATALOG_PATHS,
+    Entry, ModularCatalog, Npcs, Placements, QuestCatalog, VALIDATED_CATALOG_PATHS,
     catalog_relative_path, parse_entry, test_support::TempDataRoot,
 };
 use std::{fs, path::Path, process::Command};
@@ -40,6 +40,35 @@ fn reports_catalogs_in_order_only_after_complete_success() {
     assert!(!output.status.success());
     assert!(output.stdout.is_empty());
     assert!(String::from_utf8_lossy(&output.stderr).starts_with(&format!("{placements}: ")));
+}
+
+#[test]
+fn a_rule_failure_is_one_diagnostic_naming_its_catalog_once() {
+    let temp = TempDataRoot::copy_shipped("validate-rule-owner");
+    let path = catalog_relative_path::<Npcs>();
+    let file = temp.path().join(path);
+    let text = fs::read_to_string(&file).expect("read shipped NPCs");
+    let group = r#"protection: Some("nivalis_outpost")"#;
+    assert!(text.contains(group));
+    let broken = text.replacen(group, r#"protection: Some("no_such_group")"#, 1);
+    fs::write(file, broken).expect("write broken NPCs");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_plutonian-validate"))
+        .arg("--data-root")
+        .arg(temp.path())
+        .output()
+        .expect("run validator");
+
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(stderr.lines().count(), 1, "{stderr}");
+    assert!(stderr.starts_with(&format!("{path}: entry ")), "{stderr}");
+    assert_eq!(stderr.matches(path).count(), 1, "{stderr}");
+    assert!(!stderr.contains("data://"), "{stderr}");
+    for needle in ["field protection", "no_such_group"] {
+        assert!(stderr.contains(needle), "{needle}: {stderr}");
+    }
 }
 
 #[test]

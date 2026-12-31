@@ -72,10 +72,10 @@ impl Shops {
         for shop in &self.0 {
             let key = shop.id.key();
             if !seen.insert(shop.id) {
-                return Err(format!("{}: duplicate shop {key}", Self::PATH));
+                return Err(format!("duplicate shop {key}"));
             }
             shop.validate(items)
-                .map_err(|error| format!("{} entry {key}: {error}", Self::PATH))?;
+                .map_err(|error| format!("entry {key}: {error}"))?;
         }
         Ok(())
     }

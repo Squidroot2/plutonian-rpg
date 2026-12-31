@@ -299,18 +299,18 @@ impl Npcs {
         for npc in &self.0 {
             let key = npc.id.key();
             if !seen.insert(npc.id) {
-                return Err(format!("{}: duplicate NPC {key}", Self::PATH));
+                return Err(format!("duplicate NPC {key}"));
             }
             if npc.name.trim().is_empty() {
-                return Err(format!("{} entry {key}: field name is blank", Self::PATH));
+                return Err(format!("entry {key}: field name is blank"));
             }
             npc.plan_loadout(items)
-                .map_err(|error| format!("{} entry {key}: {error}", Self::PATH))?;
+                .map_err(|error| format!("entry {key}: {error}"))?;
             npc.appearance
                 .build()
-                .map_err(|error| format!("{} entry {key}: {error}", Self::PATH))?;
+                .map_err(|error| format!("entry {key}: {error}"))?;
             npc.validate_hit_behaviors()
-                .map_err(|error| format!("{} entry {key}: {error}", Self::PATH))?;
+                .map_err(|error| format!("entry {key}: {error}"))?;
             // Every uniquely transferable item is guaranteed: exactly
             // one copy starts with its initial holder, so handover or
             // corpse loot can never miss it. (No other NPC may carry
@@ -330,8 +330,7 @@ impl Npcs {
                     .sum::<u32>();
                 if carried != 1 {
                     return Err(format!(
-                        "{} entry {key}: {holder} must carry exactly one {item}",
-                        Self::PATH
+                        "entry {key}: {holder} must carry exactly one {item}"
                     ));
                 }
             }
@@ -345,8 +344,7 @@ impl Npcs {
             if let Some(holder) = items[item].initial_holder() {
                 let Some(definition) = self.definition(holder) else {
                     return Err(format!(
-                        "{}: item {item} names initial holder {holder}, who is not catalogued",
-                        Self::PATH
+                        "item {item} names initial holder {holder}, who is not catalogued"
                     ));
                 };
                 // Only stationed-speaker spawn paths attach the
@@ -362,8 +360,7 @@ impl Npcs {
                     || NpcId::CARAVAN.contains(&holder)
                 {
                     return Err(format!(
-                        "{}: item {item} names initial holder {holder}, who is not spawned as a stationed speaker with corpse custody",
-                        Self::PATH
+                        "item {item} names initial holder {holder}, who is not spawned as a stationed speaker with corpse custody"
                     ));
                 }
             }
@@ -375,17 +372,15 @@ impl Npcs {
         for (id, role, area, hook) in HOOKS {
             let npc = self
                 .definition(id)
-                .ok_or_else(|| format!("{}: missing NPC {id}, needed by {hook}", Self::PATH))?;
+                .ok_or_else(|| format!("missing NPC {id}, needed by {hook}"))?;
             if npc.role != role {
                 return Err(format!(
-                    "{} entry {id}: field role must be {role:?} for {hook}",
-                    Self::PATH
+                    "entry {id}: field role must be {role:?} for {hook}"
                 ));
             }
             if npc.area != area {
                 return Err(format!(
-                    "{} entry {id}: field area must be {area:?} for {hook}",
-                    Self::PATH
+                    "entry {id}: field area must be {area:?} for {hook}"
                 ));
             }
         }
@@ -408,8 +403,7 @@ impl Npcs {
             };
             if !shops.contains(shop) {
                 return Err(format!(
-                    "{} entry {}: field shop names unknown shop {shop}",
-                    Self::PATH,
+                    "entry {}: field shop names unknown shop {shop}",
                     npc.id.key()
                 ));
             }
@@ -420,15 +414,13 @@ impl Npcs {
                     "Nemi"
                 };
                 return Err(format!(
-                    "{} entry {}: field shop is not supported for {reason} because their spawn path does not attach a Merchant",
-                    Self::PATH,
+                    "entry {}: field shop is not supported for {reason} because their spawn path does not attach a Merchant",
                     npc.id.key()
                 ));
             }
             if let Some(first) = owners.insert(shop, npc.id) {
                 return Err(format!(
-                    "{} entry {}: field shop {shop} is already owned by {}",
-                    Self::PATH,
+                    "entry {}: field shop {shop} is already owned by {}",
                     npc.id.key(),
                     first.key()
                 ));
@@ -546,7 +538,7 @@ impl Npcs {
         self.0
             .iter()
             .find(|entry| entry.id == id)
-            .ok_or_else(|| format!("{}: missing NPC {}", Self::PATH, id.key()))?
+            .ok_or_else(|| format!("missing NPC {}", id.key()))?
             .plan_loadout(items)
     }
 
