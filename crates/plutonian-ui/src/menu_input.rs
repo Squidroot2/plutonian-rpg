@@ -147,6 +147,12 @@ impl PlayerMenuAdapter<'_, '_> {
         )
     }
 
+    pub(crate) fn set_skill_tree_open(&mut self, open: bool) {
+        if let Some(mut skill_tree) = self.skill_tree.p1() {
+            skill_tree.set_if_neq(SkillTreeOpen(open));
+        }
+    }
+
     pub(crate) fn back(&mut self, owner: MenuOwner) -> bool {
         match owner {
             MenuOwner::PlayerOverlay(MenuTab::Inventory) => self

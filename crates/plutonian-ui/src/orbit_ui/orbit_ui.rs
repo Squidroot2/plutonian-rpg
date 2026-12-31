@@ -861,16 +861,21 @@ fn sync_orbit_views(
 
 fn style_hovered_nodes(
     changed_buttons: Query<
-        (Entity, &PickingInteraction),
-        (With<OrbitNodeButton>, Changed<PickingInteraction>),
+        (Entity, &OrbitNodeButton, &PickingInteraction),
+        Changed<PickingInteraction>,
     >,
+    changed_views: Query<(Entity, &OrbitView), Changed<OrbitView>>,
+    views: Query<&OrbitView>,
+    buttons: Query<(Entity, &OrbitNodeButton, &PickingInteraction)>,
     mut frames: Query<(&OrbitNodeFrame, &mut BorderColor)>,
 ) {
-    for (button_entity, interaction) in &changed_buttons {
-        let hovered = matches!(
-            interaction,
-            PickingInteraction::Hovered | PickingInteraction::Pressed
-        );
+    for (button_entity, button, interaction) in &changed_buttons {
+        let active = views.get(button.view).is_ok_and(|view| view.accepts_input);
+        let hovered = active
+            && matches!(
+                interaction,
+                PickingInteraction::Hovered | PickingInteraction::Pressed
+            );
         for (frame, mut border) in &mut frames {
             if frame.button == button_entity {
                 border.set_if_neq(BorderColor::all(if hovered {
@@ -881,21 +886,51 @@ fn style_hovered_nodes(
             }
         }
     }
+
+    for (view_entity, view) in &changed_views {
+        for (button_entity, button, interaction) in &buttons {
+            if button.view != view_entity {
+                continue;
+            }
+            let hovered = view.accepts_input
+                && matches!(
+                    interaction,
+                    PickingInteraction::Hovered | PickingInteraction::Pressed
+                );
+            for (frame, mut border) in &mut frames {
+                if frame.button == button_entity {
+                    border.set_if_neq(BorderColor::all(if hovered {
+                        HOVER_BORDER
+                    } else {
+                        frame.base_border
+                    }));
+                }
+            }
+        }
+    }
 }
 
 fn scroll_orbit_details(
     wheel: Res<AccumulatedMouseScroll>,
     mut panes: Query<
-        (&ComputedNode, &RelativeCursorPosition, &mut ScrollPosition),
+        (
+            &OrbitDetailPane,
+            &ComputedNode,
+            &RelativeCursorPosition,
+            &mut ScrollPosition,
+        ),
         With<OrbitDetailPane>,
     >,
+    views: Query<&OrbitView>,
 ) {
     if wheel.delta.y == 0.0 {
         return;
     }
     let scaled_delta = wheel.delta.y * (DETAIL_SCROLL_STEP_PX / 32.0);
-    for (node, cursor, mut position) in &mut panes {
-        scroll_hovered(scaled_delta, cursor, node, &mut position);
+    for (pane, node, cursor, mut position) in &mut panes {
+        if views.get(pane.view).is_ok_and(|view| view.accepts_input) {
+            scroll_hovered(scaled_delta, cursor, node, &mut position);
+        }
     }
 }
 
@@ -2115,6 +2150,90 @@ mod tests {
         assert_eq!(
             selected_target(&app, view_entity),
             OrbitTarget::Skill(close_quarters)
+        );
+    }
+
+    #[test]
+    fn detail_wheel_uses_pointer_eligibility_even_without_keyboard_focus() {
+        let data = OrbitViewData::read_only(
+            SkillRanks::default(),
+            AttributeRanks::default(),
+            level(4),
+            2,
+        );
+        let (mut app, view_entity) = build_test_app(data, Keybinds::default());
+        let pane = app
+            .world_mut()
+            .query::<(Entity, &OrbitDetailPane)>()
+            .iter(app.world())
+            .find(|(_, pane)| pane.view == view_entity)
+            .map(|(entity, _)| entity)
+            .expect("view detail pane exists");
+        let footwork_button = button_for(
+            &mut app,
+            view_entity,
+            OrbitTarget::Skill(ContentId::new("footwork")),
+        );
+        let frame = app
+            .world_mut()
+            .query::<(Entity, &OrbitNodeFrame)>()
+            .iter(app.world())
+            .find(|(_, frame)| frame.button == footwork_button)
+            .map(|(entity, _)| entity)
+            .expect("node frame exists");
+        let base_border = app
+            .world()
+            .get::<BorderColor>(frame)
+            .expect("border")
+            .clone();
+        app.world_mut()
+            .entity_mut(pane)
+            .insert(ComputedNode::default())
+            .insert(RelativeCursorPosition {
+                cursor_over: true,
+                normalized: Some(Vec2::ZERO),
+            })
+            .insert(ScrollPosition(Vec2::ZERO));
+        app.world_mut()
+            .get_mut::<OrbitView>(view_entity)
+            .expect("view")
+            .set_input(false, false);
+        app.world_mut()
+            .entity_mut(footwork_button)
+            .insert(PickingInteraction::Hovered);
+        app.world_mut()
+            .resource_mut::<AccumulatedMouseScroll>()
+            .delta
+            .y = -1.0;
+        app.update();
+        assert_eq!(
+            app.world().get::<ScrollPosition>(pane).expect("scroll").0.y,
+            0.0,
+            "an inactive view ignores wheel input"
+        );
+        assert_eq!(
+            app.world().get::<BorderColor>(frame).expect("border"),
+            &base_border,
+            "an inactive view does not show node hover feedback"
+        );
+
+        app.world_mut()
+            .get_mut::<OrbitView>(view_entity)
+            .expect("view")
+            .set_input(true, false);
+        app.world_mut()
+            .resource_mut::<AccumulatedMouseScroll>()
+            .delta
+            .y = -1.0;
+        app.update();
+        assert!(
+            app.world().get::<ScrollPosition>(pane).expect("scroll").0.y > 0.0,
+            "an input eligible view scrolls even when it does not own keyboard focus"
+        );
+        assert_ne!(
+            app.world().get::<BorderColor>(frame).expect("border"),
+            &base_border,
+            "an input eligible view shows node hover feedback"
         );
     }
 

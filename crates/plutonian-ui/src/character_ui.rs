@@ -1,5 +1,6 @@
 //! The Character tab: the read-only Attributes and Skills subtabs and the skill tree.
 use crate::{
+    menu_input::{MenuOwner, PlayerMenuAdapter},
     menu_ui::{
         BUTTON, ControlHint, PANEL, SELECTED, button, column, format_control_hint, menu_direction,
         modal_overlay, scroll_pane, set_display,
@@ -34,16 +35,15 @@ impl Plugin for CharacterUiPlugin {
             .add_systems(
                 Update,
                 (
-                    navigate_character
-                        .after(navigate_orbit_views)
-                        .run_if(|menu: Res<PlayerMenu>| menu.accepts(MenuTab::Character)),
+                    update_character_orbit_input.before(navigate_orbit_views),
+                    navigate_character.after(navigate_orbit_views),
                     refresh_character
                         .after(AttributeUpdates)
                         .after(ExperienceUpdates),
                     sync_character_details.after(refresh_character),
                     reset_character_subtab.before(navigate_character),
-                    // After graph navigation, so the key that opens the
-                    // Skills subtab never also moves the graph selection.
+                    // Keep pane visibility and graph data in sync after
+                    // Character navigation; input is gated before graph navigation above.
                     (
                         sync_character_subtab,
                         sync_learned_skills,
@@ -204,19 +204,28 @@ fn describe_attribute(ranks: &AttributeRanks, id: AttributeId) -> String {
 /// Skills opens the skill tree. In the tree every direction belongs to the
 /// graph, and Menu Action closes it.
 fn navigate_character(
+    mut menu: PlayerMenuAdapter,
     keys: Res<ButtonInput<KeyCode>>,
     bindings: Res<Keybinds>,
     mut subtab: ResMut<CharacterSubtab>,
-    mut tree: ResMut<SkillTreeOpen>,
     mut panes: Query<(&CharacterPane, &ComputedNode, &mut ScrollPosition)>,
+    mut views: Query<&mut OrbitView, With<CharacterOrbit>>,
 ) {
-    let action = bindings.just_pressed(Control::MenuAction, &keys);
-    if tree.0 {
-        if action {
-            tree.0 = false;
+    match menu.owner() {
+        MenuOwner::PlayerOverlay(MenuTab::Character) => {
+            if bindings.just_pressed(Control::MenuAction, &keys) {
+                menu.set_skill_tree_open(false);
+                for mut view in &mut views {
+                    view.set_input(false, false);
+                }
+            }
+            return;
         }
-        return;
+        MenuOwner::PlayerPage(MenuTab::Character) => (),
+        _ => return,
     }
+
+    let action = bindings.just_pressed(Control::MenuAction, &keys);
     if bindings.just_pressed(Control::MenuLeft, &keys)
         || bindings.just_pressed(Control::MenuRight, &keys)
     {
@@ -227,7 +236,7 @@ fn navigate_character(
         return;
     }
     if action && *subtab == CharacterSubtab::Skills {
-        tree.0 = true;
+        menu.set_skill_tree_open(true);
         return;
     }
     let step = match menu_direction(&bindings, &keys) {
@@ -245,9 +254,33 @@ fn navigate_character(
     }
 }
 
+/// Enable the embedded graph only while the player policy exposes its tree.
+/// This runs before graph navigation so the key that opens the tree cannot
+/// move a still-enabled graph from the previous frame.
+fn update_character_orbit_input(
+    mut menu: PlayerMenuAdapter,
+    mut views: Query<&mut OrbitView, With<CharacterOrbit>>,
+) {
+    let enabled = matches!(menu.owner(), MenuOwner::PlayerOverlay(MenuTab::Character));
+    for mut view in &mut views {
+        if view.input() != (enabled, enabled) {
+            view.set_input(enabled, enabled);
+        }
+    }
+}
+
 /// A replaced session starts on the Attributes subtab.
-fn reset_on_session_reset(_reset: On<SessionReset>, mut subtab: ResMut<CharacterSubtab>) {
+fn reset_on_session_reset(
+    _reset: On<SessionReset>,
+    mut subtab: ResMut<CharacterSubtab>,
+    mut tree: ResMut<SkillTreeOpen>,
+    mut views: Query<&mut OrbitView, With<CharacterOrbit>>,
+) {
     subtab.set_if_neq(CharacterSubtab::default());
+    tree.set_if_neq(SkillTreeOpen(false));
+    for mut view in &mut views {
+        view.set_input(false, false);
+    }
 }
 
 /// The Character tab always opens on the Attributes subtab, and leaving it
@@ -341,29 +374,47 @@ fn sync_learned_skills(
 }
 
 fn click_skill_tree_button(
-    click: On<PointerClick>,
+    mut click: On<PointerClick>,
     buttons: Query<&SkillTreeButton>,
-    menu: Option<Res<PlayerMenu>>,
-    tree: Option<ResMut<SkillTreeOpen>>,
+    mut menu: PlayerMenuAdapter,
+    subtab: Option<Res<CharacterSubtab>>,
+    mut views: Query<&mut OrbitView, With<CharacterOrbit>>,
 ) {
-    if click.button == PointerButton::Primary
-        && menu.is_none_or(|menu| menu.accepts(MenuTab::Character))
-        && let (Ok(button), Some(mut tree)) = (buttons.get(click.entity), tree)
-    {
-        tree.set_if_neq(SkillTreeOpen(button.0));
+    if click.button != PointerButton::Primary {
+        return;
+    }
+    let Ok(button) = buttons.get(click.entity) else {
+        return;
+    };
+    click.propagate(false);
+    match (button.0, menu.owner()) {
+        (true, MenuOwner::PlayerPage(MenuTab::Character))
+            if subtab.is_some_and(|subtab| *subtab == CharacterSubtab::Skills) =>
+        {
+            menu.set_skill_tree_open(true);
+        }
+        (false, MenuOwner::PlayerOverlay(MenuTab::Character)) => {
+            menu.set_skill_tree_open(false);
+            for mut view in &mut views {
+                view.set_input(false, false);
+            }
+        }
+        _ => (),
     }
 }
 
 fn select_character_subtab(
     click: On<PointerClick>,
     buttons: Query<&CharacterSubtabButton>,
-    menu: Option<Res<PlayerMenu>>,
+    mut menu: PlayerMenuAdapter,
     subtab: Option<ResMut<CharacterSubtab>>,
 ) {
-    if click.button == PointerButton::Primary
-        && menu.is_none_or(|menu| menu.accepts(MenuTab::Character))
-        && let (Ok(button), Some(mut subtab)) = (buttons.get(click.entity), subtab)
+    if click.button != PointerButton::Primary
+        || menu.owner() != MenuOwner::PlayerPage(MenuTab::Character)
     {
+        return;
+    }
+    if let (Ok(button), Some(mut subtab)) = (buttons.get(click.entity), subtab) {
         subtab.set_if_neq(button.0);
     }
 }
@@ -717,11 +768,13 @@ fn sync_character_orbit(
     mut views: Query<&mut OrbitView, With<CharacterOrbit>>,
 ) {
     let tree_changed = tree.as_ref().is_some_and(|tree| tree.is_changed());
+    // Apply state transitions made by Character navigation after the graph's
+    // input pass. The opening input therefore cannot move the graph, while
+    // pointer inspection is live as soon as the overlay is exposed.
     let shown = menu.accepts(MenuTab::Character) && tree.is_some_and(|tree| tree.0);
-    let input = (shown, shown);
     for mut view in &mut views {
-        if view.input() != input {
-            view.set_input(input.0, input.1);
+        if view.input() != (shown, shown) {
+            view.set_input(shown, shown);
         }
     }
     let Ok((ranks, progress, skills)) = players.single() else {
@@ -1126,6 +1179,242 @@ mod tests {
         app.update();
         app.update();
         (app, player, view_entity)
+    }
+
+    fn character_test_button(app: &mut App, open: bool) -> Entity {
+        app.world_mut()
+            .query::<(Entity, &SkillTreeButton)>()
+            .iter(app.world())
+            .find(|(_, button)| button.0 == open)
+            .map(|(entity, _)| entity)
+            .expect("skill tree button exists")
+    }
+
+    fn character_test_subtab_button(app: &mut App, tab: CharacterSubtab) -> Entity {
+        app.world_mut()
+            .query::<(Entity, &CharacterSubtabButton)>()
+            .iter(app.world())
+            .find(|(_, button)| button.0 == tab)
+            .map(|(entity, _)| entity)
+            .expect("Character subtab button exists")
+    }
+
+    fn press_character_key(app: &mut App, key: KeyCode) {
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(key);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+    }
+
+    fn open_character_skills_tree(app: &mut App) {
+        use plutonian_game::interaction::pointer_click;
+
+        let skills = character_test_subtab_button(app, CharacterSubtab::Skills);
+        app.world_mut().trigger(pointer_click(skills));
+        app.update();
+        press_character_key(app, KeyCode::Enter);
+    }
+
+    #[test]
+    fn character_policy_gates_tree_controls_and_underlying_scroll() {
+        use bevy::{input::mouse::AccumulatedMouseScroll, ui::RelativeCursorPosition};
+        use plutonian_game::interaction::pointer_click;
+
+        let (mut app, _, view_entity) = character_orbit_test_app(
+            SkillRanks::default(),
+            Level::new(4).expect("valid level"),
+            3,
+        );
+        let tree_open = |app: &App| app.world().resource::<SkillTreeOpen>().0;
+        let open_button = character_test_button(&mut app, true);
+        app.world_mut().trigger(pointer_click(open_button));
+        app.update();
+        assert!(
+            !tree_open(&app),
+            "Attributes does not expose the tree opener"
+        );
+
+        let skills_button = character_test_subtab_button(&mut app, CharacterSubtab::Skills);
+        let mut non_primary = pointer_click(skills_button);
+        non_primary.button = PointerButton::Secondary;
+        app.world_mut().trigger(non_primary);
+        assert_eq!(
+            *app.world().resource::<CharacterSubtab>(),
+            CharacterSubtab::Attributes
+        );
+        app.world_mut().trigger(pointer_click(skills_button));
+        app.update();
+        app.world_mut().trigger(pointer_click(open_button));
+        app.update();
+        assert!(tree_open(&app));
+        assert_eq!(
+            app.world()
+                .get::<OrbitView>(view_entity)
+                .expect("view")
+                .input(),
+            (true, true)
+        );
+
+        let attributes_button = character_test_subtab_button(&mut app, CharacterSubtab::Attributes);
+        app.world_mut().trigger(pointer_click(attributes_button));
+        app.world_mut().trigger(pointer_click(open_button));
+        app.update();
+        assert!(
+            tree_open(&app),
+            "covered page controls cannot change the tree"
+        );
+        assert_eq!(
+            *app.world().resource::<CharacterSubtab>(),
+            CharacterSubtab::Skills
+        );
+
+        let close_button = character_test_button(&mut app, false);
+        let mut non_primary_close = pointer_click(close_button);
+        non_primary_close.button = PointerButton::Secondary;
+        app.world_mut().trigger(non_primary_close);
+        app.update();
+        assert!(tree_open(&app), "a non-primary click cannot close the tree");
+
+        let skills_pane = app
+            .world_mut()
+            .query::<(Entity, &CharacterPane)>()
+            .iter(app.world())
+            .find(|(_, pane)| pane.0 == CharacterSubtab::Skills)
+            .map(|(entity, _)| entity)
+            .expect("Skills pane exists");
+        app.world_mut()
+            .entity_mut(skills_pane)
+            .insert(RelativeCursorPosition {
+                cursor_over: true,
+                normalized: Some(Vec2::ZERO),
+            });
+        app.world_mut()
+            .get_mut::<ScrollPosition>(skills_pane)
+            .expect("Skills pane scroll state")
+            .0 = Vec2::new(0.0, 64.0);
+        let scroll_before = app
+            .world()
+            .get::<ScrollPosition>(skills_pane)
+            .expect("Skills pane scroll state")
+            .0
+            .y;
+        app.world_mut()
+            .resource_mut::<AccumulatedMouseScroll>()
+            .delta
+            .y = 1.0;
+        app.update();
+        assert_eq!(
+            app.world()
+                .get::<ScrollPosition>(skills_pane)
+                .expect("scroll")
+                .0
+                .y,
+            scroll_before,
+            "the covered Skills pane ignores wheel input"
+        );
+        app.world_mut()
+            .resource_mut::<AccumulatedMouseScroll>()
+            .delta = Vec2::ZERO;
+
+        app.world_mut().trigger(pointer_click(close_button));
+        app.update();
+        assert!(!tree_open(&app), "the exposed close button closes the tree");
+    }
+
+    #[test]
+    fn character_close_action_disables_orbit_before_pointer_events() {
+        use crate::orbit_ui::{OrbitNodeButton, OrbitTarget};
+        use plutonian_game::{
+            controls::{Binding, KeybindSlot},
+            interaction::pointer_click,
+            save::SessionReset,
+        };
+
+        let (mut app, _, view_entity) = character_orbit_test_app(
+            SkillRanks::default(),
+            Level::new(4).expect("valid level"),
+            3,
+        );
+        open_character_skills_tree(&mut app);
+        press_character_key(&mut app, KeyCode::Enter);
+        assert!(!app.world().resource::<SkillTreeOpen>().0);
+        assert_eq!(
+            *app.world().resource::<CharacterSubtab>(),
+            CharacterSubtab::Skills,
+            "the closing action does not navigate the underlying pane"
+        );
+        assert_eq!(
+            app.world()
+                .get::<OrbitView>(view_entity)
+                .expect("view")
+                .input(),
+            (false, false)
+        );
+
+        let selection = app
+            .world()
+            .get::<OrbitView>(view_entity)
+            .expect("view")
+            .selected();
+        let node = app
+            .world_mut()
+            .query::<(Entity, &OrbitNodeButton)>()
+            .iter(app.world())
+            .find(|(_, button)| {
+                button.view == view_entity
+                    && button.target
+                        == OrbitTarget::Skill(plutonian_game::content::ContentId::new("footwork"))
+            })
+            .map(|(entity, _)| entity)
+            .expect("Orbit node exists");
+        app.world_mut().trigger(pointer_click(node));
+        assert_eq!(
+            app.world()
+                .get::<OrbitView>(view_entity)
+                .expect("view")
+                .selected(),
+            selection,
+            "a node click dispatched before the next update sees current eligibility"
+        );
+
+        press_character_key(&mut app, KeyCode::ArrowLeft);
+        assert_eq!(
+            *app.world().resource::<CharacterSubtab>(),
+            CharacterSubtab::Attributes
+        );
+        press_character_key(&mut app, KeyCode::ArrowRight);
+        press_character_key(&mut app, KeyCode::Enter);
+        let mut bindings = *app.world().resource::<Keybinds>();
+        bindings.clear_slot(Control::MenuAction, KeybindSlot::Primary);
+        bindings.clear_slot(Control::MenuAction, KeybindSlot::Secondary);
+        bindings
+            .assign(
+                Control::MenuAction,
+                KeybindSlot::Primary,
+                Binding::Key(KeyCode::F9),
+            )
+            .expect("rebind Menu Action");
+        *app.world_mut().resource_mut::<Keybinds>() = bindings;
+        press_character_key(&mut app, KeyCode::F9);
+        assert!(!app.world().resource::<SkillTreeOpen>().0);
+
+        press_character_key(&mut app, KeyCode::F9);
+        app.world_mut().trigger(SessionReset);
+        assert!(!app.world().resource::<SkillTreeOpen>().0);
+        assert_eq!(
+            *app.world().resource::<CharacterSubtab>(),
+            CharacterSubtab::Attributes
+        );
+        assert_eq!(
+            app.world()
+                .get::<OrbitView>(view_entity)
+                .expect("view")
+                .input(),
+            (false, false)
+        );
     }
 
     /// The embedded Orbit inspects perks by pointer and by keyboard
