@@ -37,8 +37,7 @@ impl Residence {
 
     /// The standing position on the floor, if there is one.
     fn standing_point(&self, spatial: &SpatialQuery, filter: &SpatialQueryFilter) -> Option<Vec3> {
-        let probe = self.at_height(ACTOR_PROBE_Y);
-        walkable_height(spatial, filter, probe, ACTOR_PROBE_RANGE_M, 0.0).map(|y| probe.with_y(y))
+        standing_point_near(spatial, filter, self.at_height(0.0))
     }
 
     pub(super) fn pose(
@@ -54,6 +53,16 @@ impl Residence {
         pose.with_translation(point)
             .with_rotation(ground_heading(self.facing))
     }
+}
+
+/// Probe the walkable floor near `home`.
+pub(crate) fn standing_point_near(
+    spatial: &SpatialQuery,
+    filter: &SpatialQueryFilter,
+    home: Vec3,
+) -> Option<Vec3> {
+    let probe = home + Vec3::Y * ACTOR_PROBE_Y;
+    walkable_height(spatial, filter, probe, ACTOR_PROBE_RANGE_M, 0.0).map(|y| probe.with_y(y))
 }
 
 const ISERA: Residence = Residence {
@@ -101,10 +110,16 @@ pub(super) fn residence(id: NpcId) -> &'static Residence {
     }
 }
 
+/// Marker inserted once a [`Homebound`] actor has settled at its destination.
+#[derive(Component, Clone, Copy, Debug)]
+pub(crate) struct HomeboundSettled;
+
 /// An NPC walking over the navigation mesh to where it will stand.
 #[derive(Component)]
 pub struct Homebound {
-    residence: &'static Residence,
+    area: AreaId,
+    home: Vec3,
+    facing: Vec3,
     delay_seconds: f32,
     /// The destination on the floor, probed once when the walk first needs it.
     goal: Option<Vec3>,
@@ -116,9 +131,20 @@ pub struct Homebound {
 impl Homebound {
     pub fn new(id: NpcId) -> Self {
         let residence = residence(id);
+        Self::new_at(
+            AreaId::NivalisBasin,
+            residence.at_height(0.0),
+            residence.facing,
+            residence.delay_seconds,
+        )
+    }
+
+    pub(crate) fn new_at(area: AreaId, home: Vec3, facing: Vec3, delay_seconds: f32) -> Self {
         Self {
-            residence,
-            delay_seconds: residence.delay_seconds,
+            area,
+            home,
+            facing,
+            delay_seconds,
             goal: None,
             path: PathFollower::new(AgentSize::Humanoid),
             warned: false,
@@ -137,6 +163,16 @@ impl Homebound {
             delay_seconds: saved.delay_seconds,
             ..Self::new(id)
         }
+    }
+
+    /// Resume a captured walk in `area`, planning afresh from wherever the NPC now stands.
+    pub(crate) fn restore_at(
+        area: AreaId,
+        home: Vec3,
+        facing: Vec3,
+        saved: &SavedHomebound,
+    ) -> Self {
+        Self::new_at(area, home, facing, saved.delay_seconds)
     }
 }
 
@@ -193,16 +229,14 @@ fn walk_home(
             continue;
         }
 
-        let home = walk.residence.home;
-        if pose.translation.xz().distance(home) > ARRIVAL_RADIUS_M {
+        let home = walk.home;
+        if pose.translation.xz().distance(home.xz()) > ARRIVAL_RADIUS_M {
             if walk.goal.is_none() {
                 let support = SpatialQueryFilter::from_excluded_entities(actors.iter());
-                walk.goal = walk.residence.standing_point(&spatial, &support);
+                walk.goal = standing_point_near(&spatial, &support, home);
             }
             // Without a floor the query reports the walk as off the mesh.
-            let goal = walk
-                .goal
-                .unwrap_or_else(|| walk.residence.at_height(pose.translation.y));
+            let goal = walk.goal.unwrap_or_else(|| home.with_y(pose.translation.y));
             movement.destination = next_corner(
                 entity, &mut queue, layout, *id, &mut walk, pose, goal, delta,
             );
@@ -217,11 +251,12 @@ fn walk_home(
             .remove::<(Homebound, GroundMovement)>()
             .insert((
                 Transform {
-                    rotation: ground_heading(walk.residence.facing),
+                    rotation: ground_heading(walk.facing),
                     ..*pose
                 },
                 speaker(&npcs, *id),
                 NpcGait::Idle,
+                HomeboundSettled,
             ));
     }
 }
@@ -240,7 +275,7 @@ fn next_corner(
     match walk.path.follow(
         queue,
         PathKey::new(entity, PathSlot::Homebound),
-        AreaId::NivalisBasin,
+        walk.area,
         PathPriority::Observable,
         pose.translation,
         goal,
