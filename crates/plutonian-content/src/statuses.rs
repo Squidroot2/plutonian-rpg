@@ -417,29 +417,20 @@ impl Statuses {
 
     pub fn validate(&self, powers: &Powers) -> Result<(), String> {
         if self.groups.is_empty() {
-            return Err(format!(
-                "{}: must define at least one status group",
-                Self::PATH
-            ));
+            return Err(String::from("must define at least one status group"));
         }
         if self.statuses.is_empty() {
-            return Err(format!("{}: must define at least one status", Self::PATH));
+            return Err(String::from("must define at least one status"));
         }
-        let groups = self
-            .group_map()
-            .map_err(|error| format!("{}: {error}", Self::PATH))?;
+        let groups = self.group_map()?;
         let mut seen = BTreeSet::new();
         for status in &self.statuses {
             if !seen.insert(status.id) {
-                return Err(format!(
-                    "{} entry {}: duplicate status ID",
-                    Self::PATH,
-                    status.id
-                ));
+                return Err(format!("entry {}: duplicate status ID", status.id));
             }
             status
                 .validate(&groups, powers)
-                .map_err(|error| format!("{} entry {}: {error}", Self::PATH, status.id))?;
+                .map_err(|error| format!("entry {}: {error}", status.id))?;
         }
         Ok(())
     }

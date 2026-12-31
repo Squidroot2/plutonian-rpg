@@ -93,17 +93,15 @@ impl Enemies {
     pub fn validate(&self, items: &Items) -> Result<(), String> {
         for &archetype in EnemyArchetype::VARIANTS {
             let id = archetype.id();
-            let entry = self
-                .get(id)
-                .map_err(|error| format!("{}: {error}", Self::PATH))?;
+            let entry = self.get(id)?;
             if entry.archetype() != archetype {
-                return Err(format!("{} entry {id} must use {archetype:?}", Self::PATH));
+                return Err(format!("entry {id} must use {archetype:?}"));
             }
         }
         for (&id, entry) in &self.0 {
             entry
                 .validate(items)
-                .map_err(|error| format!("{} entry {id}: {error}", Self::PATH))?;
+                .map_err(|error| format!("entry {id}: {error}"))?;
         }
         Ok(())
     }
@@ -162,16 +160,15 @@ impl Enemies {
             }
             let (ranks, _) = entry
                 .plan_clan_loadout(items)
-                .map_err(|error| format!("{} entry {id}: {error}", Self::PATH))?;
+                .map_err(|error| format!("entry {id}: {error}"))?;
             let focus = ranks.rank(AttributeId::Focus);
             for power_id in CLAN_CASTER_POWERS {
                 let power = powers
                     .get(power_id)
-                    .map_err(|error| format!("{} entry {id}: {error}", Self::PATH))?;
+                    .map_err(|error| format!("entry {id}: {error}"))?;
                 if focus < power.min_focus {
                     return Err(format!(
-                        "{} entry {id}: field attributes.focus: starting Focus {focus} cannot cast {power_id} (minimum {})",
-                        Self::PATH,
+                        "entry {id}: field attributes.focus: starting Focus {focus} cannot cast {power_id} (minimum {})",
                         power.min_focus
                     ));
                 }
@@ -602,10 +599,7 @@ mod tests {
         let error = enemies
             .validate(test_items())
             .expect_err("an invalid enemy must fail validation");
-        assert!(
-            error.contains(Enemies::PATH) && error.contains(WORM.as_str()),
-            "{error}"
-        );
+        assert!(error.contains(WORM.as_str()), "{error}");
         error
     }
 

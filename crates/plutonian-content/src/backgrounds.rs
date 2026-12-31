@@ -302,22 +302,19 @@ impl Backgrounds {
         for background in &self.backgrounds {
             let key = background.id.key();
             if !seen.insert(background.id) {
-                return Err(format!("{}: duplicate background {key}", Self::PATH));
+                return Err(format!("duplicate background {key}"));
             }
             background
                 .starting_inputs(self.scrip, items, powers, recipes)
-                .map_err(|error| format!("{} entry {key}: {error}", Self::PATH))?;
+                .map_err(|error| format!("entry {key}: {error}"))?;
         }
         for id in BackgroundId::VARIANTS {
             if !seen.contains(id) {
-                return Err(format!("{}: missing background {}", Self::PATH, id.key()));
+                return Err(format!("missing background {}", id.key()));
             }
         }
         if self.scrip.none != 0 {
-            return Err(format!(
-                "{}: the None scrip tier must grant nothing",
-                Self::PATH
-            ));
+            return Err(String::from("the None scrip tier must grant nothing"));
         }
         for (tier, amount) in [
             (ScripTier::Low, self.scrip.low),
@@ -326,15 +323,13 @@ impl Backgrounds {
         ] {
             if amount == 0 {
                 return Err(format!(
-                    "{}: the {tier:?} scrip tier must grant a positive amount",
-                    Self::PATH
+                    "the {tier:?} scrip tier must grant a positive amount"
                 ));
             }
         }
         if !(self.scrip.low <= self.scrip.medium && self.scrip.medium <= self.scrip.high) {
-            return Err(format!(
-                "{}: scrip tiers must not decrease from Low to High",
-                Self::PATH
+            return Err(String::from(
+                "scrip tiers must not decrease from Low to High",
             ));
         }
         Ok(())

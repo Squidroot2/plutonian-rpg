@@ -1,7 +1,6 @@
 use crate::{
     Catalog, ContentId, EquipmentSlot, Handedness, MAX_RANK, MealEffects, NpcId, Pickup, Powers,
-    StatusRecipient, StatusTriggerEvent, Statuses, WeaponKind, catalog_relative_path,
-    is_model_path, positive,
+    StatusRecipient, StatusTriggerEvent, Statuses, WeaponKind, is_model_path, positive,
 };
 use serde::Deserialize;
 use std::{collections::BTreeMap, fmt, ops::Index};
@@ -188,13 +187,12 @@ impl Items {
 
     pub fn validate(&self) -> Result<(), String> {
         for id in ItemKind::REQUIRED {
-            self.require(id)
-                .map_err(|error| format!("{}: {error}", Self::PATH))?;
+            self.require(id)?;
         }
         for id in self.ids() {
             self[id]
                 .validate()
-                .map_err(|error| format!("{} entry {id}: {error}", Self::PATH))?;
+                .map_err(|error| format!("entry {id}: {error}"))?;
         }
         Ok(())
     }
@@ -263,12 +261,9 @@ impl Items {
     pub fn validate_powers(&self, powers: &Powers) -> Result<(), String> {
         for item in self.ids() {
             if let Some(power) = self[item].taught_power() {
-                powers.get(power).map_err(|error| {
-                    format!(
-                        "{}: Manual {item} field kind.power: {error}",
-                        catalog_relative_path::<Self>()
-                    )
-                })?;
+                powers
+                    .get(power)
+                    .map_err(|error| format!("Manual {item} field kind.power: {error}"))?;
             }
         }
         Ok(())
@@ -285,20 +280,17 @@ impl Items {
             };
             let Some(definition) = statuses.get(status_id) else {
                 return Err(format!(
-                    "{}: Consumable {item} references unknown status {status_id}",
-                    catalog_relative_path::<Self>()
+                    "Consumable {item} references unknown status {status_id}"
                 ));
             };
             if definition.trigger != StatusTriggerEvent::ConfirmedConsumableHit {
                 return Err(format!(
-                    "{}: Consumable {item} status {status_id} must trigger on ConfirmedConsumableHit",
-                    catalog_relative_path::<Self>()
+                    "Consumable {item} status {status_id} must trigger on ConfirmedConsumableHit"
                 ));
             }
             if definition.recipient != StatusRecipient::TargetActor {
                 return Err(format!(
-                    "{}: Consumable {item} status {status_id} must target TargetActor",
-                    catalog_relative_path::<Self>()
+                    "Consumable {item} status {status_id} must target TargetActor"
                 ));
             }
         }
@@ -767,10 +759,7 @@ mod tests {
             let mut items = test_items().clone();
             mutate(items.definitions.get_mut(&id).expect("a required item"));
             let error = items.validate().expect_err("an invalid item must fail");
-            assert!(
-                error.contains(Items::PATH) && error.contains(id.as_str()),
-                "{error}"
-            );
+            assert!(error.contains(id.as_str()), "{error}");
         }
     }
 

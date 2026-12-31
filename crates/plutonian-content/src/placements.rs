@@ -417,7 +417,6 @@ impl Placements {
             .and_then(|()| self.validate_guard_posts(items, npcs, &mut encounter_ids))
             .and_then(|()| self.validate_npc_placements(npcs))
             .and_then(|()| self.validate_placements(items, enemies, npcs, &mut encounter_ids))
-            .map_err(|error| format!("{}: {error}", Self::PATH))
     }
 
     /// A patrol definition must be buildable for any assignee: at least

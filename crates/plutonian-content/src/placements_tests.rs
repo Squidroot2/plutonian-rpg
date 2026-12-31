@@ -155,7 +155,7 @@ fn broken_placement_references_name_the_record_and_field() {
         let mut placements = test_placements().clone();
         mutate(&mut placements);
         let error = rejection(&placements, &test_npcs());
-        for needle in [Placements::PATH].iter().chain(expected) {
+        for needle in expected {
             assert!(error.contains(needle), "{needle}: {error}");
         }
     }
@@ -578,7 +578,7 @@ fn invalid_sawjaw_chambers_and_placements_are_rejected() {
         let mut placements = test_placements().clone();
         mutate(&mut placements);
         let error = rejection(&placements, &test_npcs());
-        for needle in [Placements::PATH].iter().chain(expected) {
+        for needle in expected {
             assert!(
                 error.contains(needle),
                 "{name}: expected {needle:?} in {error}"

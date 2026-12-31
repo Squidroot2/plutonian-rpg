@@ -293,6 +293,7 @@ impl StatusStage<'_> {
         } = self;
         owned_by::<Statuses>(statuses.validate(powers))?;
         owned_by::<Powers>(powers.validate_statuses(statuses))?;
+        owned_by::<Statuses>(powers.validate_required_grants(statuses))?;
         owned_by::<Items>(items.validate_statuses(statuses))
     }
 }
