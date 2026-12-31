@@ -4,6 +4,7 @@
 
 mod defeat;
 mod journal;
+mod progression;
 #[cfg(test)]
 mod tests;
 mod tracking;

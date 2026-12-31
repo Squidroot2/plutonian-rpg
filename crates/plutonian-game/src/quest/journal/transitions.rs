@@ -1,7 +1,7 @@
 //! Lifecycle notifications: what changed, and the ordered queue
 //! that coalesces them until the next drain. Never saved.
 
-use super::journal::{QuestJournal, QuestOutcome};
+use super::journal::QuestJournal;
 use crate::quest::{QuestDefinition, QuestId};
 use bevy::prelude::*;
 
@@ -20,14 +20,6 @@ pub struct QuestTransition {
     pub quest_id: QuestId,
     pub title: String,
     pub kind: QuestTransitionKind,
-}
-
-pub(super) fn outcome_transition_kind(outcome: &QuestOutcome) -> Option<QuestTransitionKind> {
-    match outcome {
-        QuestOutcome::Active(_) => None,
-        QuestOutcome::Completed => Some(QuestTransitionKind::Completed),
-        QuestOutcome::Failed(_) => Some(QuestTransitionKind::Failed),
-    }
 }
 
 /// Queue a transition for `quest`. If the same quest already has a pending
