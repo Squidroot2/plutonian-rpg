@@ -5,10 +5,10 @@
 //! `scripts/population_bench.py` runs both.
 //! See `docs/contributing/profiling.md`.
 
-#[cfg(feature = "headless")]
+#[cfg(feature = "population")]
 mod cli;
 mod driver;
-#[cfg(any(test, feature = "headless"))]
+#[cfg(any(test, feature = "population"))]
 mod headless;
 mod placement;
 mod spawn;
@@ -16,7 +16,7 @@ mod spawn;
 mod tests;
 mod workload;
 
-#[cfg(feature = "headless")]
+#[cfg(feature = "population")]
 pub(crate) use cli::run_cli;
 #[cfg(feature = "smoke")]
 pub(crate) use driver::PopulationPlugin;

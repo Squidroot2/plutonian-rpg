@@ -56,7 +56,7 @@ pub(super) enum Scenario {
     /// Named but not runnable yet, with why.
     Unavailable(
         #[cfg_attr(
-            not(any(feature = "headless", feature = "smoke")),
+            not(any(feature = "population", feature = "smoke")),
             expect(dead_code, reason = "only the runners report it")
         )]
         &'static str,
