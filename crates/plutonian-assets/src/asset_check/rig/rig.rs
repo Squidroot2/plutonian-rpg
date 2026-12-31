@@ -8,14 +8,14 @@ use super::super::{
     require_node,
 };
 use super::{fists, musket, pet_vellik, pistol, powers, spear};
-use bevy::math::{Mat4, Vec3, Vec4};
+use glam::{Mat4, Vec3, Vec4};
 use plutonian_asset_contracts::models::CHARACTER_MODEL;
+use plutonian_content::{EquipmentSlot, Handedness, ItemKind, Items, WeaponKind};
 use plutonian_game::runtime::{
-    content::{ItemKind, Items},
     equipment::{
-        BACK_SLING_DIRECTION, EQUIPMENT_SOCKETS, EquipmentSlot, HOLSTER_ROOT_BONE, Handedness,
-        LEFT_HIP_HOLSTER_BONE, POLEARM_HOLSTER_BONE, RIGHT_HIP_HOLSTER_BONE, RIGHT_SWORD_GRIP,
-        SPINE_BONE, STAFF_HOLSTER_BONE, WeaponKind,
+        BACK_SLING_DIRECTION, EQUIPMENT_SOCKETS, HOLSTER_ROOT_BONE, LEFT_HIP_HOLSTER_BONE,
+        POLEARM_HOLSTER_BONE, RIGHT_HIP_HOLSTER_BONE, RIGHT_SWORD_GRIP, SPINE_BONE,
+        STAFF_HOLSTER_BONE,
     },
     lantern::{LANTERN_BELT_BONE, LANTERN_GLASS_NODE, LANTERN_WORN_MODEL},
     player::{

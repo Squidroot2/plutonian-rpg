@@ -6,7 +6,7 @@ use super::super::{
     require_node,
 };
 use super::{PoseTracks, parents, sample_frame};
-use bevy::math::{Mat4, Vec3};
+use glam::{Mat4, Vec3};
 use plutonian_asset_contracts::models::CHARACTER_MODEL;
 use plutonian_game::runtime::{
     crossing::{VELLIK_COLLIDER_SIZE, VELLIK_MODEL},
@@ -495,7 +495,7 @@ fn vellik_from_player(stance_offset_m: Vec3, facing_in_vellik: Vec3) -> Mat4 {
 mod tests {
     use super::*;
     use crate::asset_check::{Animation, Node, Property, Track, Transform};
-    use bevy::math::Quat;
+    use glam::Quat;
 
     const FPS: f32 = 24.0;
 

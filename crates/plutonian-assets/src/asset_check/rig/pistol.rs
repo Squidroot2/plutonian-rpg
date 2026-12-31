@@ -11,10 +11,10 @@ use super::{
     HOLSTER_FLOOR_CLEARANCE_M, HolsterEnvelope, PoseTracks, check_holster_clearance,
     check_holster_envelope, node_world_matrix, parents,
 };
-use bevy::math::{Mat4, Vec3};
+use glam::{Mat4, Vec3};
 use plutonian_asset_contracts::models::CHARACTER_MODEL;
+use plutonian_content::ItemKind;
 use plutonian_game::runtime::{
-    content::ItemKind,
     equipment::{LEFT_SWORD_GRIP, RIGHT_SWORD_GRIP, SPINE_BONE},
     player::WEAPON_ARM_BONES,
 };

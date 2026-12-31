@@ -3,9 +3,9 @@
 use plutonian_asset_contracts::models::{
     OUTPOST_MODEL, RELAY_MODEL, SOUTH_BASIN_MODEL, WORM_NEST_INTERIOR_MODEL,
 };
+use plutonian_content::ItemKind;
 use plutonian_game::runtime::{
     clara_abbey::{CLARA_ABBEY_MODEL, CLARA_PASS_MODEL},
-    content::ItemKind,
     crossing::FLATS_MODEL,
     inn_cellar::INN_CELLAR_MODEL,
     trapper_ridge::{TRAPPER_PASS_MODEL, TRAPPER_RIDGE_MODEL},
@@ -263,7 +263,7 @@ pub(super) const GATE_CHILDREN: usize = 7;
 pub(super) const GATE_BACK_Z_M: f32 = -0.74;
 pub(super) const VELLIK_LEG_PREFIX: &str = "Vellik Leg ";
 pub(super) const WAGON_WHEELS: usize = 4;
-pub(super) const OUTCROP_MAX_SIZE_M: bevy::math::Vec3 = bevy::math::Vec3::new(1.5, 1.2, 1.5);
+pub(super) const OUTCROP_MAX_SIZE_M: glam::Vec3 = glam::Vec3::new(1.5, 1.2, 1.5);
 
 pub(super) const LOOSE_PICKUP_CENTER_TOLERANCES: &[(ItemKind, f32)] = &[
     (ItemKind::WormMeat, POSITION_TOLERANCE_M),

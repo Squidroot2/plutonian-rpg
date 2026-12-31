@@ -9,7 +9,8 @@ license = "MIT"
 workspace = true
 
 [dependencies]
-bevy.workspace = true
+glam = "0.33"
+plutonian-content = { path = "../plutonian-content", default-features = false }
 ron = "0.12"
 serde = { version = "1", features = ["derive"] }
 az = "1"

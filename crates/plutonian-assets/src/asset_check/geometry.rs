@@ -1,5 +1,5 @@
 use super::{Bounds, Model, Transform};
-use bevy::math::{Mat4, Quat, Vec3};
+use glam::{Mat4, Quat, Vec3};
 
 impl Transform {
     pub(super) fn matrix(&self) -> Mat4 {
