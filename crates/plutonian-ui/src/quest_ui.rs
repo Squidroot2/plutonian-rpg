@@ -1,7 +1,7 @@
 use crate::{
     menu_ui::{
         BUTTON, MENU_IDLE_BORDER, MENU_SELECTED_BORDER, SELECTED, button, column, menu_direction,
-        scroll_pane, scroll_row_into_view,
+        scroll_pane, scroll_row_into_view, sync_rows,
     },
     text_style,
 };
@@ -13,7 +13,7 @@ use plutonian_game::{
     inventory::{Inventory, ItemKind},
     player::PlayerRead,
     player_menu::{MenuTab, PlayerMenu},
-    quest::{QuestDefinition, QuestId, QuestJournal, QuestOutcome, QuestProgress, QuestStatus},
+    quest::{QuestId, QuestJournal, QuestOutcome, QuestStatus},
     save::SessionReset,
 };
 use strum::VariantArray;
@@ -72,15 +72,30 @@ impl QuestSubtab {
 #[derive(Component)]
 pub struct QuestSubtabButton(pub QuestSubtab);
 /// Tracking checkbox on an active quest row.
-/// `tracked` mirrors the journal when the list is rebuilt;
-/// clicking toggles the journal, whose revision bump rebuilds the rows.
+/// `tracked` mirrors the journal and is refreshed in place after journal
+/// changes.
 #[derive(Component)]
 pub struct QuestTrackToggle {
     pub id: QuestId,
     pub tracked: bool,
 }
+#[derive(Component, Default)]
+struct QuestList {
+    rows: Vec<(QuestId, QuestRowHandle)>,
+    subtab: Option<QuestSubtab>,
+    journal_revision: Option<u64>,
+    session_generation: Option<u64>,
+}
+struct QuestRowHandle {
+    root: Entity,
+    toggle: Option<Entity>,
+}
+#[derive(Resource, Default)]
+struct QuestSessionGeneration(u64);
 #[derive(Component)]
-struct QuestList;
+struct QuestEmptyMessage;
+#[derive(Component)]
+struct QuestToggleMark;
 #[derive(Component)]
 struct QuestDetails;
 #[derive(Component, Clone, PartialEq, Eq)]
@@ -99,12 +114,14 @@ impl Plugin for QuestUiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<QuestSelection>()
             .init_resource::<QuestSubtab>()
+            .init_resource::<QuestSessionGeneration>()
             .add_observer(reset_on_session_reset)
             .add_systems(
                 Update,
                 (
                     reset_on_open,
                     cycle_subtab,
+                    refresh_membership,
                     navigate,
                     sync,
                     refresh_quest_counts,
@@ -147,7 +164,21 @@ pub(crate) fn spawn(page: &mut ChildSpawnerCommands) {
             ..default()
         })
         .with_children(|panes| {
-            panes.spawn((QuestList, scroll_pane(MenuTab::Quest, percent(32))));
+            panes
+                .spawn((
+                    QuestList::default(),
+                    scroll_pane(MenuTab::Quest, percent(32)),
+                ))
+                .with_child((
+                    QuestEmptyMessage,
+                    Node {
+                        display: Display::None,
+                        ..default()
+                    },
+                    Text::new("None"),
+                    text_style(15.0),
+                    Pickable::IGNORE,
+                ));
             panes.spawn((QuestDetails, scroll_pane(MenuTab::Quest, percent(68))));
         });
     });
@@ -158,9 +189,11 @@ fn reset_on_session_reset(
     _reset: On<SessionReset>,
     mut selection: ResMut<QuestSelection>,
     mut subtab: ResMut<QuestSubtab>,
+    mut session: ResMut<QuestSessionGeneration>,
 ) {
     *selection = QuestSelection::default();
     subtab.set_if_neq(QuestSubtab::default());
+    session.0 = session.0.wrapping_add(1);
 }
 
 /// The quest log always opens on the Active subtab.
@@ -190,8 +223,73 @@ fn cycle_subtab(
     subtab.set_if_neq(subtab.step(direction));
 }
 
-/// Navigate visible quests with MenuUp/MenuDown and toggle tracking on the
-/// selected active quest with MenuAction.
+/// Reconcile the ordered quest IDs before input navigation reads the list.
+fn refresh_membership(
+    mut commands: Commands,
+    menu: Res<PlayerMenu>,
+    journal: Res<QuestJournal>,
+    subtab: Res<QuestSubtab>,
+    session: Res<QuestSessionGeneration>,
+    mut selection: ResMut<QuestSelection>,
+    mut lists: Query<(Entity, &mut QuestList, &Children)>,
+    empty_messages: Query<(), With<QuestEmptyMessage>>,
+    mut empty_nodes: Query<&mut Node, With<QuestEmptyMessage>>,
+) {
+    let Ok((entity, mut list, children)) = lists.single_mut() else {
+        return;
+    };
+    let opened = menu.is_changed() && menu.is_on(MenuTab::Quest);
+    let membership_changed = opened
+        || list.subtab != Some(*subtab)
+        || list.journal_revision != Some(journal.revision())
+        || list.session_generation != Some(session.0)
+        || journal.is_changed();
+    if !membership_changed {
+        return;
+    }
+
+    let desired: Vec<_> = journal
+        .entries()
+        .filter(|(_, progress)| progress.status() == subtab.status())
+        .map(|(quest, _)| quest.id)
+        .collect();
+    let next_selection = selection
+        .0
+        .filter(|id| desired.contains(id))
+        .or_else(|| desired.first().copied());
+    if selection.0 != next_selection {
+        selection.0 = next_selection;
+    }
+
+    let fixed_children: Vec<_> = children
+        .iter()
+        .filter(|child| empty_messages.get(*child).is_ok())
+        .collect();
+    if let Some(empty) = fixed_children.first()
+        && let Ok(mut node) = empty_nodes.get_mut(*empty)
+    {
+        node.display = if desired.is_empty() {
+            Display::Flex
+        } else {
+            Display::None
+        };
+    }
+    sync_rows(
+        &mut commands,
+        entity,
+        &mut list.rows,
+        desired,
+        fixed_children,
+        |commands, id| spawn_quest_row(commands, id, selection.0, &journal),
+        |handle| handle.root,
+    );
+    list.subtab = Some(*subtab);
+    list.journal_revision = Some(journal.revision());
+    list.session_generation = Some(session.0);
+}
+
+/// Navigate the retained quest IDs with MenuUp/MenuDown and toggle tracking
+/// on the selected active quest with MenuAction.
 fn navigate(
     menu: Res<PlayerMenu>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -200,7 +298,12 @@ fn navigate(
     mut selection: ResMut<QuestSelection>,
     mut journal: ResMut<QuestJournal>,
     rows: Query<(&QuestRow, &ComputedNode, &UiGlobalTransform), Without<QuestList>>,
-    mut list: Query<(&ComputedNode, &UiGlobalTransform, &mut ScrollPosition), With<QuestList>>,
+    mut list: Query<(
+        &QuestList,
+        &ComputedNode,
+        &UiGlobalTransform,
+        &mut ScrollPosition,
+    )>,
 ) {
     if !menu.accepts(MenuTab::Quest) {
         return;
@@ -210,87 +313,65 @@ fn navigate(
     if direction == 0 && !action {
         return;
     }
-    let visible = visible_entries(&journal, *subtab);
-    if visible.is_empty() {
+    let Ok((list, list_node, list_transform, mut position)) = list.single_mut() else {
+        return;
+    };
+    if list.rows.is_empty() {
         return;
     }
     if direction != 0 {
         let current = selection
             .0
-            .and_then(|id| visible.iter().position(|(quest, _)| quest.id == id))
+            .and_then(|id| list.rows.iter().position(|(quest, _)| *quest == id))
             .unwrap_or(0);
         let index = isize::try_from(current).expect("quest index fits in isize");
-        let len = isize::try_from(visible.len()).expect("quest count fits in isize");
+        let len = isize::try_from(list.rows.len()).expect("quest count fits in isize");
         let next = usize::try_from((index + direction).rem_euclid(len))
             .expect("wrapped quest index is non-negative");
-        let next_id = visible[next].0.id;
+        let next_id = list.rows[next].0;
         if selection.0 != Some(next_id) {
             selection.0 = Some(next_id);
         }
-        if let Some((_, node, transform)) = rows.iter().find(|(row, _, _)| row.id == next_id)
-            && let Ok((list_node, list_transform, mut position)) = list.single_mut()
-        {
+        if let Some((_, node, transform)) = rows.iter().find(|(row, _, _)| row.id == next_id) {
             scroll_row_into_view(list_node, list_transform, &mut position, node, transform);
         }
     }
     if action
         && *subtab == QuestSubtab::Active
         && let Some(id) = selection.0
-        && visible.iter().any(|(quest, _)| quest.id == id)
     {
         journal.toggle_tracked(id);
     }
 }
 
-/// Quests of the current subtab in catalog order.
-fn visible_entries(
-    journal: &QuestJournal,
-    subtab: QuestSubtab,
-) -> Vec<(&QuestDefinition, &QuestProgress)> {
-    let mut entries: Vec<_> = journal.entries().collect();
-    entries.sort_by_key(|(_, progress)| progress.status());
-    entries
-        .into_iter()
-        .filter(|(_, progress)| progress.status() == subtab.status())
-        .collect()
-}
-
-fn rebuild_list(
+fn spawn_quest_row(
     commands: &mut Commands,
-    entity: Entity,
-    children: Option<&Children>,
-    visible: &[(&QuestDefinition, &QuestProgress)],
-    selection: &QuestSelection,
+    id: &QuestId,
+    selected: Option<QuestId>,
     journal: &QuestJournal,
-) {
-    clear(commands, children);
-    commands.entity(entity).with_children(|list| {
-        if visible.is_empty() {
-            list.spawn((Text::new("None"), text_style(15.0), Pickable::IGNORE));
+) -> QuestRowHandle {
+    let (quest, progress) = journal
+        .entries()
+        .find(|(quest, _)| quest.id == *id)
+        .expect("desired quest ID belongs to the journal");
+    let status = progress.status();
+    let mut toggle = None;
+    let mut row = commands.spawn((button(), QuestRow { id: *id, status }));
+    row.insert(row_background(selected == Some(*id)));
+    let root = row.id();
+    row.observe(select).with_children(|children| {
+        if status == QuestStatus::Active {
+            toggle = Some(spawn_track_toggle(children, *id, journal.is_tracked(*id)));
         }
-        for (quest, progress) in visible {
-            let background = row_background(selection.0.as_ref() == Some(&quest.id));
-            let mut row = list.spawn((
-                button(),
-                QuestRow {
-                    id: quest.id,
-                    status: progress.status(),
-                },
-            ));
-            row.insert(background).observe(select).with_children(|row| {
-                if progress.status() == QuestStatus::Active {
-                    spawn_track_toggle(row, quest.id, journal.is_tracked(quest.id));
-                }
-                row.spawn((Text::new(&quest.title), text_style(17.0), Pickable::IGNORE));
-            });
-        }
+        children.spawn((Text::new(&quest.title), text_style(17.0), Pickable::IGNORE));
     });
+    QuestRowHandle { root, toggle }
 }
 
 /// A checkbox showing one active quest's tracked state.
-/// Only active rows spawn one; completed and failed rows stay free of
-/// tracking controls.
-fn spawn_track_toggle(parent: &mut ChildSpawnerCommands, id: QuestId, tracked: bool) {
+/// Only active rows get a checkbox; its mark stays on the entity and changes
+/// with the journal state.
+fn spawn_track_toggle(parent: &mut ChildSpawnerCommands, id: QuestId, tracked: bool) -> Entity {
     let mut toggle = parent.spawn((
         QuestTrackToggle { id, tracked },
         Node {
@@ -311,51 +392,51 @@ fn spawn_track_toggle(parent: &mut ChildSpawnerCommands, id: QuestId, tracked: b
             MENU_IDLE_BORDER
         }),
     ));
-    toggle.observe(toggle_tracking);
-    if tracked {
-        toggle.with_child((Text::new("X"), text_style(15.0), Pickable::IGNORE));
-    }
+    let entity = toggle.id();
+    toggle.observe(toggle_tracking).with_child((
+        QuestToggleMark,
+        Text::new(if tracked { "X" } else { "" }),
+        text_style(15.0),
+        Pickable::IGNORE,
+    ));
+    entity
 }
 
 fn sync(
     mut commands: Commands,
     journal: Res<QuestJournal>,
     subtab: Res<QuestSubtab>,
-    mut selection: ResMut<QuestSelection>,
-    list: Query<(Entity, Option<&Children>), With<QuestList>>,
+    session: Res<QuestSessionGeneration>,
+    selection: Res<QuestSelection>,
+    list: Query<&QuestList>,
     mut details: Query<(Entity, Option<&Children>, &mut ScrollPosition), With<QuestDetails>>,
-    mut rows: Query<(&QuestRow, &mut BackgroundColor), Without<QuestSubtabButton>>,
-    mut buttons: Query<(&QuestSubtabButton, &mut BackgroundColor)>,
+    mut rows: Query<
+        (&QuestRow, &mut BackgroundColor),
+        (Without<QuestSubtabButton>, Without<QuestTrackToggle>),
+    >,
+    mut buttons: Query<(&QuestSubtabButton, &mut BackgroundColor), Without<QuestTrackToggle>>,
+    mut toggles: Query<(
+        &mut QuestTrackToggle,
+        &mut BackgroundColor,
+        &mut BorderColor,
+        &Children,
+    )>,
+    mut marks: Query<&mut Text, With<QuestToggleMark>>,
     mut previous: Local<Option<QuestId>>,
     mut seen_journal: Local<Option<u64>>,
+    mut seen_session: Local<Option<u64>>,
+    mut seen_subtab: Local<Option<QuestSubtab>>,
 ) {
-    let journal_changed = *seen_journal != Some(journal.revision());
-    if subtab.is_changed() {
+    let journal_changed = *seen_journal != Some(journal.revision()) || journal.is_changed();
+    let session_changed = *seen_session != Some(session.0);
+    let subtab_changed = *seen_subtab != Some(*subtab) || subtab.is_changed();
+    if subtab_changed {
         for (button, mut background) in &mut buttons {
             background.set_if_neq(row_background(button.0 == *subtab));
         }
     }
-    if !(selection.is_changed() || journal_changed || subtab.is_changed()) {
-        return;
-    }
-    let visible = visible_entries(&journal, *subtab);
-    if !visible
-        .iter()
-        .any(|(quest, _)| Some(&quest.id) == selection.0.as_ref())
-    {
-        selection.0 = visible.first().map(|(quest, _)| quest.id);
-    }
-    if (journal_changed || subtab.is_changed())
-        && let Ok((entity, children)) = list.single()
-    {
-        rebuild_list(
-            &mut commands,
-            entity,
-            children,
-            &visible,
-            &selection,
-            &journal,
-        );
+    if journal_changed && let Ok(list) = list.single() {
+        sync_tracking_toggles(&list, &journal, &mut toggles, &mut marks);
     }
     let selection_changed = *previous != selection.0;
     if selection_changed {
@@ -364,7 +445,10 @@ fn sync(
         }
         previous.clone_from(&selection.0);
     }
-    if !(selection_changed || journal_changed || subtab.is_changed()) {
+    if !(selection_changed || journal_changed || subtab_changed || session_changed) {
+        *seen_journal = Some(journal.revision());
+        *seen_session = Some(session.0);
+        *seen_subtab = Some(*subtab);
         return;
     }
     if let Ok((entity, children, mut scroll)) = details.single_mut() {
@@ -373,10 +457,9 @@ fn sync(
             scroll.0 = Vec2::ZERO;
         }
         commands.entity(entity).with_children(|details| {
-            if let Some((quest, progress)) = visible
-                .iter()
-                .find(|(quest, _)| Some(&quest.id) == selection.0.as_ref())
-            {
+            if let Some((quest, progress)) = journal.entries().find(|(quest, progress)| {
+                Some(quest.id) == selection.0 && progress.status() == subtab.status()
+            }) {
                 details.spawn((Text::new(&quest.title), text_style(23.0)));
                 details.spawn((Text::new(&quest.summary), text_style(17.0)));
                 if !matches!(progress.outcome, QuestOutcome::Failed(_)) {
@@ -446,6 +529,49 @@ fn sync(
         });
     }
     *seen_journal = Some(journal.revision());
+    *seen_session = Some(session.0);
+    *seen_subtab = Some(*subtab);
+}
+
+fn sync_tracking_toggles(
+    list: &QuestList,
+    journal: &QuestJournal,
+    toggles: &mut Query<(
+        &mut QuestTrackToggle,
+        &mut BackgroundColor,
+        &mut BorderColor,
+        &Children,
+    )>,
+    marks: &mut Query<&mut Text, With<QuestToggleMark>>,
+) {
+    for (id, handle) in &list.rows {
+        let Some(entity) = handle.toggle else {
+            continue;
+        };
+        let tracked = journal.is_tracked(*id);
+        let Ok((mut toggle, mut background, mut border, children)) = toggles.get_mut(entity) else {
+            continue;
+        };
+        if toggle.tracked == tracked {
+            continue;
+        }
+        toggle.tracked = tracked;
+        background.set_if_neq(BackgroundColor(if tracked {
+            SELECTED
+        } else {
+            Color::NONE
+        }));
+        border.set_if_neq(BorderColor::all(if tracked {
+            MENU_SELECTED_BORDER
+        } else {
+            MENU_IDLE_BORDER
+        }));
+        for child in children {
+            if let Ok(mut mark) = marks.get_mut(*child) {
+                mark.set_if_neq(Text::new(if tracked { "X" } else { "" }));
+            }
+        }
+    }
 }
 
 fn refresh_quest_counts(
@@ -484,11 +610,15 @@ fn select(
     click: On<PointerClick>,
     rows: Query<&QuestRow>,
     menu: Res<PlayerMenu>,
+    subtab: Res<QuestSubtab>,
+    journal: Res<QuestJournal>,
     mut selection: ResMut<QuestSelection>,
 ) {
     if menu.accepts(MenuTab::Quest)
         && click.button == PointerButton::Primary
         && let Ok(row) = rows.get(click.entity)
+        && row.status == subtab.status()
+        && journal.status(row.id) == Some(row.status)
     {
         selection.0 = Some(row.id);
     }
@@ -502,6 +632,7 @@ fn toggle_tracking(
     mut click: On<PointerClick>,
     toggles: Query<&QuestTrackToggle>,
     menu: Res<PlayerMenu>,
+    subtab: Res<QuestSubtab>,
     mut journal: ResMut<QuestJournal>,
 ) {
     if click.button != PointerButton::Primary || !menu.accepts(MenuTab::Quest) {
@@ -510,6 +641,9 @@ fn toggle_tracking(
     let Ok(toggle) = toggles.get(click.entity) else {
         return;
     };
+    if *subtab != QuestSubtab::Active || journal.status(toggle.id) != Some(QuestStatus::Active) {
+        return;
+    }
     click.propagate(false);
     let id = toggle.id;
     journal.toggle_tracked(id);
@@ -538,8 +672,8 @@ mod tests {
         player::{Player, PlayerWorldExt as _},
         quest::{
             CONTAIN_THE_HUSHCAPS, CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE, FactId, LAST_LIGHT,
-            OLD_RELAY, QuestAction, RELIGHT_BEACON, REST_BEFORE_THE_RELAY, WORM_NEST, test_facts,
-            test_journal,
+            OLD_RELAY, QuestAction, RELIGHT_BEACON, REST_BEFORE_THE_RELAY, WORM_NEST,
+            restore_test_journal, test_facts, test_journal,
         },
     };
     use std::collections::BTreeMap;
@@ -682,6 +816,23 @@ mod tests {
             .expect("the quest must have a tracking checkbox")
     }
 
+    fn toggle_mark(app: &mut App, id: QuestId) -> String {
+        let world = app.world_mut();
+        let child = {
+            let mut query = world.query::<(&QuestTrackToggle, &Children)>();
+            query
+                .iter(world)
+                .find(|(toggle, _)| toggle.id == id)
+                .and_then(|(_, children)| children.iter().next())
+                .expect("the quest checkbox has a mark child")
+        };
+        world
+            .get::<Text>(child)
+            .expect("the checkbox mark has text")
+            .0
+            .clone()
+    }
+
     fn tracked_ids(app: &App) -> Vec<QuestId> {
         app.world()
             .resource::<QuestJournal>()
@@ -817,7 +968,7 @@ mod tests {
     }
 
     #[test]
-    fn recording_through_the_bypass_rebuilds_the_rows_and_details() {
+    fn recording_through_the_bypass_refreshes_the_rows_and_details() {
         let mut app = quest_log_app(test_journal());
         assert_eq!(rows(&mut app), [(LAST_LIGHT, QuestStatus::Active)]);
 
@@ -838,6 +989,49 @@ mod tests {
                 .expect("shipped fact");
         }
         app.update();
+        assert_eq!(
+            rows(&mut app),
+            [
+                (OLD_RELAY, QuestStatus::Active),
+                (REST_BEFORE_THE_RELAY, QuestStatus::Active),
+            ]
+        );
+        assert_eq!(selection(&app), Some(OLD_RELAY));
+
+        // Completing the selected relay quest removes it from Active and
+        // keeps the remaining active quest selected after another bypassed
+        // journal update.
+        {
+            let mut journal = app.world_mut().resource_mut::<QuestJournal>();
+            for action in [
+                QuestAction::EnteredRelay,
+                QuestAction::OpenedArchiveGate,
+                QuestAction::ReadSurveyLog,
+            ] {
+                journal.bypass_change_detection().record(action);
+            }
+        }
+        app.update();
+        assert_eq!(
+            rows(&mut app),
+            [(REST_BEFORE_THE_RELAY, QuestStatus::Active)]
+        );
+        assert_eq!(selection(&app), Some(REST_BEFORE_THE_RELAY));
+    }
+
+    #[test]
+    fn session_replacement_refreshes_equal_revision_journals() {
+        let current = restore_test_journal(&test_journal().snapshot());
+        let replacement = restore_test_journal(&three_status_journal().snapshot());
+        assert_eq!(current.revision(), replacement.revision());
+
+        let mut app = quest_log_app(current);
+        assert_eq!(rows(&mut app), [(LAST_LIGHT, QuestStatus::Active)]);
+
+        app.world_mut().trigger(SessionReset);
+        app.insert_resource(replacement);
+        app.update();
+
         assert_eq!(
             rows(&mut app),
             [
@@ -905,7 +1099,9 @@ mod tests {
         click_toggle(&mut app, REST_BEFORE_THE_RELAY);
         assert!(!journal_is_tracked(&app, REST_BEFORE_THE_RELAY));
         assert!(!toggle_state(&mut app, REST_BEFORE_THE_RELAY));
+        assert_eq!(toggle_mark(&mut app, REST_BEFORE_THE_RELAY), "");
         assert!(journal_is_tracked(&app, OLD_RELAY));
+        assert_eq!(toggle_mark(&mut app, OLD_RELAY), "X");
         assert_eq!(selection(&app), Some(OLD_RELAY));
         assert_eq!(details_texts(&mut app), details_before);
 
@@ -918,6 +1114,7 @@ mod tests {
         click_toggle(&mut app, REST_BEFORE_THE_RELAY);
         assert!(journal_is_tracked(&app, REST_BEFORE_THE_RELAY));
         assert!(toggle_state(&mut app, REST_BEFORE_THE_RELAY));
+        assert_eq!(toggle_mark(&mut app, REST_BEFORE_THE_RELAY), "X");
         assert_eq!(selection(&app), Some(OLD_RELAY));
         assert_eq!(details_texts(&mut app), details_before);
 
@@ -925,6 +1122,7 @@ mod tests {
         click_toggle(&mut app, OLD_RELAY);
         assert!(!journal_is_tracked(&app, OLD_RELAY));
         assert!(!toggle_state(&mut app, OLD_RELAY));
+        assert_eq!(toggle_mark(&mut app, OLD_RELAY), "");
         assert_eq!(selection(&app), Some(OLD_RELAY));
         assert_eq!(details_texts(&mut app), details_before);
 
@@ -1025,10 +1223,12 @@ mod tests {
             !toggle_state(&mut app, WORM_NEST),
             "the evicted row unchecks"
         );
+        assert_eq!(toggle_mark(&mut app, WORM_NEST), "");
         assert!(
             toggle_state(&mut app, CONTAIN_THE_HUSHCAPS),
             "the new row checks"
         );
+        assert_eq!(toggle_mark(&mut app, CONTAIN_THE_HUSHCAPS), "X");
         assert_eq!(selection(&app), Some(OLD_RELAY));
     }
 
