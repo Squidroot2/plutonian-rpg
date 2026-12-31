@@ -8,8 +8,8 @@
 
 use bevy::prelude::*;
 
-/// Visual scene for the Crossing Inn cellar interior.
-pub const INN_CELLAR_MODEL: &str = "models/inn_cellar.glb";
+pub use plutonian_asset_contracts::models::INN_CELLAR_MODEL;
+
 /// Simplified static collision companion paired with [`INN_CELLAR_MODEL`].
 pub const INN_CELLAR_COLLISION_MODEL: &str = "models/inn_cellar_collision.glb";
 

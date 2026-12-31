@@ -1,14 +1,13 @@
 use super::{Failures, Model, Node, expectations::*, geometry::world_bounds};
 use glam::Vec3;
-use plutonian_asset_contracts::models::{OUTPOST_COLLISION_MODEL, OUTPOST_MODEL};
+use plutonian_asset_contracts::{
+    geometry::{PLAYER_COLLIDER_LENGTH, PLAYER_GROUND_OFFSET, PLUTONIAN_COLLIDER_RADIUS_M},
+    models::{OUTPOST_COLLISION_MODEL, OUTPOST_MODEL, SKY_NODE_NAMES},
+};
 use plutonian_content::{AreaId, Areas};
-use plutonian_game::runtime::{
-    crossing::{
-        DEAD_GLASS_PREFIX, FLATS_MODEL, GATE_ENTITY_NAME, GATE_MODEL, GATE_SIZE,
-        REPAIRABLE_WAYSTONES, SPENT_CELL_PREFIX, VELLIK_LEGS, VELLIK_MODEL, WAGON_MODEL,
-        WAGON_WHEEL_PREFIX,
-    },
-    world::SKY_NODE_NAMES,
+use plutonian_game::runtime::crossing::{
+    DEAD_GLASS_PREFIX, FLATS_MODEL, GATE_ENTITY_NAME, GATE_MODEL, GATE_SIZE, REPAIRABLE_WAYSTONES,
+    SPENT_CELL_PREFIX, VELLIK_LEGS, VELLIK_MODEL, WAGON_MODEL, WAGON_WHEEL_PREFIX,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -136,9 +135,6 @@ fn check_landings(areas: &Areas, models: &Models, failures: &mut Failures) {
     // the player capsule to stand clear of the destination collision.
     const PROBE_RANGE_M: f32 = 6.0;
     const MIN_WALKABLE_NORMAL_Y: f32 = 0.65;
-    use plutonian_game::runtime::player::{
-        PLAYER_COLLIDER_LENGTH, PLAYER_GROUND_OFFSET, PLUTONIAN_COLLIDER_RADIUS_M,
-    };
     for route in areas.resolved_transitions() {
         let Some(definition) = areas.get(route.destination) else {
             continue;
@@ -649,9 +645,6 @@ mod landing_tests {
 
     #[test]
     fn capsule_clearance_rejects_floor_level_wall_and_low_ceiling() {
-        use plutonian_game::runtime::player::{
-            PLAYER_COLLIDER_LENGTH, PLAYER_GROUND_OFFSET, PLUTONIAN_COLLIDER_RADIUS_M,
-        };
         let landing = Vec3::new(0.0, 3.0, 0.0);
         let mut with_wall = quad(0.0, 4.0);
         // Wall standing on the floor straight through the landing point.

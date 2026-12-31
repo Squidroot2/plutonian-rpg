@@ -21,6 +21,10 @@ use az::CheckedAs;
 use bevy::prelude::*;
 use std::time::Duration;
 
+pub use plutonian_asset_contracts::geometry::{
+    PLAYER_COLLIDER_LENGTH, PLAYER_GROUND_OFFSET, PLUTONIAN_COLLIDER_RADIUS_M,
+};
+
 impl Player {
     fn launch(&mut self, speed: f32) {
         self.velocity.y = speed;
@@ -144,11 +148,6 @@ impl Player {
     }
 }
 
-/// Collision radius shared by every Plutonian, whatever their appearance,
-/// and by the `Humanoid` navigation mesh.
-pub const PLUTONIAN_COLLIDER_RADIUS_M: f32 = 0.32;
-pub const PLAYER_COLLIDER_LENGTH: f32 = 1.15;
-pub const PLAYER_GROUND_OFFSET: f32 = 0.905;
 pub(super) const PLAYER_HIT_PROTECTION_SECONDS: f32 = 0.75;
 pub const DODGE_KEY: KeyCode = KeyCode::ControlLeft;
 const DODGE_LAUNCH_SPEED: f32 = 1.7;

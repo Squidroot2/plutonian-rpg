@@ -11,10 +11,7 @@ use crate::{
 };
 use bevy::prelude::*;
 
-/// Visual scene for the pass, ridge, abbey, Fellow's trail, and hunting camp.
-pub const CLARA_ABBEY_MODEL: &str = "models/clara_abbey.glb";
-/// Visual scene for the pass mouth behind the Crossing Inn, in world coordinates.
-pub const CLARA_PASS_MODEL: &str = "models/clara_pass.glb";
+pub use plutonian_asset_contracts::models::{CLARA_ABBEY_MODEL, CLARA_PASS_MODEL};
 
 /// Foot of the cleft in the Nivalis Basin pass, south of the Crossing Inn.
 pub const PASS_MOUTH: Vec3 = Vec3::new(-110.0, -1.46, 529.2);

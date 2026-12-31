@@ -10,3 +10,17 @@ pub const CRYSTAL_BOLT_MODEL: &str = "models/crystal_bolt.glb";
 pub const RIME_BOLT_MODEL: &str = "models/rime_bolt.glb";
 pub const CRYSTAL_LANCE_MODEL: &str = "models/crystal_lance.glb";
 pub const FROST_PULSE_MODEL: &str = "models/frost_pulse.glb";
+
+/// Visual scene for the pass, ridge, abbey, Fellow's trail, and hunting camp.
+pub const CLARA_ABBEY_MODEL: &str = "models/clara_abbey.glb";
+/// Visual scene for the pass mouth behind the Crossing Inn, in world coordinates.
+pub const CLARA_PASS_MODEL: &str = "models/clara_pass.glb";
+/// Visual scene for the approach, camp, haul trail, and snare site.
+pub const TRAPPER_RIDGE_MODEL: &str = "models/trapper_ridge.glb";
+/// Visual scene for the pass mouth east of the Crossing Inn, in world coordinates.
+pub const TRAPPER_PASS_MODEL: &str = "models/trapper_pass.glb";
+/// Visual scene for the Crossing Inn cellar interior.
+pub const INN_CELLAR_MODEL: &str = "models/inn_cellar.glb";
+
+/// Node names a backdrop model must supply for the night sky.
+pub const SKY_NODE_NAMES: [&str; 2] = ["Polar night", "Charon"];
