@@ -1922,6 +1922,13 @@ mod tests {
                     );
                     assert_eq!(context.journal.revision(), revision);
                     assert_eq!(context.scrip.get(), 0);
+
+                    // Retrying the refused selection once it can apply commits it.
+                    assert!(context.inventory.add(ItemKind::Scrap, 1, &items));
+                    choose!("trade_scrap");
+                    assert!(context.journal.has_fact(crate::quest::TALKED_TO_NEMI));
+                    assert!(context.journal.revision() > revision);
+                    assert_eq!(context.inventory.count(ItemKind::HealManual), 1);
                 },
             )
             .expect("dialogue system runs");

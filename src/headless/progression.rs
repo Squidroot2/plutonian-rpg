@@ -1953,6 +1953,7 @@ fn quest_transition_banners_fire_once_across_dialogue_world_failure_and_save_rel
         &mut app,
         &[(REST_BEFORE_THE_RELAY, QuestTransitionKind::Completed)],
     );
+    let checkpoint_xp = *app.world().actor_data::<Experience>();
 
     // 5. Non-dialogue failure via guard hostility.
     app.world_mut()
@@ -1972,6 +1973,11 @@ fn quest_transition_banners_fire_once_across_dialogue_world_failure_and_save_rel
     assert!(
         app.world().resource::<RecordedTransitions>().0.is_empty(),
         "reloading a checkpoint must not re-fire quest transitions"
+    );
+    assert_eq!(
+        *app.world().actor_data::<Experience>(),
+        checkpoint_xp,
+        "reloading a checkpoint must not repay quest rewards"
     );
     assert!(app.world().resource::<QuestBannerQueue>().is_empty());
     assert_eq!(

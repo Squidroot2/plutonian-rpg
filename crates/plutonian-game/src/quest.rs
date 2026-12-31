@@ -2323,6 +2323,7 @@ mod tests {
         );
         journal.record_event(greeting);
         journal.record_fact(fact);
+        assert!(journal.holds(&remembered) && journal.has_fact(fact));
         journal.record(QuestAction::CaravanArrived);
         let saved = journal.snapshot();
         let mut journal = QuestJournal::from_snapshot(
@@ -2351,8 +2352,12 @@ mod tests {
             journal.take_completion_xp(),
             journal.completion_reward(id).expect("fixture reward")
         );
+        journal.take_transitions();
+        let revision = journal.revision();
         journal.record_fact(fact);
+        assert_eq!(journal.revision(), revision);
         assert_eq!(journal.take_completion_xp(), 0);
+        assert!(journal.pending_transitions().is_empty());
 
         for (fact_key, npc_key, expected) in [
             ("unknown_fact", "ilo", "Unknown fact unknown_fact"),
@@ -3677,6 +3682,17 @@ mod tests {
             .expect("fixture quest")
     }
 
+    fn credited_objective_ids(journal: &QuestJournal, id: QuestId) -> Vec<&str> {
+        let objectives = &quest_in(journal, id).objectives;
+        let mut credited: Vec<&str> = journal.progress[&id]
+            .completed
+            .iter()
+            .map(|&index| objectives[index].id.as_str())
+            .collect();
+        credited.sort_unstable();
+        credited
+    }
+
     fn active_objective_id(journal: &QuestJournal, id: QuestId) -> &str {
         match &journal.progress[&id].outcome {
             QuestOutcome::Active(index) => quest_in(journal, id).objectives[*index].id.as_str(),
@@ -3732,12 +3748,11 @@ mod tests {
         journal.record(QuestAction::RecoveredCore);
         assert_eq!(journal.status(id), Some(QuestStatus::Active));
         assert_eq!(active_objective_id(&journal, id), "step");
-        let credited: Vec<&str> = journal.progress[&id]
-            .completed
-            .iter()
-            .map(|&index| quest_in(&journal, id).objectives[index].id.as_str())
-            .collect();
-        assert_eq!(credited, ["recover"], "recover credited before activation");
+        assert_eq!(
+            credited_objective_ids(&journal, id),
+            ["recover"],
+            "recover credited before activation"
+        );
         journal.record_fact(crate::quest::TALKED_TO_NEMI);
         assert_eq!(
             active_objective_id(&journal, id),
@@ -4192,6 +4207,111 @@ mod tests {
                     credit_early: false,
                 }],
             }],
+        }
+    }
+
+    #[test]
+    fn a_one_drain_chain_settles_the_same_way_in_any_definition_order() {
+        let chain = [
+            defeat_fixture_quest(
+                "chain_opener",
+                r#"Predicate(HasFact("chain_opened"))"#,
+                r#"(id: "prep", title: "Open", directions: "Go.",
+                    transitions: [(when: Predicate(HasFact("chain_opened")), to: Complete)])"#,
+            ),
+            // Both of the first objective's edges hold at once.
+            defeat_fixture_quest(
+                "chain_follower",
+                r#"Predicate(QuestCompleted("chain_opener"))"#,
+                r#"(id: "prep", title: "Choose", directions: "Go.", transitions: [
+                        (when: Predicate(HasFact("chain_opened")), to: Objective("wait")),
+                        (when: Predicate(QuestCompleted("chain_opener")), to: Fail("Later edge")),
+                    ]),
+                   (id: "wait", title: "Wait", directions: "Go.",
+                    transitions: [(when: Action(RanToBeacon), to: Objective("recall"))]),
+                   (id: "recall", title: "Recall", directions: "Go.",
+                    transitions: [(when: Predicate(HasFact("chain_opened")), to: Complete,
+                        credit_early: true)])"#,
+            ),
+            defeat_fixture_quest(
+                "chain_sibling",
+                r#"Predicate(QuestCompleted("chain_opener"))"#,
+                r#"(id: "prep", title: "Stay", directions: "Go.",
+                    transitions: [(when: Action(RanToBeacon), to: Complete)])"#,
+            ),
+        ];
+        let [opener, follower, sibling] = [0, 1, 2].map(|index: usize| chain[index].id);
+        let fact = FactId::new("chain_opened");
+        let mut facts: FactCatalog = crate::content::composition::shipped();
+        facts.append(
+            ron::from_str(r#"[(id: "chain_opened", description: "The chain opened.")]"#)
+                .expect("fixture fact parses"),
+        );
+        facts.validate_assembled().expect("fixture facts validate");
+
+        for order in [
+            [0, 1, 2],
+            [0, 2, 1],
+            [1, 0, 2],
+            [1, 2, 0],
+            [2, 0, 1],
+            [2, 1, 0],
+        ] {
+            let mut journal = fixture_journal(order.map(|index| chain[index].clone()).to_vec());
+            journal
+                .record_declared_fact(&facts, fact)
+                .expect("declared fact");
+
+            assert_eq!(journal.status(opener), Some(QuestStatus::Completed));
+            assert_eq!(journal.status(follower), Some(QuestStatus::Active));
+            assert_eq!(journal.status(sibling), Some(QuestStatus::Active));
+            assert_eq!(journal.current_objective(follower), Some("wait"));
+            assert_eq!(
+                credited_objective_ids(&journal, follower),
+                ["prep", "recall"],
+                "{order:?}"
+            );
+            assert_eq!(journal.take_completion_xp(), 10);
+
+            // Starts from one pass are announced and tracked in definition order.
+            let survivors: Vec<QuestId> = order
+                .iter()
+                .map(|&index| chain[index].id)
+                .filter(|&id| id != opener)
+                .collect();
+            let transitions: Vec<_> = journal
+                .take_transitions()
+                .into_iter()
+                .map(|transition| (transition.quest_id, transition.kind))
+                .collect();
+            let mut expected = vec![(opener, QuestTransitionKind::Completed)];
+            expected.extend(
+                survivors
+                    .iter()
+                    .map(|&id| (id, QuestTransitionKind::Started)),
+            );
+            assert_eq!(transitions, expected, "{order:?}");
+            let mut tracked = vec![LAST_LIGHT];
+            tracked.extend(survivors);
+            assert_eq!(journal.tracked_quests(), tracked, "{order:?}");
+
+            let mut restored = QuestJournal::from_snapshot(
+                journal.catalog.clone(),
+                WorldLayout::Campaign,
+                &journal.snapshot(),
+                &crate::content::test_npcs(),
+                &facts,
+            )
+            .expect("settled chain restores");
+            assert!(restored.pending_transitions().is_empty());
+            assert_eq!(restored.take_completion_xp(), 0);
+            let revision = restored.revision();
+            restored
+                .record_declared_fact(&facts, fact)
+                .expect("declared fact");
+            assert_eq!(restored.revision(), revision);
+            assert_eq!(restored.take_completion_xp(), 0);
+            assert!(restored.pending_transitions().is_empty());
         }
     }
 
