@@ -5,8 +5,9 @@
 mod journal;
 #[cfg(test)]
 mod tests;
+mod tracking;
+mod transitions;
 
-pub use journal::{
-    MAX_TRACKED_QUESTS, QuestJournal, QuestOutcome, QuestProgress, QuestStatus, QuestTransition,
-    QuestTransitionKind, SavedJournal,
-};
+pub use journal::{QuestJournal, QuestOutcome, QuestProgress, QuestStatus, SavedJournal};
+pub use tracking::MAX_TRACKED_QUESTS;
+pub use transitions::{QuestTransition, QuestTransitionKind};

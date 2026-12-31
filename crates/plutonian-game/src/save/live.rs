@@ -701,7 +701,13 @@ fn restore_npc_entity(
     mode: LiveRestoreMode,
 ) {
     let dead = record.actor.dead();
-    let restore = npc_restore(
+    let hollis_freed = id == NpcId::Hollis
+        && world
+            .get_resource::<QuestJournal>()
+            .is_some_and(|journal| journal.has_fact(crate::clara_abbey::HOLLIS_FREED));
+    let settle_hollis =
+        hollis_freed && !dead && mode == LiveRestoreMode::Reentry && record.flee.is_calm();
+    let mut restore = npc_restore(
         &record.actor,
         id,
         &record.flee,
@@ -709,7 +715,26 @@ fn restore_npc_entity(
         regenerates,
         mode,
     );
+    if settle_hollis {
+        restore.pose = None;
+    }
     apply_actor_restore(world, entity, restore);
+    if settle_hollis {
+        if let Some(areas) = world.get_resource::<crate::content::Areas>() {
+            let post = crate::clara_abbey::hollis_abbey_post(areas);
+            if let Some(mut transform) = world.get_mut::<Transform>(entity) {
+                transform.translation = post;
+                transform.rotation =
+                    crate::terrain::ground_heading(crate::clara_abbey::HOLLIS_ABBEY_FACING);
+            }
+            if let Some(mut flee) = world.get_mut::<FleeState>(entity) {
+                flee.set_residence(post);
+            }
+        }
+        world
+            .entity_mut(entity)
+            .insert(crate::crossing::village::HomeboundSettled);
+    }
     let mut behaviors = crate::content::npc_hit_behaviors(world.resource::<Npcs>(), id);
     // An actor kept at its fresh pose also keeps its fresh, calm flight state.
     if restore.pose.is_some() {
@@ -784,6 +809,31 @@ fn restore_npc_entity(
             Homebound::restore(id, homebound),
             crate::crossing::village::travel(),
         ));
+    }
+    if id == NpcId::Hollis {
+        if dead {
+            world
+                .entity_mut(entity)
+                .remove::<crate::crossing::village::HomeboundSettled>();
+        } else if !settle_hollis
+            && let Some(homebound) = &record.homebound
+            && let Some(post) = world
+                .get_resource::<crate::content::Areas>()
+                .map(crate::clara_abbey::hollis_abbey_post)
+        {
+            world
+                .entity_mut(entity)
+                .remove::<crate::crossing::village::HomeboundSettled>()
+                .insert((
+                    Homebound::restore_at(
+                        AreaId::ClaraAbbey,
+                        post,
+                        crate::clara_abbey::HOLLIS_ABBEY_FACING,
+                        homebound,
+                    ),
+                    crate::crossing::village::travel(),
+                ));
+        }
     }
     if let Some(mut relevance) = world.get_mut::<crate::simulation_level::ActorRelevance>(entity) {
         *relevance = crate::simulation_level::ActorRelevance::active();
