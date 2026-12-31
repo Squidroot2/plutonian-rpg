@@ -33,6 +33,7 @@ unimplemented = "deny"
 debug_assert_with_mut_call = "deny"
 needless_borrow = "deny"
 unnecessary_operation = "deny"
+err_expect = "deny"
 
 [workspace.lints.rust]
 unused = { level = "warn", priority = -1 }
