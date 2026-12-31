@@ -30,6 +30,7 @@ mod guard_post;
 mod id;
 mod items;
 mod level;
+mod loading;
 mod loadout;
 mod locations;
 mod loot;
@@ -50,6 +51,7 @@ mod skills;
 mod statuses;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
+mod validation;
 mod world_rules;
 
 pub use appearance::{
@@ -106,6 +108,7 @@ pub use items::{
     WeaponStats,
 };
 pub use level::{Level, MAX_LEVEL};
+pub use loading::{LoadedCatalogs, SaveCatalogs, load_catalogs, load_catalogs_with_report};
 pub use loadout::{
     ActorRanks, GearEntry, LoadoutPlan, LoadoutRanks, StackPolicy, plan_loadout, plan_stock_stacks,
 };
@@ -157,6 +160,10 @@ pub use statuses::{
     Statuses, weapon_attack_kind,
 };
 
+pub use validation::{
+    CatalogSelection, SessionCatalogs, StoryCatalogs, VALIDATED_CATALOG_PATHS, ValidationCatalogs,
+    validate_catalogs, validate_session_catalogs, validate_story_catalogs,
+};
 pub use world_rules::{WorldBehavior, WorldRuleDefinition, WorldRuleId, WorldRules};
 
 /// What [`catalog_id!`] expands to; not part of the API.

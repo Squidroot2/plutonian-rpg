@@ -1,5 +1,6 @@
-use plutonian_game::content::{
-    Placements, VALIDATED_CATALOG_PATHS, catalog_relative_path, test_support::TempDataRoot,
+use plutonian_content::{
+    Entry, ModularCatalog, Placements, QuestCatalog, VALIDATED_CATALOG_PATHS,
+    catalog_relative_path, parse_entry, test_support::TempDataRoot,
 };
 use std::{fs, path::Path, process::Command};
 
@@ -147,18 +148,7 @@ fn late_modular_reference_failure_reports_no_success() {
         ]"#,
     )
     .expect("write probe quest module");
-    fs::write(
-        root.join("quests/catalog.quest.ron"),
-        r#"Modules([
-            "campaign.quest.ron",
-            "caravan.quest.ron",
-            "frontier.quest.ron",
-            "waystone_road.quest.ron",
-            "clara_abbey.quest.ron",
-            "validation_probe.quest.ron",
-        ])"#,
-    )
-    .expect("write quest manifest");
+    add_quest_module(root, "validation_probe.quest.ron");
     let output = Command::new(env!("CARGO_BIN_EXE_plutonian-validate"))
         .arg("--data-root")
         .arg(root)
@@ -175,4 +165,22 @@ fn late_modular_reference_failure_reports_no_success() {
     ] {
         assert!(stderr.contains(expected), "{stderr}");
     }
+}
+
+/// List one more module after those the shipped quest manifest names.
+fn add_quest_module(root: &Path, module: &str) {
+    let manifest = root.join(QuestCatalog::PATH);
+    let entry = fs::read(&manifest).expect("read quest manifest");
+    let Ok(Entry::Modules(paths)) = parse_entry::<QuestCatalog>(&entry) else {
+        panic!("the quest catalog lists modules");
+    };
+    let names: Vec<&str> = paths
+        .iter()
+        .map(|path| {
+            path.rsplit_once('/')
+                .map_or(path.as_str(), |(_, name)| name)
+        })
+        .chain([module])
+        .collect();
+    fs::write(manifest, format!("Modules({names:?})")).expect("write quest manifest");
 }

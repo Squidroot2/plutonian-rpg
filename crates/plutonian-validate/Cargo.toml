@@ -10,7 +10,7 @@ workspace = true
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
-plutonian-game = { path = "../plutonian-game" }
+plutonian-content = { path = "../plutonian-content" }
 
 [dev-dependencies]
-plutonian-game = { path = "../plutonian-game", features = ["test-support"] }
+plutonian-content = { path = "../plutonian-content", features = ["test-support"] }

@@ -3,8 +3,8 @@ use crate::{
     appearance::AppearanceModels,
     consumables::{BOMB_BURST_MODELS, BombVisuals},
     content::{
-        AppearancePiece, ContentId, Items, NpcId, Npcs, Placements, Recipes, SessionCatalogs,
-        Skills, WorldRules, composition::ModularCatalog, validate_session_catalogs,
+        AppearancePiece, ContentId, Items, NpcId, Npcs, Placements, Recipes, Skills, WorldRules,
+        composition::ModularCatalog,
     },
     crossing::CrossingAssets,
     dialogue::{DialogueCatalog, DialogueReferences},
@@ -29,6 +29,7 @@ use bevy::{
     prelude::*,
     world_serialization::WorldInstanceReady,
 };
+use plutonian_content::{SessionCatalogs, validate_session_catalogs};
 use std::{collections::BTreeMap, time::Instant};
 
 const LOADING_TIMEOUT_SECONDS: u64 = 90;

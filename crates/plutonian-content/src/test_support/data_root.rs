@@ -4,6 +4,19 @@ use std::path::{Path, PathBuf};
 /// cleaned up automatically on drop.
 pub struct TempDataRoot(PathBuf);
 
+/// A complete minimal Locations catalog whose second record names an
+/// unknown area: the failure is a cross-reference discovered after the
+/// locations file itself validates, so no buffered path may be reported
+/// and loading must fail rather than publish partial catalogs.
+pub const UNKNOWN_AREA_LOCATIONS: &str = r#"(
+    locations: [
+        (id: "nivalis", name: "Nivalis", kind: Settlement, position: (0.0, 0.0, 5.0), radius_m: 45.0, xp: 0),
+        (id: "nowhere_port", name: "Nowhere Port", kind: Facility, area: "nonexistent_area", position: (1.0, 0.0, 1.0), radius_m: 10.0, xp: 7),
+    ],
+    landmarks: [],
+    regions: [],
+)"#;
+
 /// Copy a directory and everything beneath it.
 pub fn copy_tree(source: &Path, destination: &Path) {
     std::fs::create_dir_all(destination).expect("temp catalog directory creates");

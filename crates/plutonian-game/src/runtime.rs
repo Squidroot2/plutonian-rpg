@@ -18,10 +18,9 @@ pub mod trapper_ridge {
 }
 pub mod content {
     pub use crate::content::{
-        AreaId, Areas, BARE_MARKING_FIT, BodyBuild, Catalog, CatalogDiagnostic, CatalogSelection,
-        DiagnosticSeverity, GROWTH_FACET_MATERIAL, GrowthStyle, ItemKind, Items, LoadedCatalogs,
-        MARKING_MATERIAL, MarkingStyle, SurfaceRole, is_model_path, load_catalogs_with_report,
-        marking_fit, positive, read_catalog, read_ron,
+        AreaId, Areas, BARE_MARKING_FIT, BodyBuild, Catalog, GROWTH_FACET_MATERIAL, GrowthStyle,
+        ItemKind, Items, MARKING_MATERIAL, MarkingStyle, SurfaceRole, is_model_path, marking_fit,
+        positive, read_catalog, read_ron,
     };
 }
 pub mod crossing {

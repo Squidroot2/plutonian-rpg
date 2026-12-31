@@ -1,18 +1,9 @@
-use super::{
-    backgrounds,
-    composition::{ModularCatalog, compose_from_root},
-    enemies, locations, npcs, placements,
-    validation::{
-        CatalogKey, CatalogSelection, StoryCatalogs, ValidationCatalogs, validate_catalogs,
-        validate_selected, validate_story_catalogs,
-    },
-};
+use super::{backgrounds, enemies, locations, npcs, placements};
 
 #[cfg(test)]
 pub(crate) use super::shops::build_merchant;
 use crate::{
     GameState,
-    dialogue::DialogueCatalog,
     loading::LoadStatus,
     quest::{FactCatalog, QuestCatalog},
 };
@@ -31,7 +22,6 @@ pub use npcs::npc_loadout;
 pub(crate) use npcs::{npc_hit_behaviors, npc_merchant};
 pub use placements::{CollectedPickups, PlacedPickup};
 pub(crate) use placements::{clear_sleep_mask, renew_encounters, starter_stock};
-use plutonian_content::parse_ron;
 pub use plutonian_content::{
     ActorCapability, ActorKind, ActorRanks, AreaBackdropDefinition, AreaDefinition, AreaId,
     AreaKind, AreaPointLightDefinition, AreaScene, AreaStationDefinition, AreaTransition, Areas,
@@ -58,6 +48,7 @@ pub use plutonian_content::{
     BackgroundId, Backgrounds, Recipe, RecipeStack, RecipeStation, Recipes, ShopDefinition, ShopId,
     Shops, StartingInputs, StartingRanks,
 };
+pub use plutonian_content::{CatalogSelection, LoadedCatalogs, SaveCatalogs, load_catalogs};
 pub use plutonian_content::{ConsumableEffect, ItemKind, Items, NpcId};
 pub use plutonian_content::{FlightProfile, HitQuestAction, NpcRole, Npcs};
 pub use plutonian_content::{
@@ -69,6 +60,10 @@ pub use plutonian_content::{
 };
 pub(crate) use plutonian_content::{
     MIN_MODIFIER_PERCENT, ModifierGroupDefinition, weapon_attack_kind,
+};
+use plutonian_content::{
+    ModularCatalog, StoryCatalogs, ValidationCatalogs, parse_ron, validate_catalogs,
+    validate_story_catalogs,
 };
 pub(crate) use plutonian_content::{RangedDetails, WeaponStats};
 pub use plutonian_content::{WorldBehavior, WorldRuleId, WorldRules};
@@ -149,84 +144,6 @@ fn register<T: Catalog + Asset>(app: &mut App) {
         .register_asset_loader(CatalogLoader::<T>(PhantomData));
 }
 
-pub struct LoadedCatalogs {
-    pub items: Items,
-    pub shops: Shops,
-    pub enemies: Enemies,
-    pub placements: Placements,
-    pub npcs: Npcs,
-    pub powers: Powers,
-    pub recipes: Recipes,
-    pub(crate) locations: Locations,
-    pub areas: Areas,
-    pub backgrounds: Backgrounds,
-    pub(crate) skills: Option<Skills>,
-    pub(crate) statuses: Option<Statuses>,
-    pub(crate) dialogue: Option<DialogueCatalog>,
-    pub quests: Option<QuestCatalog>,
-    pub(crate) facts: Option<FactCatalog>,
-    pub(crate) world_rules: Option<WorldRules>,
-}
-
-/// The catalogs a checkpoint restore validates against, borrowed rather
-/// than owned so runtime callers pass the catalog resources directly.
-#[derive(Clone, Copy)]
-pub struct SaveCatalogs<'a> {
-    pub areas: &'a Areas,
-    pub items: &'a Items,
-    pub shops: &'a Shops,
-    pub npcs: &'a Npcs,
-    pub placements: &'a Placements,
-    pub powers: &'a Powers,
-    pub recipes: &'a Recipes,
-    pub skills: &'a Skills,
-    pub quests: &'a QuestCatalog,
-    pub facts: &'a FactCatalog,
-}
-
-impl LoadedCatalogs {
-    /// Bundle the catalogs a checkpoint restore needs.
-    /// Returns `None` when the selection that loaded these catalogs did
-    /// not include the skill graph, quests and facts.
-    pub fn save_catalogs(&self) -> Option<SaveCatalogs<'_>> {
-        let skills = self.skills.as_ref()?;
-        Some(SaveCatalogs {
-            areas: &self.areas,
-            items: &self.items,
-            shops: &self.shops,
-            npcs: &self.npcs,
-            placements: &self.placements,
-            powers: &self.powers,
-            recipes: &self.recipes,
-            skills,
-            quests: self.quests.as_ref()?,
-            facts: self.facts.as_ref()?,
-        })
-    }
-
-    /// Bundle the catalogs whole-set validation checks.
-    /// Returns `None` when the selection that loaded these catalogs did
-    /// not include the skill graph or the status catalog.
-    pub fn validation_catalogs(&self) -> Option<ValidationCatalogs<'_>> {
-        let skills = self.skills.as_ref()?;
-        let statuses = self.statuses.as_ref()?;
-        Some(ValidationCatalogs {
-            areas: &self.areas,
-            items: &self.items,
-            shops: &self.shops,
-            enemies: &self.enemies,
-            placements: &self.placements,
-            npcs: &self.npcs,
-            powers: &self.powers,
-            recipes: &self.recipes,
-            locations: &self.locations,
-            backgrounds: &self.backgrounds,
-            skills,
-            statuses,
-        })
-    }
-}
-
 /// The save catalogs as Bevy resources, for systems that restore a
 /// checkpoint without naming every catalog resource themselves.
 #[derive(SystemParam)]
@@ -258,86 +175,6 @@ impl SaveCatalogResources<'_> {
             facts: &self.facts,
         }
     }
-}
-
-fn load_modular_catalog<T: ModularCatalog>(root: &std::path::Path) -> Result<T, CatalogDiagnostic> {
-    let catalog = compose_from_root(root).map_err(CatalogDiagnostic::error)?;
-    Ok(catalog)
-}
-
-/// Read and validate the selected authored catalogs beneath `root`.
-///
-/// Every selected catalog is read and composed first, so the first read or
-/// parse failure in [`VALIDATED_CATALOG_PATHS`] order is reported before any
-/// cross-check. The selection's validation stages then run in order.
-///
-/// `on_validated` is invoked only once the complete request has succeeded,
-/// once per loaded catalog, in [`VALIDATED_CATALOG_PATHS`] order filtered to
-/// the loaded selection, so a failed request never invokes it.
-/// `on_diagnostic` is invoked with each warning as it is found, before any
-/// later failure is returned. Loading stops at the first error and no partial
-/// catalogs are returned; warnings never interrupt loading.
-///
-/// No shipped rule emits a warning yet: the callback is the reporting contract
-/// later progression checks will use, exercised today by a controlled test
-/// diagnostic in the validator CLI.
-pub fn load_catalogs_with_report(
-    root: &std::path::Path,
-    selection: CatalogSelection,
-    mut on_validated: impl FnMut(&str),
-    on_diagnostic: impl FnMut(&CatalogDiagnostic),
-) -> Result<LoadedCatalogs, CatalogDiagnostic> {
-    let _ = &on_diagnostic;
-    // Fields are read in this order, which is the report order.
-    let catalogs = LoadedCatalogs {
-        areas: read_catalog(root)?,
-        items: read_catalog(root)?,
-        shops: read_catalog(root)?,
-        enemies: read_catalog(root)?,
-        placements: read_catalog(root)?,
-        npcs: read_catalog(root)?,
-        powers: read_catalog(root)?,
-        recipes: read_catalog(root)?,
-        locations: read_catalog(root)?,
-        backgrounds: read_catalog(root)?,
-        skills: selection
-            .selects(CatalogKey::Skills)
-            .then(|| read_catalog(root))
-            .transpose()?,
-        statuses: selection
-            .selects(CatalogKey::Statuses)
-            .then(|| read_catalog(root))
-            .transpose()?,
-        dialogue: selection
-            .selects(CatalogKey::Dialogue)
-            .then(|| load_modular_catalog(root))
-            .transpose()?,
-        quests: selection
-            .selects(CatalogKey::Quests)
-            .then(|| load_modular_catalog(root))
-            .transpose()?,
-        facts: selection
-            .selects(CatalogKey::Facts)
-            .then(|| load_modular_catalog(root))
-            .transpose()?,
-        world_rules: selection
-            .selects(CatalogKey::WorldRules)
-            .then(|| load_modular_catalog(root))
-            .transpose()?,
-    };
-    validate_selected(&catalogs, selection)?;
-    for path in selection.paths() {
-        on_validated(path);
-    }
-    Ok(catalogs)
-}
-
-/// Read and validate the selected authored catalogs beneath `root` without booting Bevy.
-pub fn load_catalogs(
-    root: &std::path::Path,
-    selection: CatalogSelection,
-) -> Result<LoadedCatalogs, CatalogDiagnostic> {
-    load_catalogs_with_report(root, selection, |_| {}, |_| {})
 }
 
 fn request_catalogs(mut commands: Commands, server: Res<AssetServer>) {
