@@ -137,6 +137,169 @@ Push your branch and dispatch the **Smoke** workflow (runs all scenarios under X
 gh workflow run smoke.yml --ref "$(git branch --show-current)"
 ```
 
+## Menu lists
+
+Inventory, Trade, the save picker (Title and Pause) and the Quest Log share a small set of private helpers
+in [`menu_ui/list.rs`](../../crates/plutonian-ui/src/menu_ui/list.rs)
+and [`menu_ui/screen.rs`](../../crates/plutonian-ui/src/menu_ui/screen.rs):
+
+- `sync_rows` keeps the row handles of surviving keys, spawns missing rows, despawns departed ones,
+  and touches the hierarchy only when membership or order changes.
+- `PendingReveal` holds the key a pane still has to show, and `reveal_row` serves it.
+- `scroll_row_into_view`, `scroll_range_y` and `scroll_hovered` are the scroll primitives.
+
+[`sync_inventory_rows`](../../crates/plutonian-ui/src/inventory_ui/inventory_ui.rs) is the smallest example of `sync_rows`:
+build the desired keys, then pass the list's fixed children and a spawn closure.
+
+### Screen contracts
+
+| Screen | Key and order | Fallback when the selection leaves |
+| --- | --- | --- |
+| Inventory | `InventoryRow` (bag key or equipped slot), item catalog order, equipped first within a kind | A bag row of the same item, else its equipped row, else the first. The popup closes |
+| Trade | Side and `ItemKind`, positive quantity in item catalog order | Keep and clamp the quantity, else first on the same side, the other side, then Close |
+| Save picker | Full `SaveEntry.path`, `SaveSlot.entries` order | Keep the path, else the entry now at its old position, else the previous one |
+| Quest Log | `QuestId`, journal catalog order within the subtab's status | Keep the ID, else the first, else none. Reopening starts on Active |
+
+Code: [Trade](../../crates/plutonian-ui/src/trade_ui.rs),
+[save picker](../../crates/plutonian-ui/src/title/picker.rs),
+[Quest Log](../../crates/plutonian-ui/src/quest_ui.rs).
+
+### Rules for a list screen
+
+- **Membership changes.** Key rows by domain identity, never by label or position.
+  Row handles and observers survive `sync_rows`, so observers must read the key from a component
+  and consult current domain state when activated.
+  Spawned rows are not queryable until commands apply,
+  so spawn them already current or add `ApplyDeferred` before reading them.
+  A button whose target changes (such as the picker's delete confirmation) gets its action component replaced.
+- **Data, focus and details.** Refresh row text in place, guarded by the inputs it displays.
+  Moving focus must not rebuild rows, and only write a component when its value differs.
+- **Reveal.** Set `PendingReveal` when keyboard navigation or a replaced selection needs a row shown.
+  Serve it in `PostUpdate` after `UiSystems::Layout`; `reveal_row` returns `false` until the pane and row have a size.
+  A wheel gesture over the pane drops the request, so manual scrolling holds until the next navigation.
+  Inventory predates this and calls `scroll_row_into_view` directly from its arrow-key handler.
+
+### Focused tests
+
+Run one with `cargo test --locked -p plutonian-ui <name>`.
+
+| Path | Tests |
+| --- | --- |
+| Inventory rows and selection | `each_shortsword_row_can_be_selected_equipped_and_unequipped_separately`, `reopening_after_a_change_while_closed_refreshes_stale_labels` |
+| Trade membership and fallback | `depletion_moves_items_across_panes_and_keeps_trading`, `keyboard_pass_buys_quantity_and_sells_through_trading_transactions` |
+| Trade prices and refusals | `displayed_prices_match_charm_scaled_trading_prices`, `unavailable_actions_show_reason_without_mutating` |
+| Trade reveal and pointer | `keyboard_focus_scrolls_only_its_own_pane_and_manual_scroll_persists`, `hover_sync_respects_parked_pointer_guard` |
+| Picker identity and deletion | `rows_stay_bound_to_their_file_through_navigation_and_deletion`, `delete_confirmation_holds_input_and_stale_actions_do_nothing`, `a_load_follows_the_highlighted_file_not_its_row` |
+| Picker reveal and both hosts | `wrapped_rows_stay_revealed_without_overriding_manual_scrolling`, `title_and_pause_pickers_load_older_and_newer_files_at_their_own_beds` |
+| Quest Log rows and details | `clicking_subtabs_filters_rows_and_moves_the_selection`, `recording_through_the_bypass_refreshes_the_rows_and_details`, `progress_updates_keep_the_reading_position_until_the_selection_changes` |
+| Quest Log tracking and reopening | `checkbox_clicks_toggle_only_tracking_across_frames`, `menu_keys_wrap_around_subtabs_and_reopening_resets_to_active` |
+| Quest Log reveal | `selection_is_revealed_without_overriding_manual_scrolling` |
+
+Data the shipped content cannot easily produce (empty lists, unreadable saves, stale actions) is covered by these tests, not by hand.
+
+### Desktop checks
+
+Run these after changing a list's layout, scrolling or input.
+They use disposable saves in temporary directories, so personal saves, configs and tracked fixtures stay untouched.
+Save the script below as `menu_saves.py` outside the repository.
+
+```python
+"""Write disposable saves for the menu list desktop checks into <dir>/{trade,quest,picker}."""
+
+import copy
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+base = json.loads(Path('golden-saves/caravan-arrived/caravan-arrived.json').read_text('utf-8'))
+
+
+def create(folder, name, data):
+    directory = root / folder
+    directory.mkdir(parents=True, exist_ok=True)
+    source = root / f'{name}.json'
+    source.write_text(json.dumps(data | {'player_name': name}), 'utf-8')
+    command = ['cargo', 'run', '--locked', '--quiet', '--bin', 'plutonian-save', '--']
+    output = directory / f'{name.replace(" ", "-")}.save'
+    subprocess.run([*command, 'create', source, '--output', output], check=True)
+
+
+# Both panes overflow, and Methane Bomb is the only single copy the merchant has.
+trade = copy.deepcopy(base)
+goods = [
+    'scrap', 'methane_pouch', 'methane_ice', 'worm_meat', 'centiworm_chitin', 'gullet_membrane',
+    'roach_meat', 'mycelium', 'tuber', 'tholin_resin', 'frost_crystal', 'basalt_cord',
+]  # fmt: skip
+trade['scrip'] = 5000
+trade['merchants']['tovan']['stock'] = {'methane_bomb': 1} | dict.fromkeys(goods, 3)
+entries = [
+    {'contents': {'Stack': {'quantity': 2}}, 'item': item, 'key': key}
+    for key, item in enumerate(goods, start=1)
+]
+trade['inventory'] = {'entries': entries, 'next_key': len(entries) + 1}
+create('trade', 'Trade Check', trade)
+
+# Several active quests for tracking, beside the completed ones.
+quest = copy.deepcopy(base)
+for quest_id, objective in [
+    ('tovans_crafting', 'craft_potions'),
+    ('learn_to_cook', 'cook_braised_worm'),
+    ('greet_the_caravan', 'greet_isera'),
+    ('inward_mending', 'study_mending'),
+    ('inward_second_wind', 'study_second_wind'),
+    ('outward_frost_pulse', 'study_frost_pulse'),
+]:
+    quest['journal']['progress'][quest_id] = {
+        'completed': [],
+        'crafted': 0,
+        'outcome': {'Active': objective},
+    }
+create('quest', 'Quest Check', quest)
+
+# Enough rows to overflow the picker, with names long enough to wrap when narrow.
+for number in range(1, 15):
+    create('picker', f'Wrapping Survivor No {number:02}', base)
+```
+
+From the repository root, generate the saves, then launch one folder at a time:
+
+```sh
+dir=$(mktemp -d)
+python3 /path/to/menu_saves.py "$dir"
+cargo run --locked -- --windowed --save-dir "$dir/trade" --config-dir "$dir/config"   # or quest, picker
+```
+
+Shrink the window so the lists overflow and long rows wrap:
+about 800×540 pixels for Trade, 640×400 for the Quest Log and 640×480 for the picker.
+On each scrollable list, also wheel away, pause with the pointer still, and press W or S:
+the manual position must hold until the key, and the newly focused row must then be visible.
+A still pointer over a row must not take focus back.
+
+**Trade** (`trade`). Load, walk southwest to Tovan's tall-roofed workshop beside the beacon, press E and open the shop.
+
+1. Move down the merchant pane past its bottom edge, then switch sides with A and D.
+2. Select a row, change the quantity with `-` and `+`, and buy or sell.
+3. Buy the single methane bomb.
+   It must leave the merchant pane, appear in the backpack, and leave a valid next selection.
+4. Sell every copy of one backpack row.
+   Scrip, price, quantity, both panes and the selection must agree.
+
+**Quest Log** (`quest`). Load and press L.
+
+1. Switch subtabs with A and D, and move through each list with W and S.
+2. Track and untrack with Enter on Active; the checkbox and HUD tracker must agree.
+3. Wheel the details pane, close the menu and reopen it.
+   It must open on Active, with the selected row and detail text matching.
+
+**Save picker** (`picker`). Run once from Title (**Load Game**), then load a save, press Escape and repeat from Pause.
+
+1. Move with S past the bottom edge through the wrapped rows, and back up with W.
+2. Press Delete on a middle save and cancel; the same save stays selected.
+3. Delete it for real; the next save (or the previous, at the end) is selected and its file alone is gone.
+4. Load that survivor and check its name matches the row (press H).
+
 ## Documentation screenshots and recognition review
 
 `plutonian-shots` captures scripted 1280×800 documentation and review screenshots using isolated save/config directories.
