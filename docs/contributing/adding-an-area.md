@@ -79,16 +79,10 @@ with `AreaId` constants the catalog must supply.
 
 ## Data-only outdoor example
 
-The test-only [example Area and pass](../../src/headless/fixtures/data_only_area.ron)
-reuses the Ridge terrain and collision pair,
-the shipped `surface_trail` lighting profile,
-and the outpost backdrop.
-Its authored records include a checkpoint bed, a bench, a cooking pot,
-a point light, and two generic mouths.
-The example is added to a copy of the shipped Area catalog before validation
-and before the headless game boots it.
-
-An excerpt of its Area record is:
+An Area can reuse shipped terrain, lighting, and backdrop data
+while defining its fixtures in the Area catalog.
+This excerpt shows an outdoor definition with a nonzero origin,
+a checkpoint bed, a point light, and two station sites:
 
 ```ron
 (
@@ -119,7 +113,8 @@ For the bed, anchor `(88.8, 7.64, -26.0)` resolves to
 world position `(488.8, 7.64, 455.0)`.
 Its arrival offset `(1.2, 0.6, 0.6)` resolves to
 `(490.0, 8.24, 455.6)`.
-Changing the RON origin moves these fixtures and the transition landing together.
+The same origin is applied to local fixture coordinates
+and to each transition endpoint's local mouth and landing coordinates.
 
 ## Verification
 
@@ -127,11 +122,9 @@ Run `cargo run --locked -p plutonian-validate`:
 a definition missing a required fact fails there,
 naming the Area and the field, before the game ever starts.
 Run `cargo run --locked -p plutonian-assets` for the scene and landing checks.
-Then walk both directions of every new transition in a headless scenario:
-arrival headings, blocked-landing rollback, checkpoint load at any bed
-in the Area, and sleep renewal all follow the shared paths above.
-The example is exercised by
-`cargo test --locked -p plutonian-rpg a_data_only_area_uses_the_catalog_for_pass_fixtures_crafting_sleep_and_reentry`.
+Then walk both directions of every new transition and check arrival headings,
+blocked-landing rollback, checkpoint load at each bed in the Area,
+and sleep renewal.
 
 Falling outside the map needs no per-Area setup:
 the bounds come from the Area's own terrain colliders,

@@ -59,15 +59,6 @@ pub struct AreaInstance {
 }
 
 impl AreaInstance {
-    /// Let a headless scenario supply its own navigation readiness while it
-    /// still exercises the normal Area scene, collision, and grounding build.
-    #[cfg(feature = "test-support")]
-    pub fn mark_test_navigation_ready_if_built(&mut self) {
-        if self.built() {
-            self.navigation = NavigationReadiness::Ready;
-        }
-    }
-
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn for_test(area: AreaId) -> Self {
         Self {
