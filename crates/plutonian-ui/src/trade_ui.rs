@@ -11,8 +11,8 @@ use bevy::{
 use crate::{
     menu_ui::{
         BUTTON, DISABLED, MENU_IDLE_BORDER, MENU_SELECTED_BORDER, SELECTED, binding_label, button,
-        interaction_modal, menu_direction, scroll_hovered, scrollable_pane, set_display,
-        wide_panel,
+        interaction_modal, menu_direction, scroll_hovered, scrollable_pane,
+        sync_rows as sync_row_handles, wide_panel,
     },
     text_style,
 };
@@ -34,7 +34,7 @@ use plutonian_game::{
 
 pub struct TradeUiPlugin;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TradeSide {
     #[default]
     Merchant,
@@ -204,8 +204,34 @@ fn sync_rows(
 #[derive(Component)]
 struct TradePane;
 
+#[derive(Clone, Copy)]
+struct TradeRowHandle {
+    root: Entity,
+    label: Entity,
+    quantity: Entity,
+    price: Entity,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct RowValueSource {
+    merchant: Entity,
+    player: Entity,
+    items: Tick,
+    stock: Tick,
+    bag: Tick,
+    charm: Tick,
+}
+
+/// Rows for one pane, retained in the current projection order.
 #[derive(Component)]
-struct TradeRow(TradeSide, ItemKind);
+struct TradeRowList {
+    side: TradeSide,
+    rows: Vec<(ItemKind, TradeRowHandle)>,
+    source: Option<RowValueSource>,
+}
+
+#[derive(Component)]
+struct TradePanelText;
 
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 enum TradeText {
@@ -229,9 +255,7 @@ impl Plugin for TradeUiPlugin {
             .add_systems(OnEnter(GameState::Trading), (reset_state, open).chain())
             .add_systems(
                 OnExit(GameState::Trading),
-                |mut active: ResMut<ActiveMerchant>| {
-                    active.0 = None;
-                },
+                (clear_rows, clear_active_merchant).chain(),
             )
             .add_systems(
                 Update,
@@ -241,6 +265,8 @@ impl Plugin for TradeUiPlugin {
                     ApplyDeferred,
                     select_hovered,
                     reconcile_selection,
+                    sync_row_views,
+                    ApplyDeferred,
                     refresh_views,
                     refresh_styles,
                     scroll,
@@ -249,6 +275,18 @@ impl Plugin for TradeUiPlugin {
                     .run_if(in_state(GameState::Trading)),
             );
     }
+}
+
+fn clear_rows(mut rows: ResMut<TradeRows>, mut lists: Query<&mut TradeRowList>) {
+    rows.clear();
+    for mut list in &mut lists {
+        list.rows.clear();
+        list.source = None;
+    }
+}
+
+fn clear_active_merchant(mut active: ResMut<ActiveMerchant>) {
+    active.0 = None;
 }
 
 fn reset_state(
@@ -284,7 +322,6 @@ fn reset_state(
 }
 
 fn open(
-    items: Res<Items>,
     active: Res<ActiveMerchant>,
     bindings: Res<Keybinds>,
     players: Query<(Entity, &Player, &Transform), Without<Dead>>,
@@ -325,8 +362,8 @@ fn open(
                         ..default()
                     })
                     .with_children(|lists| {
-                        spawn_pane(&items, lists, TradeSide::Merchant, "Merchant stock", "Buy");
-                        spawn_pane(&items, lists, TradeSide::Player, "Your backpack", "Sell");
+                        spawn_pane(lists, TradeSide::Merchant, "Merchant stock", "Buy");
+                        spawn_pane(lists, TradeSide::Player, "Your backpack", "Sell");
                     });
                 spawn_trade_bar(panel, &bindings);
             });
@@ -358,12 +395,14 @@ fn spawn_header(panel: &mut ChildSpawnerCommands, merchant_name: &str) {
                 .with_children(|right| {
                     right.spawn((
                         TradeText::PlayerScrip,
+                        TradePanelText,
                         Text::default(),
                         text_style(16.0),
                         Pickable::IGNORE,
                     ));
                     right.spawn((
                         TradeText::MerchantPurse,
+                        TradePanelText,
                         Text::default(),
                         text_style(16.0),
                         Pickable::IGNORE,
@@ -379,14 +418,13 @@ fn spawn_header(panel: &mut ChildSpawnerCommands, merchant_name: &str) {
 }
 
 fn spawn_pane(
-    items: &Items,
     parent: &mut ChildSpawnerCommands,
     side: TradeSide,
     title: &'static str,
     price_header: &'static str,
 ) {
     parent
-        .spawn((TradePane, scrollable_pane(percent(49))))
+        .spawn((TradePane, side, scrollable_pane(percent(49))))
         .with_children(|pane| {
             pane.spawn((Text::new(title), text_style(20.0), Pickable::IGNORE));
             pane.spawn(Node {
@@ -405,50 +443,27 @@ fn spawn_pane(
                 );
             });
             pane.spawn((
+                TradeRowList {
+                    side,
+                    rows: Vec::new(),
+                    source: None,
+                },
                 TradeText::Empty(side),
-                Text::new(match side {
-                    TradeSide::Merchant => "Out of stock.",
-                    TradeSide::Player => "Your backpack is empty.",
-                }),
+                Text::default(),
                 text_style(16.0),
                 Pickable::IGNORE,
-            ));
-            for item in items.ids() {
-                pane.spawn((
-                    TradeRow(side, item),
-                    TradeControl::Row(side, item),
-                    button(),
-                    BorderColor::all(MENU_IDLE_BORDER),
-                ))
-                .insert(Node {
-                    display: Display::None,
-                    min_height: px(34),
-                    padding: UiRect::axes(px(12), px(6)),
-                    border: UiRect::all(px(1)),
-                    align_items: AlignItems::Center,
-                    flex_shrink: 0.0,
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(4),
                     ..default()
-                })
-                .observe(click)
-                .with_children(|row| {
-                    row_cells(
-                        row,
-                        [
-                            (
-                                Text::new(items[item].name()),
-                                Some(TradeText::RowLabel(side, item)),
-                            ),
-                            (Text::default(), Some(TradeText::RowQty(side, item))),
-                            (Text::default(), Some(TradeText::RowPrice(side, item))),
-                        ],
-                    );
-                });
-            }
+                },
+            ));
         });
 }
 
-fn row_cells(row: &mut ChildSpawnerCommands, cells: [(Text, Option<TradeText>); 3]) {
-    for ((text, marker), width) in cells.into_iter().zip([56.0, 16.0, 28.0]) {
+fn row_cells(row: &mut ChildSpawnerCommands, cells: [(Text, Option<TradeText>); 3]) -> [Entity; 3] {
+    let mut entities = [Entity::PLACEHOLDER; 3];
+    for (index, ((text, marker), width)) in cells.into_iter().zip([56.0, 16.0, 28.0]).enumerate() {
         let mut entity = row.spawn((
             text,
             text_style(16.0),
@@ -462,6 +477,147 @@ fn row_cells(row: &mut ChildSpawnerCommands, cells: [(Text, Option<TradeText>); 
         if let Some(marker) = marker {
             entity.insert(marker);
         }
+        entities[index] = entity.id();
+    }
+    entities
+}
+
+fn spawn_trade_row(
+    commands: &mut Commands,
+    items: &Items,
+    charm: PriceMultiplier,
+    side: TradeSide,
+    entry: TradeEntry,
+) -> TradeRowHandle {
+    let item = entry.item;
+    let price = row_price_text(items, item, side, charm);
+    let mut row = commands.spawn((
+        TradeControl::Row(side, item),
+        button(),
+        BorderColor::all(MENU_IDLE_BORDER),
+    ));
+    row.insert(Node {
+        min_height: px(34),
+        padding: UiRect::axes(px(12), px(6)),
+        border: UiRect::all(px(1)),
+        align_items: AlignItems::Center,
+        flex_shrink: 0.0,
+        ..default()
+    });
+    row.observe(click);
+    let root = row.id();
+    let mut cells = None;
+    row.with_children(|row| {
+        cells = Some(row_cells(
+            row,
+            [
+                (
+                    Text::new(items[item].name()),
+                    Some(TradeText::RowLabel(side, item)),
+                ),
+                (
+                    Text::new(format!("x{}", entry.available)),
+                    Some(TradeText::RowQty(side, item)),
+                ),
+                (Text::new(price), Some(TradeText::RowPrice(side, item))),
+            ],
+        ));
+    });
+    let [label, quantity, price] = cells.expect("row cells were just spawned");
+    TradeRowHandle {
+        root,
+        label,
+        quantity,
+        price,
+    }
+}
+
+fn row_price_text(
+    items: &Items,
+    item: ItemKind,
+    side: TradeSide,
+    charm: PriceMultiplier,
+) -> String {
+    match item_prices(items, item, charm) {
+        Some(prices) => match side {
+            TradeSide::Merchant => format!("{} scrip", prices.buy),
+            TradeSide::Player => format!("{} scrip", prices.sell),
+        },
+        None => "Not tradable".into(),
+    }
+}
+
+fn sync_row_views(
+    items: Res<Items>,
+    active: Res<ActiveMerchant>,
+    merchants: Query<Ref<Merchant>, Without<Dead>>,
+    players: Query<(Entity, Ref<Inventory>, Ref<PriceMultiplier>), (With<Player>, Without<Dead>)>,
+    rows: Res<TradeRows>,
+    mut lists: Query<(Entity, &mut TradeRowList)>,
+    mut texts: Query<&mut Text>,
+    mut commands: Commands,
+) {
+    let (Some((merchant_entity, Ok(merchant))), Ok((player, bag, charm))) = (
+        active.0.map(|entity| (entity, merchants.get(entity))),
+        players.single(),
+    ) else {
+        return;
+    };
+    let source = RowValueSource {
+        merchant: merchant_entity,
+        player,
+        items: items.last_changed(),
+        stock: merchant.last_changed(),
+        bag: bag.last_changed(),
+        charm: charm.last_changed(),
+    };
+    let charm = *charm;
+
+    for (container, mut list) in &mut lists {
+        if !list.is_added() && list.source == Some(source) {
+            continue;
+        }
+        let side = list.side;
+        let entries = rows.side(side).to_vec();
+        sync_row_handles(
+            &mut commands,
+            container,
+            &mut list.rows,
+            entries.iter().map(|entry| entry.item).collect(),
+            [],
+            |commands, item| {
+                let entry = entries
+                    .iter()
+                    .find(|entry| entry.item == *item)
+                    .copied()
+                    .expect("each desired row has a projection entry");
+                spawn_trade_row(commands, &items, charm, side, entry)
+            },
+            |handle| handle.root,
+        );
+        let empty_text = if entries.is_empty() {
+            match side {
+                TradeSide::Merchant => "Out of stock.",
+                TradeSide::Player => "Your backpack is empty.",
+            }
+        } else {
+            ""
+        };
+        if let Ok(mut text) = texts.get_mut(container) {
+            text.set_if_neq(Text::new(empty_text));
+        }
+        for ((item, handle), entry) in list.rows.iter().zip(entries) {
+            if let Ok(mut text) = texts.get_mut(handle.label) {
+                text.set_if_neq(Text::new(items[*item].name()));
+            }
+            if let Ok(mut text) = texts.get_mut(handle.quantity) {
+                text.set_if_neq(Text::new(format!("x{}", entry.available)));
+            }
+            if let Ok(mut text) = texts.get_mut(handle.price) {
+                text.set_if_neq(Text::new(row_price_text(&items, *item, side, charm)));
+            }
+        }
+        list.source = Some(source);
     }
 }
 
@@ -476,6 +632,7 @@ fn spawn_trade_bar(panel: &mut ChildSpawnerCommands, bindings: &Keybinds) {
         .with_children(|bar| {
             bar.spawn((
                 TradeText::Summary,
+                TradePanelText,
                 Text::default(),
                 text_style(16.0),
                 Pickable::IGNORE,
@@ -491,6 +648,7 @@ fn spawn_trade_bar(panel: &mut ChildSpawnerCommands, bindings: &Keybinds) {
                 spawn_control_button(controls, TradeControl::DecreaseQty, Text::new("-"), 16.0);
                 controls.spawn((
                     TradeText::Quantity,
+                    TradePanelText,
                     Text::default(),
                     text_style(16.0),
                     Node {
@@ -503,12 +661,17 @@ fn spawn_trade_bar(panel: &mut ChildSpawnerCommands, bindings: &Keybinds) {
                 spawn_control_button(
                     controls,
                     TradeControl::Confirm,
-                    (TradeText::ConfirmLabel, Text::new("Trade")),
+                    (
+                        TradeText::ConfirmLabel,
+                        TradePanelText,
+                        Text::new("Trade"),
+                    ),
                     16.0,
                 );
             });
             bar.spawn((
                 TradeText::Status,
+                TradePanelText,
                 Text::default(),
                 text_style(15.0),
                 Pickable::IGNORE,
@@ -962,8 +1125,7 @@ fn refresh_views(
         (Ref<Inventory>, Ref<Scrip>, Ref<PriceMultiplier>),
         (With<Player>, Without<Dead>),
     >,
-    mut rows: Query<(&TradeRow, &mut Node)>,
-    mut texts: Query<(&TradeText, &mut Text)>,
+    mut texts: Query<(&TradeText, &mut Text), With<TradePanelText>>,
 ) {
     let (Some(merchant), Ok((bag, scrip, charm))) = (
         active.0.and_then(|entity| merchants.get(entity).ok()),
@@ -979,39 +1141,11 @@ fn refresh_views(
     }
     let (merchant, bag, scrip, charm) = (&*merchant, &*bag, *scrip, *charm);
 
-    for (&TradeRow(side, item), mut node) in &mut rows {
-        set_display(&mut node, available_for(side, item, merchant, bag) > 0);
-    }
-
     for (&kind, mut text) in &mut texts {
         let next_text = match kind {
             TradeText::Header => continue,
             TradeText::PlayerScrip => format!("Your scrip: {}", scrip.get()),
             TradeText::MerchantPurse => format!("Merchant purse: {}", merchant.purse()),
-            TradeText::Empty(side) => {
-                let empty = items
-                    .ids()
-                    .all(|item| available_for(side, item, merchant, bag) == 0);
-                if empty {
-                    match side {
-                        TradeSide::Merchant => "Out of stock.".into(),
-                        TradeSide::Player => "Your backpack is empty.".into(),
-                    }
-                } else {
-                    String::new()
-                }
-            }
-            TradeText::RowLabel(_, item) => items[item].name().to_owned(),
-            TradeText::RowQty(side, item) => {
-                format!("x{}", available_for(side, item, merchant, bag))
-            }
-            TradeText::RowPrice(side, item) => match item_prices(&items, item, charm) {
-                Some(prices) => match side {
-                    TradeSide::Merchant => format!("{} scrip", prices.buy),
-                    TradeSide::Player => format!("{} scrip", prices.sell),
-                },
-                None => "Not tradable".into(),
-            },
             TradeText::Summary => selected_summary(&items, merchant, bag, charm, &ui),
             TradeText::Quantity => match ui.selected {
                 Some((side, item)) => {
@@ -1029,6 +1163,10 @@ fn refresh_views(
                 None => "Trade".into(),
             },
             TradeText::Status => status_text(&items, merchant, bag, scrip, charm, &ui),
+            TradeText::Empty(_)
+            | TradeText::RowLabel(_, _)
+            | TradeText::RowQty(_, _)
+            | TradeText::RowPrice(_, _) => continue,
         };
         text.set_if_neq(Text::new(next_text));
     }
@@ -1260,6 +1398,14 @@ mod tests {
             .expect("trade text exists")
     }
 
+    fn has_row(app: &mut App, side: TradeSide, item: ItemKind) -> bool {
+        let world = app.world_mut();
+        let mut controls = world.query::<&TradeControl>();
+        controls
+            .iter(world)
+            .any(|control| *control == TradeControl::Row(side, item))
+    }
+
     #[test]
     fn keyboard_pass_buys_quantity_and_sells_through_trading_transactions() {
         let stock = BTreeMap::from([(ItemKind::Scrap, 5), (ItemKind::MethaneIce, 4)]);
@@ -1360,7 +1506,10 @@ mod tests {
             1_000,
             10,
         );
-        app.insert_resource(test_items().with_test_base_value(sword, 10));
+        let changed_items = test_items().with_test_base_value(sword, 10);
+        let sword_prices = item_prices(&changed_items, sword, PriceMultiplier::for_rank(10))
+            .expect("Shortsword is tradable in this fixture");
+        app.insert_resource(changed_items);
         app.update();
         let selected = |app: &App| app.world().resource::<TradeUiState>().selected();
         assert_eq!(
@@ -1368,11 +1517,22 @@ mod tests {
             "x2",
             "separate copies share one total"
         );
+        assert_eq!(
+            text_of(&mut app, TradeText::RowPrice(TradeSide::Player, sword)),
+            format!("{} scrip", sword_prices.sell),
+            "catalog changes patch retained row prices"
+        );
 
         // Buying the last Scrap empties the merchant, so selection crosses over
         // to the untradable Battery, which explains its refusal.
         click_control(&mut app, TradeControl::Confirm);
         assert_eq!(selected(&app), Some((TradeSide::Player, ItemKind::Battery)));
+        assert!(!has_row(&mut app, TradeSide::Merchant, ItemKind::Scrap));
+        assert!(has_row(&mut app, TradeSide::Player, ItemKind::Scrap));
+        assert_eq!(
+            text_of(&mut app, TradeText::Empty(TradeSide::Merchant)),
+            "Out of stock."
+        );
         click_control(
             &mut app,
             TradeControl::Row(TradeSide::Player, ItemKind::Battery),
@@ -1392,6 +1552,9 @@ mod tests {
                 .stock_of(sword),
             2
         );
+        assert!(!has_row(&mut app, TradeSide::Player, sword));
+        assert!(has_row(&mut app, TradeSide::Merchant, sword));
+        assert_eq!(text_of(&mut app, TradeText::Empty(TradeSide::Merchant)), "");
 
         // Back up to a row, cross to the restocked pane, and trade again.
         for _ in 0..3 {
@@ -1407,7 +1570,7 @@ mod tests {
     #[test]
     fn displayed_prices_match_charm_scaled_trading_prices() {
         let stock = BTreeMap::from([(ItemKind::MethanePouch, 2), (ItemKind::Scrap, 2)]);
-        let (mut app, _player, _merchant) =
+        let (mut app, player, _merchant) =
             trade_app(500, &[(ItemKind::Mycelium, 2)], stock, 300, 50);
 
         let charm = PriceMultiplier::for_rank(50);
@@ -1423,6 +1586,20 @@ mod tests {
         assert!(
             text_of(&mut app, TradeText::Summary)
                 .contains(&format!("Buy {} scrip each", scrap.buy))
+        );
+
+        let updated_charm = PriceMultiplier::for_rank(90);
+        app.world_mut().entity_mut(player).insert(updated_charm);
+        app.update();
+        let updated_prices =
+            item_prices(test_items(), ItemKind::Scrap, updated_charm).expect("Scrap is tradable");
+        assert_eq!(
+            text_of(
+                &mut app,
+                TradeText::RowPrice(TradeSide::Merchant, ItemKind::Scrap)
+            ),
+            format!("{} scrip", updated_prices.buy),
+            "charm changes patch retained row prices"
         );
     }
 
@@ -1480,11 +1657,17 @@ mod tests {
         let stock = BTreeMap::from([(ItemKind::MethanePouch, 2)]);
         let (mut app, _player, merchant) = trade_app(
             1,
-            &[(ItemKind::Mycelium, 1), (ItemKind::Battery, 1)],
+            &[
+                (ItemKind::Mycelium, 1),
+                (ItemKind::Battery, 1),
+                (ItemKind::WormMeat, 1),
+            ],
             stock,
             2,
             10,
         );
+        app.insert_resource(test_items().with_test_base_value(ItemKind::WormMeat, 1));
+        app.update();
 
         // Insufficient player scrip for MethanePouch.
         assert!(text_of(&mut app, TradeText::Status).contains("Unavailable: need"));
@@ -1536,6 +1719,26 @@ mod tests {
             app.world()
                 .actor_data::<Inventory>()
                 .count(ItemKind::Battery),
+            1
+        );
+
+        // A valid choice remains usable after the unavailable options.
+        click_control(
+            &mut app,
+            TradeControl::Row(TradeSide::Player, ItemKind::WormMeat),
+        );
+        click_control(&mut app, TradeControl::Confirm);
+        assert_eq!(
+            app.world()
+                .actor_data::<Inventory>()
+                .count(ItemKind::WormMeat),
+            0
+        );
+        assert_eq!(
+            app.world()
+                .get::<Merchant>(merchant)
+                .expect("merchant")
+                .stock_of(ItemKind::WormMeat),
             1
         );
     }
