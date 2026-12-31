@@ -179,6 +179,7 @@ fn guard_hostility_declaration_drives_start_blocking_and_active_failure() {
             saved,
             &crate::content::test_npcs(),
             &fixture_facts,
+            Default::default(),
         )
         .expect("fixture checkpoint restores")
     };
@@ -250,6 +251,7 @@ fn seeding_hostility_and_deaths_together_never_starts_a_dead_dependent() {
             &saved,
             &crate::content::test_npcs(),
             &fixture_facts,
+            Default::default(),
         )
         .expect("fixture checkpoint restores")
     };

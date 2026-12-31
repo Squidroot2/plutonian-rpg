@@ -1,6 +1,6 @@
 //! Journal behavior tests, grouped by behavior.
 
-use super::journal::SavedOutcome;
+use super::persistence::SavedOutcome;
 use super::*;
 use crate::quest::test_support::{
     FOOTING_STEPS, advance_footing, journal_accepting_footing, quest_with_dependency,

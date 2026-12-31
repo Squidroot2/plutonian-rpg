@@ -13,7 +13,9 @@ use crate::{
     inventory::ItemKind,
     player::{AnimationLibrary, CLIPS, add_weapon_animation_masks},
     powers::PowerVisuals,
-    quest::{AutoTrackNewQuests, FactCatalog, QuestCatalog, QuestJournal, SavedJournal},
+    quest::{
+        AutoTrackNewQuests, FactCatalog, QuestCatalog, QuestJournal, RestoredWorld, SavedJournal,
+    },
     save::{self, RunSave},
     world::{
         AreaId, AreaInstance, AreaMember, AreaTerrain, PendingTerrain, SessionEntity, WorldLayout,
@@ -545,18 +547,13 @@ fn journal_for_run(
             auto_track_new_quests,
         ));
     };
-    let mut journal = QuestJournal::from_snapshot(catalog, layout, saved, npcs, facts)?;
-    journal.set_auto_track_enabled(false);
-    // Seed checkpoint hostility and deaths together before anything
-    // settles: a restored journal defaults to friendly with no deaths
-    // recorded, and settling either set first could start a quest
-    // the other set blocks — a declared quest from its saved
-    // acceptance fact (failed a frame later by the restored alarm),
-    // or any quest whose dependency is already dead.
-    journal.seed_hostility_and_dead_npcs(hostile, dead_npcs.iter().copied());
-    journal.sync_discovered_locations(discovered.0.iter().copied());
+    let world = RestoredWorld {
+        guards_hostile: hostile,
+        dead_npcs,
+        discovered: Some(discovered),
+    };
+    let mut journal = QuestJournal::from_snapshot(catalog, layout, saved, npcs, facts, world)?;
     journal.set_auto_track_enabled(auto_track_new_quests);
-    journal.clear_pending_transitions();
     Ok(journal)
 }
 

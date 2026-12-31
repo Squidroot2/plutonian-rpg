@@ -388,3 +388,32 @@ fn save_filename_collision_uses_increasing_suffixes() {
     fs::write(&second, b"second").expect("reserve second name");
     assert!(next_save_path(&dir.0, "Test Player", 42).ends_with("Test Player-42-3.save"));
 }
+
+#[test]
+fn a_bed_checkpoint_restores_partial_progress_and_tracking_order_unchanged() {
+    let dir = TestDirectory::new();
+    let (mut world, bed, _, _) = bed_world(dir.path());
+    let mut journal = test_journal();
+    journal.record_fact(FactId::new("accepted_find_your_footing"));
+    journal.record(QuestAction::RanToBeacon);
+    journal.record_fact(FactId::new("accepted_inn_infestation"));
+    let placement = test_quests()
+        .defeat_requirement(INN_INFESTATION, INN_INFESTATION_STOREROOM_OBJECTIVE)
+        .expect("inn defeat requirement")
+        .placements[0];
+    journal.record_defeat(placement);
+    assert!(journal.untrack_quest(LAST_LIGHT));
+    journal.track_quest(LAST_LIGHT);
+    journal.take_completion_xp();
+    world.insert_resource(journal);
+    interact_with(&mut world, bed);
+    let live = world.resource::<QuestJournal>();
+    let expected = bitcode::encode(&live.snapshot());
+    let tracked = live.tracked_quests().to_vec();
+
+    let saved = read_save(&dir.path()).expect("bed checkpoint");
+    let restored = restore_test_journal(&saved.player.journal);
+    assert_eq!(restored.tracked_quests(), tracked);
+    assert_eq!(restored.pending_completion_xp(), 0);
+    assert_eq!(bitcode::encode(&restored.snapshot()), expected);
+}
