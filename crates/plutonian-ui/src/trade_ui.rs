@@ -5,14 +5,14 @@ use bevy::{
     ecs::{change_detection::Tick, schedule::ApplyDeferred},
     input::mouse::AccumulatedMouseScroll,
     prelude::*,
-    ui::RelativeCursorPosition,
+    ui::{RelativeCursorPosition, UiGlobalTransform, UiSystems},
 };
 
 use crate::{
     menu_ui::{
-        BUTTON, DISABLED, MENU_IDLE_BORDER, MENU_SELECTED_BORDER, SELECTED, binding_label, button,
-        interaction_modal, menu_direction, scroll_hovered, scrollable_pane,
-        sync_rows as sync_row_handles, wide_panel,
+        BUTTON, DISABLED, MENU_IDLE_BORDER, MENU_SELECTED_BORDER, PendingReveal, SELECTED,
+        binding_label, button, interaction_modal, menu_direction, reveal_row, scroll_hovered,
+        scroll_range_y, scrollable_pane, sync_rows as sync_row_handles, wide_panel,
     },
     text_style,
 };
@@ -289,6 +289,12 @@ impl Plugin for TradeUiPlugin {
                 )
                     .chain()
                     .run_if(in_state(GameState::Trading)),
+            )
+            .add_systems(
+                PostUpdate,
+                follow_focus
+                    .after(UiSystems::Layout)
+                    .run_if(in_state(GameState::Trading)),
             );
     }
 }
@@ -343,6 +349,7 @@ fn open(
     players: Query<(Entity, &Player, &Transform), Without<Dead>>,
     merchants: Query<(&Merchant, &Name, &Transform, Option<&Speaker>), Without<Dead>>,
     spatial: SpatialQuery,
+    ui: Res<TradeUiState>,
     mut next: ResMut<NextState<GameState>>,
     mut commands: Commands,
 ) {
@@ -378,8 +385,16 @@ fn open(
                         ..default()
                     })
                     .with_children(|lists| {
-                        spawn_pane(lists, TradeSide::Merchant, "Merchant stock", "Buy");
-                        spawn_pane(lists, TradeSide::Player, "Your backpack", "Sell");
+                        for (side, title, price_header) in [
+                            (TradeSide::Merchant, "Merchant stock", "Buy"),
+                            (TradeSide::Player, "Your backpack", "Sell"),
+                        ] {
+                            let focused = match ui.focus {
+                                TradeControl::Row(focused, item) if focused == side => Some(item),
+                                _ => None,
+                            };
+                            spawn_pane(lists, side, title, price_header, PendingReveal(focused));
+                        }
                     });
                 spawn_trade_bar(panel, &bindings);
             });
@@ -438,9 +453,10 @@ fn spawn_pane(
     side: TradeSide,
     title: &'static str,
     price_header: &'static str,
+    reveal: PendingReveal<ItemKind>,
 ) {
     parent
-        .spawn((TradePane, side, scrollable_pane(percent(49))))
+        .spawn((TradePane, side, reveal, scrollable_pane(percent(49))))
         .with_children(|pane| {
             pane.spawn((Text::new(title), text_style(20.0), Pickable::IGNORE));
             pane.spawn(Node {
@@ -812,6 +828,22 @@ fn navigable_controls<'a>(
         .chain(std::iter::once(TradeControl::Close))
 }
 
+type RevealRequests<'w, 's> =
+    Query<'w, 's, (&'static TradeSide, &'static mut PendingReveal<ItemKind>), With<TradePane>>;
+
+/// Ask the pane holding a focused row to show it after the next layout.
+/// Other controls sit outside the panes and move neither.
+fn request_reveal(focus: TradeControl, panes: &mut RevealRequests) {
+    let TradeControl::Row(side, item) = focus else {
+        return;
+    };
+    for (&pane_side, mut reveal) in panes {
+        if pane_side == side {
+            reveal.0 = Some(item);
+        }
+    }
+}
+
 fn reconcile_selection(
     items: Res<Items>,
     active: Res<ActiveMerchant>,
@@ -819,6 +851,7 @@ fn reconcile_selection(
     players: Query<(Entity, Ref<Inventory>), (With<Player>, Without<Dead>)>,
     mut rows: ResMut<TradeRows>,
     mut ui: ResMut<TradeUiState>,
+    mut panes: RevealRequests,
     mut next: ResMut<NextState<GameState>>,
 ) {
     let (Some((merchant_entity, Ok(merchant))), Ok((player, bag))) = (
@@ -834,7 +867,11 @@ fn reconcile_selection(
         (merchant_entity, &merchant),
         (player, &bag),
     );
+    let focus = ui.focus;
     repair_selection(&rows, &mut ui);
+    if ui.focus != focus {
+        request_reveal(ui.focus, &mut panes);
+    }
 }
 
 /// Keep the selection, quantity, and focus valid for the current rows.
@@ -936,6 +973,7 @@ fn navigate(
     players: Query<(&Inventory, &Scrip, &PriceMultiplier), (With<Player>, Without<Dead>)>,
     rows: Res<TradeRows>,
     mut ui: ResMut<TradeUiState>,
+    mut panes: RevealRequests,
     mut next: ResMut<NextState<GameState>>,
     mut commands: Commands,
     mut controls: Local<Vec<TradeControl>>,
@@ -956,6 +994,7 @@ fn navigate(
         return;
     };
 
+    let focus = ui.focus;
     let direction = menu_direction(&bindings, &keys);
     if direction != 0 {
         controls.clear();
@@ -988,6 +1027,9 @@ fn navigate(
         if horizontal != 0 {
             step_horizontal(horizontal, &rows, &mut ui);
         }
+    }
+    if ui.focus != focus {
+        request_reveal(ui.focus, &mut panes);
     }
 
     if bindings.just_pressed(Control::MenuAction, &keys) {
@@ -1349,16 +1391,74 @@ fn control_border(control: TradeControl, ui: &TradeUiState) -> BorderColor {
     })
 }
 
+/// The only wheel writer. A gesture over a pane also drops its pending reveal.
 fn scroll(
     wheel: Res<AccumulatedMouseScroll>,
     mut panes: Query<
-        (&ComputedNode, &RelativeCursorPosition, &mut ScrollPosition),
+        (
+            &ComputedNode,
+            &RelativeCursorPosition,
+            &mut ScrollPosition,
+            &mut PendingReveal<ItemKind>,
+        ),
         With<TradePane>,
     >,
 ) {
     if wheel.delta.y != 0.0 {
-        for (node, cursor, mut position) in &mut panes {
+        for (node, cursor, mut position, mut reveal) in &mut panes {
             scroll_hovered(wheel.delta.y, cursor, node, &mut position);
+            if cursor.cursor_over() {
+                reveal.0 = None;
+            }
+        }
+    }
+}
+
+/// Keep each pane inside its current range, then serve its pending reveal
+/// from this frame's layout.
+fn follow_focus(
+    ui: Res<TradeUiState>,
+    lists: Query<&TradeRowList>,
+    mut panes: Query<
+        (
+            &TradeSide,
+            &ComputedNode,
+            &UiGlobalTransform,
+            &mut ScrollPosition,
+            &mut PendingReveal<ItemKind>,
+        ),
+        With<TradePane>,
+    >,
+    nodes: Query<(&ComputedNode, &UiGlobalTransform)>,
+) {
+    for (&side, pane, pane_transform, mut position, mut reveal) in &mut panes {
+        if pane.size().y <= 0.0 {
+            continue;
+        }
+        let clamped = position.0.y.min(scroll_range_y(pane));
+        if clamped != position.0.y {
+            position.0.y = clamped;
+        }
+        let Some(item) = reveal.0 else {
+            continue;
+        };
+        let row = (ui.focus == TradeControl::Row(side, item))
+            .then(|| {
+                lists
+                    .iter()
+                    .filter(|list| list.side == side)
+                    .flat_map(|list| &list.rows)
+                    .find(|(key, _)| *key == item)
+            })
+            .flatten();
+        let Some(&(_, handle)) = row else {
+            reveal.0 = None;
+            continue;
+        };
+        if let Ok((node, transform)) = nodes.get(handle.root)
+            && reveal_row(pane, pane_transform, &mut position, node, transform)
+        {
+            reveal.0 = None;
         }
     }
 }
@@ -1385,7 +1485,26 @@ mod tests {
         merchant_purse: u64,
         charm_rank: u8,
     ) -> (App, Entity, Entity) {
+        trade_app_with(
+            |_| {},
+            scrip,
+            bag_items,
+            merchant_stock,
+            merchant_purse,
+            charm_rank,
+        )
+    }
+
+    fn trade_app_with(
+        configure: impl FnOnce(&mut App),
+        scrip: u64,
+        bag_items: &[(ItemKind, u32)],
+        merchant_stock: BTreeMap<ItemKind, u32>,
+        merchant_purse: u64,
+        charm_rank: u8,
+    ) -> (App, Entity, Entity) {
         let mut app = base_app(Duration::from_secs_f32(1.0 / 60.0));
+        configure(&mut app);
         app.init_resource::<Keybinds>()
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<ButtonInput<MouseButton>>()
@@ -1900,6 +2019,189 @@ mod tests {
         assert_eq!(
             *app.world().resource::<State<GameState>>().get(),
             GameState::Playing
+        );
+    }
+
+    fn add_ui_layout(app: &mut App) {
+        app.add_plugins((
+            bevy::picking::DefaultPickingPlugins,
+            bevy::ui::UiPlugin,
+            bevy::text::TextPlugin,
+            bevy::camera::visibility::VisibilityPlugin,
+        ))
+        .init_asset::<Font>()
+        .init_asset::<bevy::image::Image>()
+        .init_asset::<bevy::image::TextureAtlasLayout>()
+        .init_resource::<bevy::input::touch::Touches>()
+        .add_message::<bevy::input::touch::TouchInput>()
+        .add_message::<bevy::window::WindowEvent>();
+        app.world_mut().spawn((
+            Window {
+                resolution: bevy::window::WindowResolution::new(1280, 800),
+                ..default()
+            },
+            bevy::window::PrimaryWindow,
+        ));
+        app.world_mut().spawn((
+            Camera3d::default(),
+            Camera {
+                viewport: Some(bevy::camera::Viewport {
+                    physical_size: UVec2::new(1280, 800),
+                    ..default()
+                }),
+                ..default()
+            },
+        ));
+    }
+
+    fn pane_entity(app: &mut App, side: TradeSide) -> Entity {
+        let world = app.world_mut();
+        let mut panes = world.query_filtered::<(Entity, &TradeSide), With<TradePane>>();
+        panes
+            .iter(world)
+            .find(|(_, pane)| **pane == side)
+            .map(|(entity, _)| entity)
+            .expect("trade pane exists")
+    }
+
+    fn offset(app: &mut App, side: TradeSide) -> f32 {
+        let pane = pane_entity(app, side);
+        app.world()
+            .get::<ScrollPosition>(pane)
+            .expect("pane scrolls")
+            .0
+            .y
+    }
+
+    fn assert_focused_row_in_view(app: &mut App) {
+        // One frame draws the offset written after the previous layout.
+        app.update();
+        let TradeControl::Row(side, item) = app.world().resource::<TradeUiState>().focus() else {
+            panic!("a row has focus");
+        };
+        let pane = pane_entity(app, side);
+        let row = control_entity(app, TradeControl::Row(side, item));
+        let edges = |entity| {
+            let node = app.world().get::<ComputedNode>(entity).expect("laid out");
+            let center = app
+                .world()
+                .get::<UiGlobalTransform>(entity)
+                .expect("placed")
+                .translation
+                .y;
+            (center - node.size().y * 0.5, center + node.size().y * 0.5)
+        };
+        let ((pane_top, pane_bottom), (top, bottom)) = (edges(pane), edges(row));
+        assert!(
+            top >= pane_top - 1.0 && bottom <= pane_bottom + 1.0,
+            "{side:?} {item:?} row {top}..{bottom} outside pane {pane_top}..{pane_bottom}"
+        );
+    }
+
+    #[test]
+    fn keyboard_focus_scrolls_only_its_own_pane_and_manual_scroll_persists() {
+        let kinds: Vec<ItemKind> = test_items().ids().collect();
+        let stock: BTreeMap<_, _> = kinds.iter().map(|&item| (item, 1)).collect();
+        let bag = [
+            (ItemKind::Scrap, 1),
+            (ItemKind::WormMeat, 1),
+            (ItemKind::Mycelium, 1),
+            (ItemKind::Battery, 1),
+            (ItemKind::MethaneIce, 1),
+            (ItemKind::Shortsword, 1),
+        ];
+        let (mut app, _player, merchant) =
+            trade_app_with(add_ui_layout, 1_000_000, &bag, stock, 1_000_000, 10);
+        for side in [TradeSide::Merchant, TradeSide::Player] {
+            let pane = pane_entity(&mut app, side);
+            app.world_mut()
+                .get_mut::<Node>(pane)
+                .expect("pane node")
+                .max_height = px(160);
+        }
+        app.update();
+
+        let rows = app.world().resource::<TradeRows>().merchant.len();
+        for _ in 1..rows {
+            press_key(&mut app, KeyCode::KeyS);
+            assert_focused_row_in_view(&mut app);
+        }
+        let merchant_offset = offset(&mut app, TradeSide::Merchant);
+        assert!(merchant_offset > 0.0, "the fixture overflows its pane");
+
+        press_key(&mut app, KeyCode::KeyD);
+        for _ in 0..3 {
+            press_key(&mut app, KeyCode::KeyS);
+        }
+        assert_focused_row_in_view(&mut app);
+        assert_eq!(offset(&mut app, TradeSide::Merchant), merchant_offset);
+        let player_offset = offset(&mut app, TradeSide::Player);
+
+        // Through the bar and Close, which move neither pane.
+        press_key(&mut app, KeyCode::KeyW);
+        press_key(&mut app, KeyCode::KeyS);
+        press_key(&mut app, KeyCode::Enter);
+        press_key(&mut app, KeyCode::KeyA);
+        assert_eq!(offset(&mut app, TradeSide::Player), player_offset);
+        assert_eq!(offset(&mut app, TradeSide::Merchant), merchant_offset);
+
+        // Wrap from Close back to the first row of the active pane.
+        while app.world().resource::<TradeUiState>().focus() != TradeControl::Close {
+            press_key(&mut app, KeyCode::KeyS);
+        }
+        press_key(&mut app, KeyCode::KeyS);
+        assert_focused_row_in_view(&mut app);
+
+        // The wheel beats a reveal requested in the same frame,
+        // and idle frames leave the manual position alone.
+        let pane = pane_entity(&mut app, TradeSide::Player);
+        app.world_mut()
+            .get_mut::<RelativeCursorPosition>(pane)
+            .expect("pane tracks the pointer")
+            .cursor_over = true;
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyS);
+        app.world_mut()
+            .resource_mut::<AccumulatedMouseScroll>()
+            .delta = Vec2::new(0.0, -100.0);
+        // Picking would otherwise overwrite the pointer and wheel state.
+        app.world_mut().run_schedule(Update);
+        app.world_mut().run_schedule(PostUpdate);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+        app.world_mut()
+            .resource_mut::<AccumulatedMouseScroll>()
+            .delta = Vec2::ZERO;
+        let manual = offset(&mut app, TradeSide::Player);
+        app.update();
+        app.update();
+        assert_eq!(offset(&mut app, TradeSide::Player), manual);
+        press_key(&mut app, KeyCode::KeyS);
+        assert_focused_row_in_view(&mut app);
+
+        // Removing rows leaves no offset past the new end.
+        app.world_mut().entity_mut(merchant).insert(Merchant::new(
+            plutonian_game::content::ShopId::new("tovan"),
+            BTreeMap::from([(ItemKind::Scrap, 1)]),
+            1_000_000,
+        ));
+        app.update();
+        app.update();
+        assert_eq!(offset(&mut app, TradeSide::Merchant), 0.0);
+
+        // Keyboard activation acts on the revealed row.
+        let selected = app.world().resource::<TradeUiState>().selected();
+        let Some((TradeSide::Player, item)) = selected else {
+            panic!("a backpack row is selected, not {selected:?}");
+        };
+        let carried = app.world().actor_data::<Inventory>().count(item);
+        press_key(&mut app, KeyCode::Enter);
+        press_key(&mut app, KeyCode::Enter);
+        assert_eq!(
+            app.world().actor_data::<Inventory>().count(item),
+            carried - 1
         );
     }
 }
