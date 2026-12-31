@@ -24,6 +24,7 @@ mod deaths;
 mod defeats;
 mod drill;
 mod notifications;
+mod progression;
 mod settlement;
 mod snapshots;
 mod story;
