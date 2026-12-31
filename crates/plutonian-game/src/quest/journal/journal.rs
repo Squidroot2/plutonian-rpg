@@ -1,9 +1,9 @@
 //! Journal state, settlement, tracking and saves.
 
+use super::defeat::DefeatCredit;
 use crate::quest::{
-    CONTAIN_THE_HUSHCAPS, DefeatRequirement, DefeatWindow, FactCatalog, FactId, LAST_LIGHT,
-    OLD_RELAY, QuestAction, QuestCatalog, QuestDefinition, QuestEvent, QuestId, RELIGHT_BEACON,
-    predicate,
+    CONTAIN_THE_HUSHCAPS, FactCatalog, FactId, LAST_LIGHT, OLD_RELAY, QuestAction, QuestCatalog,
+    QuestDefinition, QuestEvent, QuestId, RELIGHT_BEACON, predicate,
 };
 #[cfg(any(test, feature = "test-support"))]
 use crate::quest::{
@@ -186,12 +186,10 @@ pub struct QuestJournal {
     /// never serialized. Initial `SessionStart` and load-time reconciliations
     /// clear this queue so players only see transitions triggered in play.
     pub(super) pending_transitions: Vec<QuestTransition>,
-    /// Earned defeat credit per authored requirement: (quest, objective)
-    /// to the distinct placements credited toward its `Defeated`
-    /// condition. Sparse: an entry exists only while it holds credit.
-    /// Encounter records own whether the placement currently lives;
+    /// Earned defeat credit, mutated through [`super::defeat`].
+    /// Encounter records own whether a placement currently lives;
     /// this journal owns what the player has earned.
-    pub(super) defeat_credit: BTreeMap<QuestId, BTreeMap<String, BTreeSet<ContentId>>>,
+    pub(super) defeat_credit: DefeatCredit,
     /// Tracked quest IDs in tracking order, oldest first.
     /// Each entry was active when tracked; terminal quests are removed
     /// as actions settle. Bed checkpoints persist this list, and
@@ -255,9 +253,6 @@ pub struct SavedJournal {
     /// restoring it must not auto-track any active quest.
     pub tracked: Vec<String>,
 }
-
-/// Defeat credit by quest, objective ID and placement.
-pub(super) type DefeatCredit = BTreeMap<QuestId, BTreeMap<String, BTreeSet<ContentId>>>;
 
 /// A saved journal decoded against the catalogs, before any reconstruction.
 pub(super) struct ResolvedJournal {
@@ -674,194 +669,6 @@ impl QuestJournal {
             && self.status(CONTAIN_THE_HUSHCAPS).is_none()
         {
             self.record(QuestAction::ReturnedThroughRelayHatch);
-        }
-    }
-
-    /// Record a confirmed defeat of the placed encounter `placement`
-    /// against every authored defeat requirement naming it. Each
-    /// requirement earns its own credit, so two quests can credit the
-    /// same defeat independently, while a renewed placement defeated
-    /// again still counts once per requirement and an identical enemy
-    /// at another placement never counts. The requirement's window
-    /// decides whether the defeat qualifies now: `Always` counts even
-    /// before its quest starts, `FromQuestStart` counts only once the
-    /// quest is active, and `CurrentObjective` counts only while its
-    /// objective is current. Terminal quests earn no further credit.
-    pub fn record_defeat(&mut self, placement: ContentId) {
-        let mut changed = false;
-        for (quest, objective) in self.eligible_defeat_requirements(placement) {
-            if self
-                .defeat_credit
-                .entry(quest)
-                .or_default()
-                .entry(objective)
-                .or_default()
-                .insert(placement)
-            {
-                changed = true;
-            }
-        }
-        if changed {
-            self.settle(None);
-            self.bump_revision();
-        }
-    }
-
-    /// The requirements a defeat of `placement` qualifies for right now,
-    /// by window and quest state. Terminal quests qualify for nothing.
-    pub(super) fn eligible_defeat_requirements(
-        &self,
-        placement: ContentId,
-    ) -> Vec<(QuestId, String)> {
-        let mut eligible = Vec::new();
-        for quest in self.catalog.iter() {
-            if quest.outpost_only && self.layout != WorldLayout::Campaign {
-                continue;
-            }
-            let (active, current) = match self
-                .progress
-                .get(&quest.id)
-                .map(|progress| &progress.outcome)
-            {
-                Some(QuestOutcome::Active(index)) => (true, Some(*index)),
-                Some(QuestOutcome::Completed | QuestOutcome::Failed(_)) => continue,
-                None => (false, None),
-            };
-            for (index, objective) in quest.objectives.iter().enumerate() {
-                let Some((placements, _, window)) = objective.defeat_requirement_ref() else {
-                    continue;
-                };
-                if !placements.contains(&placement) {
-                    continue;
-                }
-                let qualifies = match window {
-                    DefeatWindow::Always => true,
-                    DefeatWindow::FromQuestStart => active,
-                    DefeatWindow::CurrentObjective => current == Some(index),
-                };
-                if qualifies {
-                    eligible.push((quest.id, objective.id.clone()));
-                }
-            }
-        }
-        eligible
-    }
-
-    /// The defeat progress of one objective: distinct credited
-    /// placements and the authored threshold, for journal counters.
-    pub fn defeat_progress(&self, quest: QuestId, objective: &str) -> Option<(usize, u32)> {
-        let (placements, threshold, _) = self.catalog.defeat_requirement_ref(quest, objective)?;
-        let credited = self
-            .defeat_credit
-            .get(&quest)
-            .and_then(|objectives| objectives.get(objective));
-        let count = credited.map_or(0, |credited| {
-            placements
-                .iter()
-                .filter(|placement| credited.contains(placement))
-                .count()
-        });
-        Some((count, threshold))
-    }
-
-    /// Whether the objective's authored defeat requirement is satisfied.
-    /// Readers such as the crossing gate use this directly, so the gate
-    /// opens on satisfaction rather than on the later report objective.
-    pub fn defeat_satisfied(&self, quest: QuestId, objective: &str) -> bool {
-        matches!(self.defeat_progress(quest, objective), Some((count, threshold)) if u32::try_from(count).is_ok_and(|count| count >= threshold))
-    }
-
-    /// The authored defeat requirement of one quest objective, when it has one.
-    pub fn defeat_requirement(&self, quest: QuestId, objective: &str) -> Option<DefeatRequirement> {
-        self.catalog.defeat_requirement(quest, objective)
-    }
-
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn defeat_count(&self, quest: QuestId, objective: &str) -> usize {
-        self.defeat_progress(quest, objective)
-            .map_or(0, |(count, _)| count)
-    }
-
-    /// Whether a defeat of this placement would earn new credit now.
-    /// Callers check before crediting so unchanged frames never take
-    /// mutable journal access.
-    pub(crate) fn can_earn_defeat_credit(&self, placement: ContentId) -> bool {
-        self.eligible_defeat_requirements(placement)
-            .iter()
-            .any(|(quest, objective)| {
-                !self
-                    .defeat_credit
-                    .get(quest)
-                    .and_then(|objectives| objectives.get(objective.as_str()))
-                    .is_some_and(|credited| credited.contains(&placement))
-            })
-    }
-
-    /// Reconcile `Always`-window requirements with the persistent
-    /// encounter facts of a restored session: the resident corpses, the
-    /// absent-Area records, and the checkpoint's encounter records.
-    /// Eligibility is per requirement, so history a settled journal
-    /// already credits is untouched and `FromQuestStart` requirements
-    /// never gain retroactive credit from records alone.
-    pub(crate) fn sync_defeat_history(&mut self, defeated: &BTreeSet<ContentId>) {
-        let mut changed = false;
-        for quest in self.catalog.iter() {
-            if quest.outpost_only && self.layout != WorldLayout::Campaign {
-                continue;
-            }
-            if matches!(
-                self.progress
-                    .get(&quest.id)
-                    .map(|progress| &progress.outcome),
-                Some(QuestOutcome::Completed | QuestOutcome::Failed(_))
-            ) {
-                continue;
-            }
-            for objective in &quest.objectives {
-                let Some((placements, _, window)) = objective.defeat_requirement_ref() else {
-                    continue;
-                };
-                if window != DefeatWindow::Always {
-                    continue;
-                }
-                for placement in placements {
-                    if defeated.contains(placement)
-                        && self
-                            .defeat_credit
-                            .entry(quest.id)
-                            .or_default()
-                            .entry(objective.id.clone())
-                            .or_default()
-                            .insert(*placement)
-                    {
-                        changed = true;
-                    }
-                }
-            }
-        }
-        if changed {
-            self.settle(None);
-            self.bump_revision();
-        }
-    }
-
-    /// A `CurrentObjective` requirement starts over when its objective
-    /// is entered; other windows keep the credit they earned.
-    pub(super) fn reset_fresh_defeat(
-        credit: &mut BTreeMap<QuestId, BTreeMap<String, BTreeSet<ContentId>>>,
-        quest: &QuestDefinition,
-        objective_index: usize,
-    ) {
-        let objective = &quest.objectives[objective_index];
-        if objective
-            .defeat_requirement_ref()
-            .is_some_and(|(_, _, window)| window == DefeatWindow::CurrentObjective)
-            && let Some(objectives) = credit.get_mut(&quest.id)
-        {
-            objectives.remove(objective.id.as_str());
-            if objectives.is_empty() {
-                credit.remove(&quest.id);
-            }
         }
     }
 
