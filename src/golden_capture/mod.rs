@@ -2,5 +2,6 @@
 
 mod after_inn_cellar;
 mod golden_capture;
+mod worm_nest;
 
 pub use golden_capture::*;

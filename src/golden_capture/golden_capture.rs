@@ -5,25 +5,10 @@ use std::{
 };
 
 use crate::{
-    GameState,
     combat::{CombatState, Dead, Hit},
-    content::{
-        AppearanceChoices, BackgroundId, BodyBuild, ContentId, GrowthStyle, MarkingStyle,
-        SurfaceRole,
-    },
-    headless_harness::{
-        encounter, game, gather_pickup, load_session, place_player, save_at_checkpoint_bed,
-        step_until, take_corpse_stack, tap_key, wait_for_playable_area,
-    },
-    interaction::{CorpseLoot, InteractionTarget, Nearby},
-    player::{
-        NewAppearance, NewBackground, NewPlayerName, PLAYER_GROUND_OFFSET, PlayerAppearance,
-        PlayerWorldExt,
-    },
-    quest::{QuestAction, QuestJournal},
-    save::{EncounterId, RespawnClock, RunSave, SaveNotice, SaveSlot},
-    world::{AreaId, WorldLayout},
-    worm_nest::{INTERIOR_EXIT_LOCAL, REVEAL_POINT_LOCAL, SURFACE_ENTRANCE, SURFACE_RETURN_LEDGE},
+    headless_harness::step_until,
+    player::PlayerWorldExt,
+    save::SaveSlot,
 };
 use az::CheckedAs;
 use bevy::prelude::*;
@@ -40,11 +25,15 @@ struct Scenario {
 const SCENARIOS: &[Scenario] = &[
     Scenario {
         name: "after-broodmother",
-        run: capture_after_broodmother,
+        run: super::worm_nest::capture_after_broodmother,
     },
     Scenario {
         name: "after-inn-cellar",
         run: super::after_inn_cellar::capture_after_inn_cellar,
+    },
+    Scenario {
+        name: "before-broodmother",
+        run: super::worm_nest::capture_before_broodmother,
     },
 ];
 
@@ -138,120 +127,6 @@ impl Drop for TempDirGuard {
     }
 }
 
-fn capture_after_broodmother(save_dir: &Path) -> Result<(), String> {
-    let mut app = game();
-    step_until(&mut app, 10_000, |world| {
-        *world.resource::<State<GameState>>().get() == GameState::Title
-    });
-    {
-        let world = app.world_mut();
-        world.resource_mut::<NewPlayerName>().0 = "Nest Aftermath".into();
-        world.resource_mut::<NewBackground>().0 = Some(BackgroundId::Guard);
-        world.resource_mut::<NewAppearance>().0 = PlayerAppearance::new(AppearanceChoices {
-            scale: 1.0625,
-            build: BodyBuild::Slim,
-            growth: Some(GrowthStyle::SweptFan),
-            marking: Some(MarkingStyle::HighCollar),
-            tints: [
-                (SurfaceRole::Cloak, [0.25, 0.125, 0.5]),
-                (SurfaceRole::Growth, [0.5, 0.75, 0.625]),
-                (SurfaceRole::Marking, [0.5, 0.25, 0.125]),
-            ]
-            .into(),
-        })?;
-        world.insert_resource(SaveSlot::open(Some(save_dir.to_path_buf())));
-    }
-    load_session(&mut app);
-
-    // Discover the Worm Nest cove and gather its surface-rim pickups.
-    place_player(
-        &mut app,
-        SURFACE_RETURN_LEDGE + Vec3::Y * PLAYER_GROUND_OFFSET,
-    );
-    for pickup in [
-        "worm_nest_survey_pike",
-        "worm_nest_batteries",
-        "worm_nest_scrap",
-        "worm_nest_methane",
-    ] {
-        // Use a tight horizontal offset because rim pickups sit ~1.1 m apart.
-        gather_pickup(&mut app, ContentId::new(pickup), 0.2);
-    }
-
-    // Descend, sight the Broodmother, and defeat her while leaving her corpse unlooted.
-    place_player(&mut app, SURFACE_ENTRANCE + Vec3::Y * PLAYER_GROUND_OFFSET);
-    tap_key(&mut app, KeyCode::KeyE, "e");
-    wait_for_playable_area(&mut app, AreaId::WormNest);
-
-    let reveal = crate::content::world_point(
-        app.world().resource::<crate::content::Areas>(),
-        AreaId::WormNest,
-        REVEAL_POINT_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
-    );
-    place_player(&mut app, reveal);
-    step_until(&mut app, 30, |world| {
-        world
-            .resource::<QuestJournal>()
-            .has_occurred(QuestAction::SightedBroodmother)
-    });
-
-    let broodmother = encounter(
-        app.world_mut(),
-        EncounterId::Added(crate::broodmother::ENCOUNTER_ID),
-    );
-    defeat_with_hit(&mut app, broodmother);
-
-    // Clear and loot one of each disposable family before renewal.
-    for disposable in [
-        "worm_nest_vestibule_west_worm",
-        "worm_nest_west_alcove_centiworm",
-        "worm_nest_vaulted_west_moth",
-    ] {
-        defeat_and_loot_in_nest(&mut app, disposable);
-    }
-
-    // Return to the surface and sleep through Worm Nest renewal so disposables respawn.
-    let nest_exit = crate::content::world_point(
-        app.world().resource::<crate::content::Areas>(),
-        AreaId::WormNest,
-        INTERIOR_EXIT_LOCAL + Vec3::Y * PLAYER_GROUND_OFFSET,
-    );
-    place_player(&mut app, nest_exit);
-    tap_key(&mut app, KeyCode::KeyE, "e");
-    wait_for_playable_area(&mut app, AreaId::NivalisBasin);
-
-    place_player(&mut app, WorldLayout::Campaign.start());
-    // Exiting the Worm Nest lands on the surface return ledge inside the burrow
-    // worms' aggro range; teleporting away leaves them searching for up to
-    // SEARCH_SECONDS, so wait for combat to clear before sleeping.
-    wait_for_combat_clear(&mut app)?;
-    for night in 1..=crate::save::RESPAWN_DAYS {
-        if *app.world().resource::<CombatState>() == CombatState::Engaged {
-            return Err(format!(
-                "bed save on night {night} refused: player is in combat"
-            ));
-        }
-        let day_before = app.world().resource::<RespawnClock>().day();
-        save_at_checkpoint_bed(&mut app);
-        let day_after = app.world().resource::<RespawnClock>().day();
-        if day_after != day_before + 1 {
-            if *app.world().resource::<CombatState>() == CombatState::Engaged {
-                return Err(format!(
-                    "bed save on night {night} refused: player is in combat"
-                ));
-            }
-            let notice = app.world().resource::<SaveNotice>().text;
-            return Err(format!(
-                "bed save on night {night} did not advance day ({day_before} -> {day_after}, notice: {notice:?})"
-            ));
-        }
-    }
-    if app.world().resource::<RunSave>().checkpoint().is_none() {
-        return Err("bed save did not record a checkpoint".to_owned());
-    }
-    Ok(())
-}
-
 pub(super) fn wait_for_combat_clear(app: &mut App) -> Result<(), String> {
     let budget_seconds = crate::enemy::SEARCH_SECONDS + COMBAT_CLEAR_MARGIN_SECONDS;
     let max_steps = (budget_seconds / crate::test_app::STEP.as_secs_f32())
@@ -279,43 +154,6 @@ pub(super) fn defeat_with_hit(app: &mut App, target: Entity) {
         contact: None,
     });
     step_until(app, 10, |world| world.get::<Dead>(target).is_some());
-}
-
-fn defeat_and_loot_in_nest(app: &mut App, encounter_id: &str) {
-    let target = encounter(
-        app.world_mut(),
-        EncounterId::Added(ContentId::new(encounter_id)),
-    );
-    defeat_with_hit(app, target);
-    step_until(app, 60, |world| {
-        world
-            .get::<CorpseLoot>(target)
-            .is_some_and(|loot| !loot.is_empty())
-    });
-    for _ in 0..20 {
-        app.update();
-    }
-    let corpse_pos = app
-        .world()
-        .get::<Transform>(target)
-        .expect("settled corpse pose")
-        .translation;
-    let nest_origin = crate::content::world_point(
-        app.world().resource::<crate::content::Areas>(),
-        AreaId::WormNest,
-        Vec3::ZERO,
-    );
-    place_player(
-        app,
-        corpse_pos.with_y(nest_origin.y + PLAYER_GROUND_OFFSET) + Vec3::Z * 1.4,
-    );
-    assert_eq!(
-        app.world().resource::<Nearby>().0,
-        Some((target, InteractionTarget::Corpse))
-    );
-    tap_key(app, KeyCode::KeyE, "e");
-    take_corpse_stack(app, target, 0);
-    tap_key(app, KeyCode::Escape, "");
 }
 
 #[cfg(test)]
