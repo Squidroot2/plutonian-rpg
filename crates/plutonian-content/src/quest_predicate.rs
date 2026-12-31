@@ -13,7 +13,6 @@ use serde::Deserialize;
 #[serde(deny_unknown_fields)]
 pub enum QuestPredicate {
     QuestActive(QuestId),
-    #[serde(alias = "QuestComplete")]
     QuestCompleted(QuestId),
     QuestFailed(QuestId),
     QuestUnstarted(QuestId),

@@ -154,15 +154,73 @@ fn shared_predicates_validate_shape_and_references_in_dialogue() {
             r#"Predicate(HasFact("missing_fact"))"#,
             Some("field Predicate.HasFact: Unknown fact missing_fact"),
         ),
+        // Mixed dialogue groups check the predicates nested inside them.
+        (
+            r#"Any([CanTrade, Predicate(HasFact("missing_fact"))])"#,
+            Some("field Predicate.HasFact: Unknown fact missing_fact"),
+        ),
+        (
+            "Any([CanTrade, Predicate(All([]))])",
+            Some("empty Any or All"),
+        ),
     ] {
         let authored =
             format!(r#"(id: "t", label: "Ask", when: [{condition}], reply: Text("Done."))"#);
         let result = validate_with_topic(&authored);
         if let Some(expected) = expected {
             let error = result.expect_err("unknown reference");
-            assert!(error.contains(expected), "{error}");
+            assert!(
+                error.contains("nemi/t") && error.contains(expected),
+                "{error}"
+            );
         } else {
             result.expect("known reference");
+        }
+    }
+}
+
+#[test]
+fn shared_checks_and_context_guards_parse_only_where_they_belong() {
+    // Shared checks have one spelling in dialogue: inside `Predicate`.
+    for retired in [
+        r#"QuestActive("last_light")"#,
+        r#"QuestComplete("last_light")"#,
+        "Occurred(AttackedNemi)",
+        r#"Remembered(Greeted("ilo"))"#,
+        r#"HasFact("met_ilo")"#,
+        r#"LocationDiscovered("inn")"#,
+        r#"Defeated(quest: "inn_infestation", objective: "clear_cellar")"#,
+        r#"Predicate(QuestComplete("last_light"))"#,
+        r#"Not(Predicate(All([QuestComplete("last_light")])))"#,
+    ] {
+        assert!(
+            ron::from_str::<DialogueCondition>(retired).is_err(),
+            "{retired}"
+        );
+    }
+
+    // World rules, the inn bed and quests read `QuestPredicate` alone.
+    for context_only in [
+        r#"CanStart(quest: "last_light", action: AttackedNemi)"#,
+        "Expects(AttackedNemi)",
+        r#"CanStartOnFact(quest: "last_light", fact: "met_ilo")"#,
+        r#"ExpectsFact("met_ilo")"#,
+        "BeaconPowered",
+        r#"HasItem(item: "scrap", count: 1)"#,
+        r#"UniqueItemIssued("cellar_key")"#,
+        r#"CanCarry(item: "scrap", count: 1)"#,
+        r#"KnowsPower("heal")"#,
+        "OrderRankAtLeast(novice)",
+        "Background(mystic)",
+        "CanTrade",
+        "GuardsHostile",
+        r#"Predicate(HasFact("met_ilo"))"#,
+    ] {
+        for authored in [context_only.to_owned(), format!("All([{context_only}])")] {
+            assert!(
+                ron::from_str::<QuestPredicate>(&authored).is_err(),
+                "{authored}"
+            );
         }
     }
 }
@@ -181,7 +239,7 @@ fn malformed_rules_fail_validation_and_name_the_topic() {
 
     for valid in [
         topic(
-            r#"Not(Remembered(Greeted("ilo"))), Not(HasFact("met_ilo"))"#,
+            r#"Predicate(Not(Remembered(Greeted("ilo")))), Predicate(Not(HasFact("met_ilo")))"#,
             &applying(r#"Emit(Greeted("ilo")), RecordFact("met_ilo")"#),
         ),
         topic("", plain),
@@ -257,7 +315,7 @@ fn malformed_rules_fail_validation_and_name_the_topic() {
         ),
         // References: every borrowed ID exists and can matter.
         (
-            topic(r#"QuestActive("no_such_quest")"#, plain),
+            topic(r#"Predicate(QuestActive("no_such_quest"))"#, plain),
             "no_such_quest",
         ),
         (
@@ -288,16 +346,16 @@ fn malformed_rules_fail_validation_and_name_the_topic() {
             "no_such_power",
         ),
         (
-            topic(r#"Remembered(Greeted("missing_npc"))"#, plain),
-            "field Remembered: Greeted names unknown NPC missing_npc",
+            topic(r#"Predicate(Remembered(Greeted("missing_npc")))"#, plain),
+            "field Predicate.Remembered: Greeted names unknown NPC missing_npc",
         ),
         (
             topic("", &applying(r#"Emit(Greeted("missing_npc"))"#)),
             "effect Emit: Greeted names unknown NPC missing_npc",
         ),
         (
-            topic(r#"HasFact("missing_fact")"#, plain),
-            "field HasFact: Unknown fact missing_fact",
+            topic(r#"Predicate(HasFact("missing_fact"))"#, plain),
+            "field Predicate.HasFact: Unknown fact missing_fact",
         ),
         (
             topic("", &applying(r#"RecordFact("missing_fact")"#)),
@@ -346,7 +404,7 @@ fn transfer_effects_validate_the_speaker_as_holder() {
 #[test]
 fn unknown_actions_and_shops_fail_deserialization() {
     for unknown in [
-        "when: [Occurred(NoSuchAction)],",
+        "when: [Predicate(Occurred(NoSuchAction))],",
         "when: [NoSuchCondition],",
     ] {
         let authored = format!(r#"(id: "t", label: "Ask", {unknown} reply: Text("Yes."))"#);

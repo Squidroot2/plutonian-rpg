@@ -8,7 +8,7 @@
                 (
                     id: "waystones_already_lit",
                     label: "I repaired the dead waystones along the road.",
-                    when: [CanStartOnFact(quest: "waystone_repair", fact: "accepted_waystone_repair"), Occurred(LitRoadWaystones)],
+                    when: [CanStartOnFact(quest: "waystone_repair", fact: "accepted_waystone_repair"), Predicate(Occurred(LitRoadWaystones))],
                     reply: Outcomes([
                         (
                             id: "waystones_already_lit_thanks",
@@ -27,8 +27,8 @@
                     label: "Why are some of the road waystones dark?",
                     when: [
                         CanStartOnFact(quest: "waystone_repair", fact: "accepted_waystone_repair"),
-                        Not(HasFact("asked_about_waystones")),
-                        Not(Occurred(LitRoadWaystones)),
+                        Predicate(Not(HasFact("asked_about_waystones"))),
+                        Predicate(Not(Occurred(LitRoadWaystones))),
                     ],
                     reply: Outcomes([
                         // Hearing the briefing starts nothing, so the player can decline by leaving.
@@ -43,9 +43,9 @@
                     id: "accept_waystones",
                     label: "I'll repair the dead waystones.",
                     when: [
-                        HasFact("asked_about_waystones"),
+                        Predicate(HasFact("asked_about_waystones")),
                         CanStartOnFact(quest: "waystone_repair", fact: "accepted_waystone_repair"),
-                        Not(Occurred(LitRoadWaystones)),
+                        Predicate(Not(Occurred(LitRoadWaystones))),
                     ],
                     reply: Outcomes([
                         (
@@ -69,7 +69,7 @@
                 (
                     id: "report_waystones",
                     label: "The dead waystones are lit.",
-                    when: [QuestActive("waystone_repair")],
+                    when: [Predicate(QuestActive("waystone_repair"))],
                     reply: Outcomes([
                         (
                             id: "waystones_reported",
@@ -89,7 +89,7 @@
                     label: "I found your lantern in the cave.",
                     when: [
                         HasItem(item: "ilos_lantern", count: 1),
-                        Not(HasFact("mentioned_ilos_lantern")),
+                        Predicate(Not(HasFact("mentioned_ilos_lantern"))),
                     ],
                     reply: Outcomes([
                         (
