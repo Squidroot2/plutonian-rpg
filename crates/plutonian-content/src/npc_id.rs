@@ -30,7 +30,6 @@ impl NpcId {
     pub const Cael: Self = Self::new("cael");
     #[cfg(any(test, feature = "test-support"))]
     pub const Maren: Self = Self::new("maren");
-    #[cfg(any(test, feature = "test-support"))]
     pub const Hollis: Self = Self::new("hollis");
     #[cfg(any(test, feature = "test-support"))]
     pub const Pim: Self = Self::new("pim");

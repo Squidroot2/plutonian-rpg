@@ -1204,3 +1204,421 @@ fn outward_lesson_refuses_full_backpack_and_early_credits_known_power() {
         Some("practice_frost_pulse")
     );
 }
+
+fn open_camp_leader_dialogue(app: &mut App) -> Entity {
+    let leader = camp_member(app.world_mut(), "clara_camp_leader");
+    let pose = *app.world().get::<Transform>(leader).expect("posed");
+    let front =
+        pose.translation - Vec3::Y * PLAYER_GROUND_OFFSET + pose.rotation * Vec3::NEG_Z * 1.3;
+    place_player(app, front + Vec3::Y * (PLAYER_GROUND_OFFSET + 0.05));
+    app.world_mut().resource_mut::<Orbit>().yaw =
+        (front.x - pose.translation.x).atan2(front.z - pose.translation.z);
+    step_until(app, 60, |world| {
+        world.resource::<Nearby>().0 == Some((leader, InteractionTarget::Talk))
+    });
+    tap_key(app, KeyCode::KeyE, "e");
+    app.update();
+    assert!(app.world().resource::<Dialogue>().is_open());
+    leader
+}
+
+fn click_open_topic(app: &mut App, topic: &str) {
+    app.world_mut()
+        .resource_mut::<Dialogue>()
+        .select_topic(Some(topic.to_owned()));
+    app.world_mut()
+        .resource_mut::<crate::dialogue::DialogueClick>()
+        .0 = Some((
+        app.world().resource::<Dialogue>().revision(),
+        crate::dialogue::Choice::Topic(topic.to_owned()),
+    ));
+    app.update();
+}
+
+fn has_fact(app: &App, fact: crate::quest::FactId) -> bool {
+    app.world().resource::<QuestJournal>().has_fact(fact)
+}
+
+fn hollis_pos(app: &mut App) -> Vec3 {
+    let hollis = member(app.world_mut(), NpcId::Hollis);
+    app.world()
+        .get::<Transform>(hollis)
+        .expect("Hollis pose")
+        .translation
+}
+
+fn hollis_abbey_world(app: &App) -> Vec3 {
+    area_point(
+        app.world(),
+        AreaId::ClaraAbbey,
+        crate::clara_abbey::HOLLIS_ABBEY_LOCAL,
+    )
+}
+
+#[test]
+fn combat_rescue_frees_hollis_who_walks_home_and_settles_across_transfer_and_reload() {
+    use crate::clara_abbey::{CLARA_CAMP_DEFEATED, HOLLIS_FREED};
+    use crate::crossing::village::Homebound;
+
+    let mut app = playing_game();
+    CLARA.enter(&mut app);
+    let camp_pos = hollis_pos(&mut app);
+    let abbey_post = hollis_abbey_world(&app);
+
+    // Captive initially: release topic is hidden and Hollis stays put.
+    assert!(!has_fact(&app, CLARA_CAMP_DEFEATED));
+    assert!(!has_fact(&app, HOLLIS_FREED));
+    assert!(!offered_topics(&mut app, NpcId::Hollis).contains(&"free_hollis".to_owned()));
+
+    // Defeating only part of the squad must not unlock release.
+    for id in ["clara_camp_hunter_west", "clara_camp_hunter_east"] {
+        let entity = camp_member(app.world_mut(), id);
+        strike_down(&mut app, entity);
+    }
+    app.update();
+    assert!(!has_fact(&app, CLARA_CAMP_DEFEATED));
+    assert!(!offered_topics(&mut app, NpcId::Hollis).contains(&"free_hollis".to_owned()));
+
+    // Defeating the last camp member marks the camp defeated, while Hollis
+    // waits at his camp anchor until spoken to and released.
+    let leader = camp_member(app.world_mut(), "clara_camp_leader");
+    strike_down(&mut app, leader);
+    app.update();
+    assert!(has_fact(&app, CLARA_CAMP_DEFEATED));
+    assert!(!has_fact(&app, HOLLIS_FREED));
+    assert!(hollis_pos(&mut app).xz().distance(camp_pos.xz()) < 0.5);
+
+    // Speaking to Hollis frees him and starts his navmesh walk home.
+    talk_and_choose(&mut app, NpcId::Hollis, "free_hollis");
+    assert!(has_fact(&app, HOLLIS_FREED));
+    let hollis = member(app.world_mut(), NpcId::Hollis);
+    assert!(app.world().get::<Homebound>(hollis).is_some());
+
+    // Keep the player out of the way so Hollis walks all the way to Clara Abbey.
+    let pass_landing = area_point(
+        app.world(),
+        AreaId::ClaraAbbey,
+        PASS_LANDING_LOCAL + Vec3::Y * (PLAYER_GROUND_OFFSET + 0.05),
+    );
+    place_player(&mut app, pass_landing);
+    step_until(&mut app, 2_000, |world| {
+        let entity = world
+            .query::<(Entity, &NpcId)>()
+            .iter(world)
+            .find_map(|(e, &id)| (id == NpcId::Hollis).then_some(e))
+            .expect("Hollis present");
+        let pos = world.get::<Transform>(entity).expect("pose").translation;
+        pos.xz().distance(camp_pos.xz()) > 5.0
+    });
+    step_until(&mut app, 20_000, |world| {
+        let entity = world
+            .query::<(Entity, &NpcId)>()
+            .iter(world)
+            .find_map(|(e, &id)| (id == NpcId::Hollis).then_some(e))
+            .expect("Hollis present");
+        world.get::<Homebound>(entity).is_none()
+            && world
+                .get::<Transform>(entity)
+                .expect("pose")
+                .translation
+                .xz()
+                .distance(abbey_post.xz())
+                < 0.5
+    });
+
+    let hollis = member(app.world_mut(), NpcId::Hollis);
+    let settled = app
+        .world()
+        .get::<Transform>(hollis)
+        .expect("settled pose")
+        .translation;
+    let instance = instance_of(app.world_mut(), AreaId::ClaraAbbey);
+    let floor = ground(app.world_mut(), instance, settled + Vec3::Y);
+    assert!(floor.distance(settled) < LANDING_TOLERANCE_M);
+    assert!(obstructions(app.world_mut(), hollis, settled).is_empty());
+
+    // Transfer out and back, then save and reload: Hollis stays settled and camp stays defeated.
+    CLARA.leave(&mut app);
+    CLARA.enter(&mut app);
+    let hollis = member(app.world_mut(), NpcId::Hollis);
+    assert!(app.world().get::<Homebound>(hollis).is_none());
+    assert!(hollis_pos(&mut app).xz().distance(abbey_post.xz()) < 0.5);
+    assert!(has_fact(&app, CLARA_CAMP_DEFEATED));
+    assert!(has_fact(&app, HOLLIS_FREED));
+    for id in [
+        "clara_camp_leader",
+        "clara_camp_hunter_west",
+        "clara_camp_hunter_east",
+    ] {
+        let entity = camp_member(app.world_mut(), id);
+        assert!(app.world().get::<Dead>(entity).is_some(), "{id} stays dead");
+    }
+
+    CLARA.sleep(&mut app, SleepMenuChoice::SleepAndSave);
+    reload(&mut app);
+    let hollis = member(app.world_mut(), NpcId::Hollis);
+    assert!(app.world().get::<Homebound>(hollis).is_none());
+    assert!(hollis_pos(&mut app).xz().distance(abbey_post.xz()) < 0.5);
+    assert!(has_fact(&app, CLARA_CAMP_DEFEATED));
+    assert!(has_fact(&app, HOLLIS_FREED));
+    for id in [
+        "clara_camp_leader",
+        "clara_camp_hunter_west",
+        "clara_camp_hunter_east",
+    ] {
+        let entity = camp_member(app.world_mut(), id);
+        assert!(app.world().get::<Dead>(entity).is_some(), "{id} stays dead");
+    }
+}
+
+#[test]
+fn high_charm_persuasion_frees_hollis_peacefully_and_settles_across_transfer_and_reload() {
+    use crate::clara_abbey::{CLARA_CAMP_PERSUADED, HOLLIS_FREED};
+    use crate::crossing::village::Homebound;
+
+    let mut app = playing_game();
+    CLARA.enter(&mut app);
+    let camp_pos = hollis_pos(&mut app);
+    let abbey_post = hollis_abbey_world(&app);
+    let min_charm = app
+        .world()
+        .resource::<DialogueCatalog>()
+        .profile(NpcId::new("clara_camp_leader"))
+        .expect("camp leader dialogue profile")
+        .topic("persuade_release")
+        .expect("persuasion topic")
+        .min_charm
+        .expect("persuasion topic requires Charm");
+    let starting_charm = app
+        .world()
+        .actor_data::<AttributeRanks>()
+        .rank(AttributeId::Charm);
+    assert!(
+        starting_charm < min_charm,
+        "starting Charm {starting_charm} must be below persuasion threshold {min_charm}"
+    );
+
+    // Low Charm cannot select the persuasion option.
+    open_camp_leader_dialogue(&mut app);
+    click_open_topic(&mut app, "persuade_release");
+    assert!(!has_fact(&app, CLARA_CAMP_PERSUADED));
+    assert!(!has_fact(&app, HOLLIS_FREED));
+    assert!(
+        !app.world()
+            .resource::<Hostility>()
+            .is_hostile(HUNTING_CAMP_GROUP)
+    );
+    tap_key(&mut app, KeyCode::Escape, "");
+    app.update();
+
+    // High Charm frees Hollis peacefully without raising camp hostility.
+    let updated = app
+        .world()
+        .actor_data::<AttributeRanks>()
+        .clone()
+        .with_rank(AttributeId::Charm, min_charm);
+    *app.world_mut().actor_data_mut::<AttributeRanks>() = updated;
+    open_camp_leader_dialogue(&mut app);
+    click_open_topic(&mut app, "persuade_release");
+    assert!(has_fact(&app, CLARA_CAMP_PERSUADED));
+    assert!(has_fact(&app, HOLLIS_FREED));
+    assert!(
+        !app.world()
+            .resource::<Hostility>()
+            .is_hostile(HUNTING_CAMP_GROUP),
+        "persuasion must keep the camp non-hostile"
+    );
+    tap_key(&mut app, KeyCode::Escape, "");
+    app.update();
+
+    // Post-persuasion leader dialogue replaces the confrontation options.
+    open_camp_leader_dialogue(&mut app);
+    let mut leader_topics = Vec::new();
+    for _ in 0..16 {
+        let Some(current) = app
+            .world()
+            .resource::<Dialogue>()
+            .selected_topic()
+            .map(str::to_owned)
+        else {
+            break;
+        };
+        if leader_topics.contains(&current) {
+            break;
+        }
+        leader_topics.push(current);
+        tap_key(&mut app, KeyCode::ArrowDown, "");
+        app.update();
+    }
+    tap_key(&mut app, KeyCode::Escape, "");
+    app.update();
+    assert!(leader_topics.contains(&"after_persuasion".to_owned()));
+    assert!(!leader_topics.contains(&"persuade_release".to_owned()));
+    assert!(!leader_topics.contains(&"refuse_to_leave".to_owned()));
+
+    // Wait until Hollis is mid-route (well away from both camp and abbey).
+    step_until(&mut app, 2_000, |world| {
+        let entity = world
+            .query::<(Entity, &NpcId)>()
+            .iter(world)
+            .find_map(|(e, &id)| (id == NpcId::Hollis).then_some(e))
+            .expect("Hollis present");
+        let pos = world.get::<Transform>(entity).expect("pose").translation;
+        world.get::<Homebound>(entity).is_some()
+            && pos.xz().distance(camp_pos.xz()) > 3.0
+            && pos.xz().distance(abbey_post.xz()) > 10.0
+    });
+
+    // Leaving Clara Abbey while Hollis is alive and returning settles him at his abbey post.
+    CLARA.leave(&mut app);
+    CLARA.enter(&mut app);
+    let hollis = member(app.world_mut(), NpcId::Hollis);
+    assert!(app.world().get::<Homebound>(hollis).is_none());
+    assert!(hollis_pos(&mut app).xz().distance(abbey_post.xz()) < 0.5);
+    assert!(has_fact(&app, CLARA_CAMP_PERSUADED));
+    assert!(
+        !app.world()
+            .resource::<Hostility>()
+            .is_hostile(HUNTING_CAMP_GROUP)
+    );
+    for id in [
+        "clara_camp_leader",
+        "clara_camp_hunter_west",
+        "clara_camp_hunter_east",
+    ] {
+        let entity = camp_member(app.world_mut(), id);
+        assert!(
+            app.world().get::<Dead>(entity).is_none(),
+            "{id} stays alive"
+        );
+    }
+
+    // Camp remains peacefully resolved after checkpoint save and reload.
+    CLARA.sleep(&mut app, SleepMenuChoice::SleepAndSave);
+    reload(&mut app);
+    let hollis = member(app.world_mut(), NpcId::Hollis);
+    assert!(app.world().get::<Homebound>(hollis).is_none());
+    assert!(hollis_pos(&mut app).xz().distance(abbey_post.xz()) < 0.5);
+    assert!(has_fact(&app, CLARA_CAMP_PERSUADED));
+    assert!(has_fact(&app, HOLLIS_FREED));
+    assert!(
+        !app.world()
+            .resource::<Hostility>()
+            .is_hostile(HUNTING_CAMP_GROUP)
+    );
+    for id in [
+        "clara_camp_leader",
+        "clara_camp_hunter_west",
+        "clara_camp_hunter_east",
+    ] {
+        let entity = camp_member(app.world_mut(), id);
+        assert!(
+            app.world().get::<Dead>(entity).is_none(),
+            "{id} stays alive"
+        );
+    }
+}
+
+#[test]
+fn hollis_death_at_camp_or_en_route_persists_without_corrupting_camp_or_abbey() {
+    use crate::clara_abbey::{CLARA_CAMP_PERSUADED, HOLLIS_FREED};
+    use crate::crossing::village::Homebound;
+
+    for case in ["at_camp", "en_route"] {
+        let mut app = playing_game();
+        CLARA.enter(&mut app);
+        let camp_pos = hollis_pos(&mut app);
+        let abbey_post = hollis_abbey_world(&app);
+
+        if case == "en_route" {
+            let min_charm = app
+                .world()
+                .resource::<DialogueCatalog>()
+                .profile(NpcId::new("clara_camp_leader"))
+                .expect("camp leader dialogue profile")
+                .topic("persuade_release")
+                .expect("persuasion topic")
+                .min_charm
+                .expect("persuasion topic requires Charm");
+            let updated = app
+                .world()
+                .actor_data::<AttributeRanks>()
+                .clone()
+                .with_rank(AttributeId::Charm, min_charm);
+            *app.world_mut().actor_data_mut::<AttributeRanks>() = updated;
+            open_camp_leader_dialogue(&mut app);
+            click_open_topic(&mut app, "persuade_release");
+            tap_key(&mut app, KeyCode::Escape, "");
+            app.update();
+            step_until(&mut app, 2_000, |world| {
+                let entity = world
+                    .query::<(Entity, &NpcId)>()
+                    .iter(world)
+                    .find_map(|(e, &id)| (id == NpcId::Hollis).then_some(e))
+                    .expect("Hollis present");
+                let pos = world.get::<Transform>(entity).expect("pose").translation;
+                world.get::<Homebound>(entity).is_some()
+                    && pos.xz().distance(camp_pos.xz()) > 3.0
+                    && pos.xz().distance(abbey_post.xz()) > 10.0
+            });
+        }
+
+        let hollis = member(app.world_mut(), NpcId::Hollis);
+        strike_down(&mut app, hollis);
+        app.update();
+        let corpse_pos = hollis_pos(&mut app);
+        assert!(is_dead(&mut app, NpcId::Hollis), "{case}: dead now");
+        assert!(
+            corpse_pos.xz().distance(abbey_post.xz()) > 10.0,
+            "{case}: corpse is not at abbey"
+        );
+
+        // Camp death hides captive/release options on the leader.
+        if case == "at_camp" {
+            open_camp_leader_dialogue(&mut app);
+            click_open_topic(&mut app, "persuade_release");
+            assert!(!has_fact(&app, CLARA_CAMP_PERSUADED));
+            assert!(!has_fact(&app, HOLLIS_FREED));
+            tap_key(&mut app, KeyCode::Escape, "");
+            app.update();
+        }
+
+        // Death persists at the corpse location across Area transfer and reload.
+        CLARA.leave(&mut app);
+        CLARA.enter(&mut app);
+        let hollis = member(app.world_mut(), NpcId::Hollis);
+        assert!(
+            is_dead(&mut app, NpcId::Hollis),
+            "{case}: dead after transfer"
+        );
+        assert!(app.world().get::<Homebound>(hollis).is_none());
+        assert!(
+            hollis_pos(&mut app).xz().distance(corpse_pos.xz()) < 0.5,
+            "{case}: corpse stays put after transfer"
+        );
+
+        CLARA.sleep(&mut app, SleepMenuChoice::SleepAndSave);
+        reload(&mut app);
+        let hollis = member(app.world_mut(), NpcId::Hollis);
+        assert!(
+            is_dead(&mut app, NpcId::Hollis),
+            "{case}: dead after reload"
+        );
+        assert!(app.world().get::<Homebound>(hollis).is_none());
+        assert!(
+            hollis_pos(&mut app).xz().distance(corpse_pos.xz()) < 0.5,
+            "{case}: corpse stays put after reload"
+        );
+        assert_eq!(
+            has_fact(&app, CLARA_CAMP_PERSUADED),
+            case == "en_route",
+            "{case}: camp resolution preserved"
+        );
+        assert!(
+            !app.world()
+                .resource::<Hostility>()
+                .is_hostile(HUNTING_CAMP_GROUP),
+            "{case}: camp hostility uncorrupted"
+        );
+    }
+}
