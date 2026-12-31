@@ -4,12 +4,13 @@ use crate::{
 };
 use bevy::prelude::*;
 use plutonian_game::{
+    GameState,
     controls::{Control, Keybinds},
     player_menu::{MenuTab, PlayerMenu},
 };
 use strum::VariantArray;
 
-/// The current owner of Playing input. Resolved at each input boundary.
+/// The current owner of menu input. Resolved at each input boundary.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MenuOwner {
     Blocked,
@@ -17,6 +18,52 @@ pub(crate) enum MenuOwner {
     Dialogue,
     PlayerPage(MenuTab),
     PlayerOverlay(MenuTab),
+    Title,
+    PauseMenu,
+    PauseConfirm,
+    SavePicker,
+    Settings,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HostMenu {
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "Title host adopts host_owner in #1492")
+    )]
+    Title,
+    Paused,
+}
+
+/// Resolve the Title or Paused host owner from the state that is current right now.
+///
+/// Outside the requested state, during a pending transition, or if both
+/// Settings and the save picker are somehow open, return `Blocked`.
+pub(crate) fn host_owner(
+    host: HostMenu,
+    state: GameState,
+    transition_pending: bool,
+    settings_open: bool,
+    picker_open: bool,
+    confirm_open: bool,
+) -> MenuOwner {
+    let expected = match host {
+        HostMenu::Title => GameState::Title,
+        HostMenu::Paused => GameState::Paused,
+    };
+    if state != expected || transition_pending {
+        return MenuOwner::Blocked;
+    }
+    match (settings_open, picker_open) {
+        (true, true) => MenuOwner::Blocked,
+        (true, false) => MenuOwner::Settings,
+        (false, true) => MenuOwner::SavePicker,
+        (false, false) => match host {
+            HostMenu::Title => MenuOwner::Title,
+            HostMenu::Paused if confirm_open => MenuOwner::PauseConfirm,
+            HostMenu::Paused => MenuOwner::PauseMenu,
+        },
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -162,6 +209,11 @@ impl PlayerMenuAdapter<'_, '_> {
             MenuOwner::Blocked
             | MenuOwner::World
             | MenuOwner::Dialogue
+            | MenuOwner::Title
+            | MenuOwner::PauseMenu
+            | MenuOwner::PauseConfirm
+            | MenuOwner::SavePicker
+            | MenuOwner::Settings
             | MenuOwner::PlayerPage(_)
             | MenuOwner::PlayerOverlay(
                 MenuTab::Quest | MenuTab::Equipment | MenuTab::Powers | MenuTab::Map,
@@ -257,5 +309,116 @@ mod tests {
             playing_owner(false, MenuOwner::PlayerPage(MenuTab::Map)),
             MenuOwner::PlayerPage(MenuTab::Map)
         );
+    }
+
+    #[test]
+    fn host_owner_resolves_state_transitions_and_layers() {
+        for (host, state, pending, settings, picker, confirm, expected) in [
+            (
+                HostMenu::Title,
+                GameState::Playing,
+                false,
+                false,
+                false,
+                false,
+                MenuOwner::Blocked,
+            ),
+            (
+                HostMenu::Paused,
+                GameState::Title,
+                false,
+                false,
+                false,
+                false,
+                MenuOwner::Blocked,
+            ),
+            (
+                HostMenu::Paused,
+                GameState::Paused,
+                true,
+                false,
+                false,
+                false,
+                MenuOwner::Blocked,
+            ),
+            (
+                HostMenu::Title,
+                GameState::Title,
+                true,
+                false,
+                false,
+                false,
+                MenuOwner::Blocked,
+            ),
+            (
+                HostMenu::Paused,
+                GameState::Paused,
+                false,
+                true,
+                false,
+                false,
+                MenuOwner::Settings,
+            ),
+            (
+                HostMenu::Paused,
+                GameState::Paused,
+                false,
+                false,
+                true,
+                false,
+                MenuOwner::SavePicker,
+            ),
+            (
+                HostMenu::Paused,
+                GameState::Paused,
+                false,
+                true,
+                true,
+                true,
+                MenuOwner::Blocked,
+            ),
+            (
+                HostMenu::Title,
+                GameState::Title,
+                false,
+                true,
+                true,
+                false,
+                MenuOwner::Blocked,
+            ),
+            (
+                HostMenu::Title,
+                GameState::Title,
+                false,
+                false,
+                false,
+                true,
+                MenuOwner::Title,
+            ),
+            (
+                HostMenu::Paused,
+                GameState::Paused,
+                false,
+                false,
+                false,
+                true,
+                MenuOwner::PauseConfirm,
+            ),
+            (
+                HostMenu::Paused,
+                GameState::Paused,
+                false,
+                false,
+                false,
+                false,
+                MenuOwner::PauseMenu,
+            ),
+        ] {
+            assert_eq!(
+                host_owner(host, state, pending, settings, picker, confirm),
+                expected,
+                "{host:?} state={state:?} pending={pending} settings={settings} picker={picker} confirm={confirm}"
+            );
+        }
     }
 }

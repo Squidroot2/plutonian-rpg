@@ -10,6 +10,7 @@ use plutonian_game::{
     GameState,
     content::SaveCatalogResources,
     controls::{Control, Keybinds, binding_labels},
+    pause::PauseInputSystems,
     save::{PlutonianDate, RunSave, SaveEntry, SaveSlot},
 };
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -59,7 +60,7 @@ struct PickerScreen;
 #[derive(Component)]
 struct PickerPane;
 
-pub(super) struct SavePickerPlugin;
+pub(crate) struct SavePickerPlugin;
 
 impl Plugin for SavePickerPlugin {
     fn build(&self, app: &mut App) {
@@ -69,6 +70,7 @@ impl Plugin for SavePickerPlugin {
                 keyboard
                     .after(InputSystems)
                     .before(TitleInput)
+                    .before(PauseInputSystems)
                     .run_if(in_picker_state),
             )
             .add_systems(
