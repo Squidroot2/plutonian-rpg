@@ -352,6 +352,20 @@ fn a_death_in_the_house_persists_across_areas_and_either_checkpoint() {
     for id in [NpcId::Aumer, NpcId::Hollis] {
         let person = member(app.world_mut(), id);
         strike_down(&mut app, person);
+        if id == NpcId::Aumer {
+            // Killing Master Aumer breaks the main thread and opens the notice modal,
+            // which blocks pass interaction until dismissed.
+            assert_eq!(
+                app.world().resource::<Dialogue>().text(),
+                Some(
+                    app.world()
+                        .resource::<DialogueCatalog>()
+                        .notice_text(NoticeId::QuestMainThreadBroken)
+                )
+            );
+            tap_key(&mut app, KeyCode::Escape, "");
+            app.update();
+        }
     }
     CLARA.leave(&mut app);
     CLARA.enter(&mut app);
@@ -1619,6 +1633,507 @@ fn hollis_death_at_camp_or_en_route_persists_without_corrupting_camp_or_abbey() 
                 .resource::<Hostility>()
                 .is_hostile(HUNTING_CAMP_GROUP),
             "{case}: camp hostility uncorrupted"
+        );
+    }
+}
+
+fn assert_no_mine_spoiler(text: &str, context: &str) {
+    let lower = text.to_ascii_lowercase();
+    assert!(
+        !lower.contains("methane") && !lower.contains("mine"),
+        "{context} must not name the methane mine: {text:?}"
+    );
+}
+
+fn stage_auditor_at_inn_after_debrief(app: &mut App) {
+    let overlook = Vec3::from_array(
+        app.world()
+            .resource::<Locations>()
+            .locations
+            .iter()
+            .find(|place| place.id.as_str() == "overlook")
+            .expect("overlook location")
+            .position,
+    );
+    app.world_mut().resource_mut::<Orbit>().yaw = 0.0;
+    place_player(app, overlook + Vec3::Y * PLAYER_GROUND_OFFSET);
+    step_until(app, 600, |world| {
+        world.resource::<Dialogue>().selected_topic() == Some(crate::quest::AUDITOR_MEETING.key())
+    });
+    choose_open_topic(app, "auditor_meeting");
+    assert!(
+        app.world()
+            .resource::<QuestJournal>()
+            .is_complete(crate::quest::AUDITOR_MEETING)
+    );
+    app.world_mut()
+        .resource_mut::<QuestJournal>()
+        .sync_discovered_locations([ContentId::new("inn")]);
+    sleep_through_menu(
+        app,
+        Vec3::new(9.45, 0.08, -3.55),
+        "tent cot",
+        SleepMenuChoice::SleepAndSave,
+    );
+    step_until(app, 120, |world| {
+        world
+            .resource::<QuestJournal>()
+            .expects_fact(crate::quest::FactId::new("debriefed_auditor"))
+    });
+    talk_and_choose(app, NpcId::Auditor, "inn_debrief");
+    assert!(
+        app.world()
+            .resource::<QuestJournal>()
+            .is_complete(crate::quest::INN_DEBRIEF)
+    );
+}
+
+fn save_at_inn_or_tent_and_reload(app: &mut App) {
+    sleep_through_menu(
+        app,
+        Vec3::new(9.45, 0.08, -3.55),
+        "tent cot",
+        SleepMenuChoice::SleepAndSave,
+    );
+    reload(app);
+    wait_for_playing(app);
+}
+
+fn rescue_hollis_at_camp(app: &mut App, mode: &str) {
+    match mode {
+        "combat" => {
+            for id in [
+                "clara_camp_leader",
+                "clara_camp_hunter_west",
+                "clara_camp_hunter_east",
+            ] {
+                let entity = camp_member(app.world_mut(), id);
+                strike_down(app, entity);
+            }
+            app.update();
+            assert!(has_fact(app, crate::clara_abbey::CLARA_CAMP_DEFEATED));
+            talk_and_choose(app, NpcId::Hollis, "free_hollis");
+        }
+        "charm" => {
+            let min_charm = app
+                .world()
+                .resource::<DialogueCatalog>()
+                .profile(NpcId::new("clara_camp_leader"))
+                .expect("camp leader dialogue profile")
+                .topic("persuade_release")
+                .expect("persuasion topic")
+                .min_charm
+                .expect("persuasion topic requires Charm");
+            let updated = app
+                .world()
+                .actor_data::<AttributeRanks>()
+                .clone()
+                .with_rank(AttributeId::Charm, min_charm);
+            *app.world_mut().actor_data_mut::<AttributeRanks>() = updated;
+            open_camp_leader_dialogue(app);
+            click_open_topic(app, "persuade_release");
+            tap_key(app, KeyCode::Escape, "");
+            app.update();
+            assert!(has_fact(app, crate::clara_abbey::CLARA_CAMP_PERSUADED));
+        }
+        other => panic!("unexpected rescue mode {other}"),
+    }
+    assert!(has_fact(app, crate::clara_abbey::HOLLIS_FREED));
+}
+
+fn quest_directions(app: &App, quest_id: &str) -> String {
+    let journal = app.world().resource::<QuestJournal>();
+    let id = QuestId::new(quest_id);
+    let current = journal.current_objective(id).expect("active objective");
+    let (quest, _) = journal
+        .entries()
+        .find(|(quest, _)| quest.id == id)
+        .expect("quest in journal");
+    quest
+        .objectives
+        .iter()
+        .find(|objective| objective.id == current)
+        .expect("current objective definition")
+        .directions
+        .clone()
+}
+
+fn read_all_fellow_field_notes(app: &mut App) {
+    let catalog = crate::dialogue::test_catalog();
+    for &(local, _label, notice) in crate::clara_abbey::FELLOW_FIELD_NOTES {
+        let entity = app
+            .world_mut()
+            .query::<(Entity, &ReadableNotice)>()
+            .iter(app.world())
+            .find_map(|(entity, item)| (item.notice == notice).then_some(entity))
+            .unwrap_or_else(|| panic!("field note {notice:?} spawned"));
+        let pos = area_point(app.world(), AreaId::ClaraAbbey, local);
+        place_player(app, pos + Vec3::new(0.0, PLAYER_GROUND_OFFSET + 0.05, -0.9));
+        app.world_mut().resource_mut::<Orbit>().yaw = std::f32::consts::PI;
+        app.update();
+        assert_eq!(
+            app.world().resource::<Nearby>().0,
+            Some((entity, InteractionTarget::Read)),
+            "{notice:?} must be readable on its trail stand"
+        );
+        tap_key(app, KeyCode::KeyE, "e");
+        assert_eq!(
+            app.world().resource::<Dialogue>().text(),
+            Some(catalog.notice_text(notice)),
+            "{notice:?} opens its authored text"
+        );
+        tap_key(app, KeyCode::Escape, "");
+        app.update();
+    }
+}
+
+fn report_and_assert_reward(app: &mut App, speaker: NpcId, topic: &str, quest_id: &str) {
+    let xp_before = super::inn_cellar::earned_xp(app.world());
+    let reward = app
+        .world()
+        .resource::<QuestJournal>()
+        .completion_reward(QuestId::new(quest_id))
+        .unwrap_or_else(|| panic!("{quest_id} reward"));
+    talk_and_choose(app, speaker, topic);
+    app.update();
+    assert_eq!(quest_status(app, quest_id), Some(QuestStatus::Completed));
+    assert_eq!(
+        super::inn_cellar::earned_xp(app.world()),
+        xp_before + reward,
+        "{quest_id} completion XP"
+    );
+}
+
+#[test]
+fn living_fellow_main_quest_plays_from_inn_debrief_through_auditor_debrief() {
+    for mode in ["combat", "charm"] {
+        let mut app = playing_game();
+        stage_auditor_at_inn_after_debrief(&mut app);
+
+        assert_eq!(
+            quest_status(&app, "to_clara_abbey"),
+            Some(QuestStatus::Active),
+            "{mode}"
+        );
+        assert_eq!(
+            quest_objective(&app, "to_clara_abbey"),
+            Some("ask_auditor_next"),
+            "{mode}"
+        );
+        talk_and_choose(&mut app, NpcId::Auditor, "clara_abbey_lead");
+        assert_eq!(
+            quest_objective(&app, "to_clara_abbey"),
+            Some("meet_aumer"),
+            "{mode}"
+        );
+        save_at_inn_or_tent_and_reload(&mut app);
+        assert_eq!(
+            quest_objective(&app, "to_clara_abbey"),
+            Some("meet_aumer"),
+            "{mode}"
+        );
+
+        CLARA.enter(&mut app);
+        if mode == "combat" {
+            read_all_fellow_field_notes(&mut app);
+        }
+
+        // Open to every build without raising Focus or joining The Order.
+        assert_eq!(app.world().actor_data::<OrderRank>(), &OrderRank::None);
+        talk_and_choose(&mut app, NpcId::Aumer, "missing_fellow");
+        assert_eq!(
+            quest_status(&app, "to_clara_abbey"),
+            Some(QuestStatus::Completed),
+            "{mode}"
+        );
+        assert_eq!(
+            quest_objective(&app, "missing_fellow"),
+            Some("follow_trail"),
+            "{mode}"
+        );
+        save_and_reload_at_abbey(&mut app);
+        assert_eq!(
+            quest_objective(&app, "missing_fellow"),
+            Some("follow_trail"),
+            "{mode}"
+        );
+
+        rescue_hollis_at_camp(&mut app, mode);
+        app.update();
+        assert_eq!(
+            quest_objective(&app, "missing_fellow"),
+            Some("hear_hollis"),
+            "{mode}"
+        );
+        assert_eq!(quest_status(&app, "track_the_clan"), None, "{mode}");
+        save_and_reload_at_abbey(&mut app);
+        assert_eq!(
+            quest_objective(&app, "missing_fellow"),
+            Some("hear_hollis"),
+            "{mode}"
+        );
+
+        let hollis_reply = talk_and_choose(&mut app, NpcId::Hollis, "clan_overheard");
+        assert!(
+            hollis_reply.to_ascii_lowercase().contains("methane mine"),
+            "{mode}: Hollis names the methane mine: {hollis_reply:?}"
+        );
+        assert_eq!(
+            quest_objective(&app, "missing_fellow"),
+            Some("report_master"),
+            "{mode}"
+        );
+        assert_eq!(quest_status(&app, "track_the_clan"), None, "{mode}");
+        save_and_reload_at_abbey(&mut app);
+        assert_eq!(
+            quest_objective(&app, "missing_fellow"),
+            Some("report_master"),
+            "{mode}"
+        );
+
+        report_and_assert_reward(
+            &mut app,
+            NpcId::Aumer,
+            "report_missing_fellow",
+            "missing_fellow",
+        );
+        assert_eq!(
+            quest_objective(&app, "track_the_clan"),
+            Some("find_methane_mine"),
+            "{mode}"
+        );
+        assert!(
+            quest_directions(&app, "track_the_clan")
+                .to_ascii_lowercase()
+                .contains("methane mine"),
+            "{mode}: living branch names the methane mine in journal directions"
+        );
+        assert_eq!(
+            quest_objective(&app, "clara_abbey_debrief"),
+            Some("report_to_auditor"),
+            "{mode}"
+        );
+        save_and_reload_at_abbey(&mut app);
+        assert_eq!(
+            quest_objective(&app, "track_the_clan"),
+            Some("find_methane_mine"),
+            "{mode}"
+        );
+        assert_eq!(
+            quest_objective(&app, "clara_abbey_debrief"),
+            Some("report_to_auditor"),
+            "{mode}"
+        );
+
+        CLARA.leave(&mut app);
+        assert!(
+            offered_topics(&mut app, NpcId::Auditor).contains(&"clara_abbey_debrief".to_owned()),
+            "{mode}"
+        );
+        report_and_assert_reward(
+            &mut app,
+            NpcId::Auditor,
+            "clara_abbey_debrief",
+            "clara_abbey_debrief",
+        );
+        save_at_inn_or_tent_and_reload(&mut app);
+        assert_eq!(
+            quest_status(&app, "clara_abbey_debrief"),
+            Some(QuestStatus::Completed),
+            "{mode}"
+        );
+        assert_eq!(
+            quest_objective(&app, "track_the_clan"),
+            Some("find_methane_mine"),
+            "{mode}"
+        );
+    }
+}
+
+#[test]
+fn dead_fellow_main_quest_completes_somberly_with_reduced_direction_and_auditor_debrief() {
+    let mut app = playing_game();
+    stage_auditor_at_inn_after_debrief(&mut app);
+    talk_and_choose(&mut app, NpcId::Auditor, "clara_abbey_lead");
+    CLARA.enter(&mut app);
+    talk_and_choose(&mut app, NpcId::Aumer, "missing_fellow");
+
+    let broken_text = app
+        .world()
+        .resource::<DialogueCatalog>()
+        .notice_text(NoticeId::QuestMainThreadBroken)
+        .to_owned();
+    let hollis = member(app.world_mut(), NpcId::Hollis);
+    strike_down(&mut app, hollis);
+    app.update();
+
+    assert_ne!(
+        app.world().resource::<Dialogue>().text(),
+        Some(broken_text.as_str()),
+        "Hollis's death must not break the main thread"
+    );
+    assert_eq!(
+        quest_status(&app, "missing_fellow"),
+        Some(QuestStatus::Active)
+    );
+    assert_eq!(
+        quest_objective(&app, "missing_fellow"),
+        Some("report_master")
+    );
+    assert_eq!(
+        quest_status(&app, "track_the_clan"),
+        None,
+        "follow-on quest must wait until returning to Master Aumer"
+    );
+    save_and_reload_at_abbey(&mut app);
+    assert_eq!(
+        quest_objective(&app, "missing_fellow"),
+        Some("report_master")
+    );
+    assert_eq!(quest_status(&app, "track_the_clan"), None);
+
+    let master_reply = talk_and_choose(&mut app, NpcId::Aumer, "report_missing_fellow");
+    app.update();
+    assert_no_mine_spoiler(&master_reply, "dead-Fellow Master reply");
+    assert_eq!(
+        quest_status(&app, "missing_fellow"),
+        Some(QuestStatus::Completed)
+    );
+    assert_eq!(
+        quest_status(&app, "track_the_clan"),
+        Some(QuestStatus::Active)
+    );
+    assert_eq!(
+        quest_objective(&app, "track_the_clan"),
+        Some("search_for_clan")
+    );
+    let (track_def, _) = app
+        .world()
+        .resource::<QuestJournal>()
+        .entries()
+        .find(|(quest, _)| quest.id == QuestId::new("track_the_clan"))
+        .expect("track_the_clan active");
+    assert_no_mine_spoiler(&track_def.title, "track_the_clan title");
+    assert_no_mine_spoiler(&track_def.summary, "track_the_clan summary");
+    assert_no_mine_spoiler(
+        &quest_directions(&app, "track_the_clan"),
+        "dead-branch directions",
+    );
+
+    save_and_reload_at_abbey(&mut app);
+    assert_eq!(
+        quest_objective(&app, "track_the_clan"),
+        Some("search_for_clan")
+    );
+    assert_eq!(
+        quest_objective(&app, "clara_abbey_debrief"),
+        Some("report_to_auditor")
+    );
+
+    CLARA.leave(&mut app);
+    let debrief_reply = talk_and_choose(&mut app, NpcId::Auditor, "clara_abbey_debrief");
+    assert_no_mine_spoiler(&debrief_reply, "dead-Fellow auditor debrief");
+    assert_eq!(
+        quest_status(&app, "clara_abbey_debrief"),
+        Some(QuestStatus::Completed)
+    );
+}
+
+#[test]
+fn early_clara_abbey_discovery_and_rescue_or_death_credit_cleanly() {
+    for case in ["early_rescue", "early_death"] {
+        let mut app = playing_game();
+        assert_eq!(quest_status(&app, "to_clara_abbey"), None);
+        assert_eq!(quest_status(&app, "missing_fellow"), None);
+        CLARA.enter(&mut app);
+
+        let broken_text = app
+            .world()
+            .resource::<DialogueCatalog>()
+            .notice_text(NoticeId::QuestMainThreadBroken)
+            .to_owned();
+        if case == "early_rescue" {
+            rescue_hollis_at_camp(&mut app, "combat");
+            talk_and_choose(&mut app, NpcId::Hollis, "clan_overheard");
+        } else {
+            let hollis = member(app.world_mut(), NpcId::Hollis);
+            strike_down(&mut app, hollis);
+            app.update();
+            assert_ne!(
+                app.world().resource::<Dialogue>().text(),
+                Some(broken_text.as_str()),
+                "{case}: Hollis is non-critical"
+            );
+        }
+
+        // Neither outcome launches quests before speaking to Master Aumer.
+        assert_eq!(quest_status(&app, "missing_fellow"), None, "{case}");
+        assert_eq!(quest_status(&app, "track_the_clan"), None, "{case}");
+
+        // Reporting directly to Aumer grants early credit and completes cleanly.
+        assert!(
+            offered_topics(&mut app, NpcId::Aumer).contains(&"report_missing_fellow".to_owned()),
+            "{case}"
+        );
+        let reply = talk_and_choose(&mut app, NpcId::Aumer, "report_missing_fellow");
+        app.update();
+        assert_eq!(
+            quest_status(&app, "missing_fellow"),
+            Some(QuestStatus::Completed),
+            "{case}"
+        );
+        let expected_branch = if case == "early_rescue" {
+            "find_methane_mine"
+        } else {
+            assert_no_mine_spoiler(&reply, "early-death Master reply");
+            "search_for_clan"
+        };
+        assert_eq!(
+            quest_objective(&app, "track_the_clan"),
+            Some(expected_branch),
+            "{case}"
+        );
+        assert_eq!(
+            quest_status(&app, "clara_abbey_debrief"),
+            Some(QuestStatus::Active),
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn killing_aumer_or_auditor_fails_active_main_quest_and_breaks_the_thread() {
+    for target in [NpcId::Aumer, NpcId::Auditor] {
+        let mut app = playing_game();
+        stage_auditor_at_inn_after_debrief(&mut app);
+        talk_and_choose(&mut app, NpcId::Auditor, "clara_abbey_lead");
+        let broken_text = app
+            .world()
+            .resource::<DialogueCatalog>()
+            .notice_text(NoticeId::QuestMainThreadBroken)
+            .to_owned();
+
+        let watched_quest = if target == NpcId::Aumer {
+            CLARA.enter(&mut app);
+            talk_and_choose(&mut app, NpcId::Aumer, "missing_fellow");
+            let entity = member(app.world_mut(), NpcId::Aumer);
+            strike_down(&mut app, entity);
+            "missing_fellow"
+        } else {
+            let entity = member(app.world_mut(), NpcId::Auditor);
+            strike_down(&mut app, entity);
+            "to_clara_abbey"
+        };
+        app.update();
+        assert_eq!(
+            quest_status(&app, watched_quest),
+            Some(QuestStatus::Failed),
+            "{target:?}"
+        );
+        assert_eq!(
+            app.world().resource::<Dialogue>().text(),
+            Some(broken_text.as_str()),
+            "{target:?} death must trigger THE THREAD IS BROKEN"
         );
     }
 }

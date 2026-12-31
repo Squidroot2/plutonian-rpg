@@ -6,7 +6,7 @@ use crate::{
         ActiveCraftingStation, BRAISED_WORM_RECIPE, CraftAmount, CraftRequest, Crafted,
         KnownRecipes,
     },
-    dialogue::{Dialogue, Speaker},
+    dialogue::{Dialogue, DialogueCatalog, NoticeId, Speaker},
     experience::Experience,
     food::{EatFood, Meal},
     headless_harness::{
@@ -433,6 +433,17 @@ fn a_dead_auditor_does_not_force_dialogue() {
     app.update();
     step_until(&mut app, 50, |world| world.get::<Dead>(auditor).is_some());
     assert_eq!(
+        app.world().resource::<Dialogue>().text(),
+        Some(
+            app.world()
+                .resource::<DialogueCatalog>()
+                .notice_text(NoticeId::QuestMainThreadBroken)
+        ),
+        "killing the critical auditor raises the broken-thread notice"
+    );
+    tap_key(&mut app, KeyCode::Escape, "");
+    app.update();
+    assert_eq!(
         app.world()
             .resource::<QuestJournal>()
             .status(AUDITOR_MEETING),
@@ -854,7 +865,7 @@ fn auditor_resumes_walking_to_nivalis_after_an_area_round_trip() {
 }
 
 #[test]
-fn auditor_death_after_the_meeting_fails_the_debrief_without_doom() {
+fn auditor_death_after_the_meeting_fails_the_debrief_and_breaks_the_thread() {
     let mut app = crate::headless::playing_game();
     let (auditor, _) = meet_the_auditor(&mut app);
     assert_eq!(
@@ -874,13 +885,17 @@ fn auditor_death_after_the_meeting_fails_the_debrief_without_doom() {
         app.world().resource::<QuestJournal>().status(INN_DEBRIEF),
         Some(QuestStatus::Failed)
     );
-    assert!(
-        !app.world()
-            .resource::<Dialogue>()
-            .text()
-            .is_some_and(|text| text.contains("THREAD IS BROKEN")),
-        "an ordinary depended-on death fires no doom notice"
+    assert_eq!(
+        app.world().resource::<Dialogue>().text(),
+        Some(
+            app.world()
+                .resource::<DialogueCatalog>()
+                .notice_text(NoticeId::QuestMainThreadBroken)
+        ),
+        "killing the critical auditor fires the broken-thread notice"
     );
+    tap_key(&mut app, KeyCode::Escape, "");
+    app.update();
     let corpse = app
         .world()
         .get::<Transform>(auditor)

@@ -251,6 +251,41 @@
                         ),
                     ]),
                 ),
+                (
+                    id: "clara_abbey_lead",
+                    label: "Where should I look next?",
+                    when: [Predicate(QuestCompleted("inn_debrief"))],
+                    reply: Outcomes([
+                        (
+                            id: "abbey_lead_heard",
+                            when: [Not(HasFact("heard_abbey_lead"))],
+                            effects: [RecordFact("heard_abbey_lead")],
+                            text: "My next lead sits beyond this inn, up on the high ice. Take the pass south of here and follow the fired-stone cairns and wind-hung chimes up to Clara Abbey. The Order of The Creator keeps a quiet house there, and their Master — Aumer — is my counterpart on this ridge.\n\nWe do not read the world the same way. They are grounded in natural religion: everything with being receives its being from The Creator, who is good, and they call evil a privation of good. So when they hear about the strange lights, they begin with hope. I have walked wider country than they have and seen enough evils to doubt that calling evil an absence helps a traveler who vanishes in the dark.\n\nStill, I am open to following any lead. Go speak with Aumer, see what The Order knows about those lights, and bring word back to this room.",
+                        ),
+                        (
+                            id: "abbey_lead_repeat",
+                            text: "Take the pass south of the inn and follow the cairns up to Clara Abbey. Speak with Master Aumer — he hopes the lights mean good; I would rather know what they actually are. Bring whatever you learn back here.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "clara_abbey_debrief",
+                    label: "Here is what I found at Clara Abbey.",
+                    when: [ExpectsFact("debriefed_auditor_abbey")],
+                    reply: Outcomes([
+                        (
+                            id: "abbey_debriefed_hollis_dead",
+                            when: [HasFact("reported_hollis_dead")],
+                            effects: [RecordFact("debriefed_auditor_abbey")],
+                            text: "So the Clan is out there on the outer shelf, hunting the lights — and a Fellow of Clara Abbey died for it. I will enter both into the Survey's record: the Clan's snares, and Aumer's sobered response.\n\nI take no pleasure in proving a cautious man right. When evil stands in front of you with cold lenses and a knife, calling it a privation does not bring the dead back. Keep your eyes open out on the ice, and bring me whatever else you turn up.",
+                        ),
+                        (
+                            id: "abbey_debriefed_hollis_alive",
+                            effects: [RecordFact("debriefed_auditor_abbey")],
+                            text: "The Clan took a Fellow off the abbey's own trail and strung snares for the light. I will enter that into the Survey's record — along with Master Aumer's sobered response and the Fellow's word about a nearby methane mine.\n\nHope is a fine companion by a hearth, but the ice beyond this inn does not owe anyone kindness. Follow up on what the Fellow heard, and come back to this room with what you find.",
+                        ),
+                    ]),
+                ),
                 (id: "overlook_watch", label: "What are you watching for?", reply: Text("The same light that kept its distance from you — and from every crossing crew that came before. I log what people see out here. I don't explain it away.")),
             ],
         ),
@@ -327,6 +362,96 @@
             id: "aumer",
             name: "Master Aumer",
             topics: [
+                (
+                    id: "missing_fellow",
+                    label: "What do you know about the strange lights?",
+                    when: [
+                        CanStartOnFact(quest: "missing_fellow", fact: "accepted_missing_fellow"),
+                        Not(HasFact("heard_mine_lead")),
+                        Not(Predicate(NpcDead("hollis"))),
+                    ],
+                    reply: Outcomes([
+                        (
+                            id: "missing_fellow_already_freed_from_auditor",
+                            when: [HasFact("hollis_freed"), HasFact("heard_abbey_lead")],
+                            effects: [RecordFact("accepted_missing_fellow")],
+                            text: "So the auditor sent you up the ridge. He trusts careful doubt; we hold that everything with being receives its being from The Creator, who is good, so we meet a strange light with curiosity before fear.\n\nEven so, I owe you our deepest thanks. Fellow Hollis went out to observe that light and never returned — and you have already freed him from the shelf. Speak with him when you have a moment, hear what his captors let slip, and bring word back to me.",
+                        ),
+                        (
+                            id: "missing_fellow_already_freed",
+                            when: [HasFact("hollis_freed")],
+                            effects: [RecordFact("accepted_missing_fellow")],
+                            text: "We hold that everything with being receives its being from The Creator, who is good, so we meet a strange light with curiosity before fear.\n\nYet our Fellow Hollis went out to observe one and never returned — and you have already freed him. Speak with him when you have a moment, hear what his captors let slip, and bring word back to me.",
+                        ),
+                        (
+                            id: "missing_fellow_briefed_from_auditor",
+                            when: [HasFact("heard_abbey_lead")],
+                            effects: [RecordFact("accepted_missing_fellow")],
+                            text: "So the auditor sent you up from the inn. I know he thinks our outlook too hopeful — he sees evil as an enemy on the road, while we hold that everything with being receives its being from The Creator, who is good, and treat evil as a privation of good. Still, I welcome his honesty.\n\nOur own curiosity has cost us worry, though. Fellow Hollis went out onto the outer shelf to observe a strange light and has not returned. Follow the small cairns with cyan chips east of the forecourt and read the field notes he left along the way. Bring him back if you can, and report to me either way.",
+                        ),
+                        (
+                            id: "missing_fellow_briefed",
+                            effects: [RecordFact("accepted_missing_fellow")],
+                            text: "We begin from hope here: everything with being receives its being from The Creator, who is good, and evil is a privation of that good rather than a rival maker. That is why we met news of the strange lights with wonder rather than alarm.\n\nStill, Fellow Hollis walked out onto the outer shelf to observe one of those lights and has not returned. Follow the small cairns with cyan chips east of the forecourt and read the field notes he left along the way. Find what became of him and report back to me.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "report_missing_fellow",
+                    label: "I have news of Fellow Hollis.",
+                    when: [
+                        Any([
+                            All([
+                                QuestActive("missing_fellow"),
+                                Any([
+                                    ExpectsFact("reported_hollis_alive"),
+                                    ExpectsFact("reported_hollis_dead"),
+                                ]),
+                            ]),
+                            All([
+                                CanStartOnFact(quest: "missing_fellow", fact: "accepted_missing_fellow"),
+                                Any([
+                                    HasFact("heard_mine_lead"),
+                                    Predicate(NpcDead("hollis")),
+                                ]),
+                            ]),
+                        ]),
+                    ],
+                    reply: Outcomes([
+                        (
+                            id: "hollis_dead_early",
+                            when: [
+                                Predicate(NpcDead("hollis")),
+                                CanStartOnFact(quest: "missing_fellow", fact: "accepted_missing_fellow"),
+                            ],
+                            effects: [
+                                RecordFact("accepted_missing_fellow"),
+                                RecordFact("reported_hollis_dead"),
+                            ],
+                            text: "Hollis is dead? And you went looking before I even had the chance to ask...\n\nI spoke lightly about wounds in a lamp bowl. Tonight one of ours is gone, and the Clan is out on the ice hunting a power they do not understand. I will carry word to the house, and I will not pretend grief is small.\n\nWithout Hollis to tell us more, I can only ask you to search out on the ice for signs of Clan activity. And please — carry word of what happened back down to the auditor at the Crossing Inn.",
+                        ),
+                        (
+                            id: "hollis_dead",
+                            when: [Predicate(NpcDead("hollis"))],
+                            effects: [RecordFact("reported_hollis_dead")],
+                            text: "Hollis is dead. Then my hopefulness asked more of the ice than it had any right to.\n\nEvil may be a privation of good in the quiet of a study, yet a cold shelf takes a living voice all the same. Without Hollis to tell us more, I can only ask you to search out on the ice beyond the abbey for signs of Clan activity. Please carry word back down to the auditor at the Crossing Inn as well.",
+                        ),
+                        (
+                            id: "hollis_alive_early",
+                            when: [CanStartOnFact(quest: "missing_fellow", fact: "accepted_missing_fellow")],
+                            effects: [
+                                RecordFact("accepted_missing_fellow"),
+                                RecordFact("reported_hollis_alive"),
+                            ],
+                            text: "You freed Hollis and brought him word before I even asked? My gratitude, traveler — and my humility too. The auditor would tell me I waited too long to fear the dark, and tonight I cannot easily argue with him.\n\nIf the Clan spoke of exploring a nearby methane mine, they are building toward something larger than one hunting camp. Follow that lead out on the ice when you are ready — and carry word of the Clan back down to the auditor at the Crossing Inn.",
+                        ),
+                        (
+                            id: "hollis_alive",
+                            effects: [RecordFact("reported_hollis_alive")],
+                            text: "Hollis is safe — you have given this house back one of its own. Yet what you brought with him sobers me. The Clan seized him hoping to wrest power from a light they barely understand, and they mean to take more.\n\nFollow up on that nearby methane mine Hollis overheard them talking about. And carry word of what happened here back down to the auditor at the Crossing Inn; he deserves to hear where hope fell short.",
+                        ),
+                    ]),
+                ),
                 (
                     id: "join_order",
                     label: "I would like to join The Order as a Novice.",
@@ -642,7 +767,24 @@
                         (
                             id: "hollis_released",
                             effects: [RecordFact("hollis_freed")],
-                            text: "Then I owe you more than words. I can find my own way back up the ridge — go ahead if you like, and I will meet you at Clara Abbey.",
+                            text: "Then I owe you more than words. I can find my own way back up the ridge — go ahead if you like, and I will meet you at Clara Abbey. I overheard something while they held me, too; ask me when you have a moment.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "clan_overheard",
+                    label: "Did your captors say where else they operate?",
+                    when: [HasFact("hollis_freed")],
+                    reply: Outcomes([
+                        (
+                            id: "mine_lead_shared",
+                            when: [Not(HasFact("heard_mine_lead"))],
+                            effects: [RecordFact("heard_mine_lead")],
+                            text: "Yes. While they kept me beside the snares, I overheard them talking about exploring a nearby methane mine beyond the abbey shelf. They argued about fuel and haulage — whatever they mean to catch with those lenses, they want more than this camp can hold. Tell Master Aumer; he needs to know.",
+                        ),
+                        (
+                            id: "mine_lead_repeat",
+                            text: "Only what I overheard by the snares: the Clan talked about exploring a nearby methane mine beyond the abbey shelf. Make sure Master Aumer hears it.",
                         ),
                     ]),
                 ),
@@ -840,6 +982,18 @@
         (
             id: trapper_pass_obstructed,
             text: "The far side of the cutting is obstructed.",
+        ),
+        (
+            id: fellow_first_note,
+            text: "FIELD NOTE / HOLLIS — FIRST CAIRN\n\nStepped east from the forecourt before the wind rose. The pale chips along the small cairns keep the shelf line clear when drift frost hides the ground.\n\nA thin light stood past the far slope for nearly a hundred breaths. It did not feel menacing — only watchful, like a lamp held across a room. I will follow the ridge a little farther and write down what it does.",
+        ),
+        (
+            id: fellow_shelf_note,
+            text: "FIELD NOTE / HOLLIS — OUTER SHELF\n\nThe light holds its distance every time I close the gap. Whenever I stop to sketch the horizon, it stops with me.\n\nFarther down the shelf I can make out stacked spars that do not belong to The Order. Someone else has been building frames out here, and not for watching.",
+        ),
+        (
+            id: fellow_last_note,
+            text: "FIELD NOTE / HOLLIS — LAST MARK\n\nThree lens rigs on the hollow below, cold iron and dark hide. They are trying to snag the light like game.\n\nI meant to turn back and tell Master Aumer, though voices just rose along the lower bank — two, maybe three. Setting this page flat under a stone in case",
         ),
         (
             id: clan_hunting_note,

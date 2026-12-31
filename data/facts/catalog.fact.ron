@@ -46,4 +46,12 @@
     (id: "clara_camp_persuaded", description: "The player persuaded the Clan hunting camp leader to release Fellow Hollis without combat."),
     (id: "clara_camp_defeated", description: "Every member of the Clan hunting camp squad was defeated."),
     (id: "hollis_freed", description: "Fellow Hollis was released from the Clan hunting camp."),
+    (id: "heard_abbey_lead", description: "The auditor directed the player to Master Aumer at Clara Abbey after the Crossing Inn debrief."),
+    (id: "accepted_missing_fellow", description: "Master Aumer asked the player to follow Fellow Hollis's trail and bring him back."),
+    (id: "heard_mine_lead", description: "Rescued Fellow Hollis told the player he overheard the Clan talking about a nearby methane mine."),
+    (id: "reported_hollis_alive", description: "The player reported Fellow Hollis's safe rescue and the methane mine lead to Master Aumer."),
+    (id: "reported_hollis_dead", description: "The player reported Fellow Hollis's death to Master Aumer."),
+    (id: "debriefed_auditor_abbey", description: "The player debriefed the auditor at the Crossing Inn about the Clan and Clara Abbey."),
+    // TODO(#1110): recorded when the methane mine quest phase lands.
+    (id: "found_clan_mine", description: "The player located the Clan's methane mine beyond Clara Abbey."),
 ]
