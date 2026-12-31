@@ -8,10 +8,10 @@ use glam::Vec3;
 use plutonian_asset_contracts::models::{
     CHARACTER_MODEL, CRYSTAL_BOLT_MODEL, CRYSTAL_LANCE_MODEL, FROST_PULSE_MODEL, RIME_BOLT_MODEL,
 };
+use plutonian_asset_contracts::timing::ATTACK_CLIP_FPS;
 use plutonian_game::runtime::{
     equipment::{LEFT_SWORD_GRIP, RIGHT_SWORD_GRIP},
     player::WEAPON_ARM_BONES,
-    weapon::ATTACK_CLIP_FPS,
 };
 use std::collections::BTreeMap;
 

@@ -7,10 +7,10 @@ use super::sample_frame;
 use super::{PoseTracks, parents};
 use glam::{Mat4, Vec3};
 use plutonian_asset_contracts::models::CHARACTER_MODEL;
+use plutonian_asset_contracts::timing::{ATTACK_CLIP_FPS, fist_timing};
 use plutonian_game::runtime::{
     equipment::{LEFT_SWORD_GRIP, RIGHT_SWORD_GRIP, SPINE_BONE},
     player::WEAPON_ARM_BONES,
-    weapon::{ATTACK_CLIP_FPS, SwingKind},
 };
 
 const DIRECTIONAL_WALK_START: usize = 4;
@@ -38,11 +38,11 @@ const MAIN_PUNCH: &str = "FistMainPunch";
 const OFF_PUNCH: &str = "FistOffPunch";
 const PUNCH_WINDUP_FRAME: u32 = 3;
 
-/// Impact and recovery sample frames derive from the gameplay timing in
-/// `SwingKind::Fist::timing()`, the single contract both contact and clip
-/// validation read, as `attack_frames` does for weapons.
+/// Impact and recovery sample frames derive from the shared timing in
+/// `plutonian_asset_contracts::timing::fist_timing()`, the single contract
+/// both contact and clip validation read, as `attack_frames` does for weapons.
 fn punch_frames() -> (u32, u32) {
-    let (impact, recovery) = SwingKind::Fist.timing();
+    let (impact, recovery) = fist_timing();
     (sample_frame(impact), sample_frame(recovery))
 }
 

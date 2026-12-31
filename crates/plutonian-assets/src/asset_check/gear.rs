@@ -19,8 +19,8 @@ use super::{
 };
 use glam::Vec3;
 use plutonian_asset_contracts::models::CHARACTER_MODEL;
+use plutonian_asset_contracts::timing::ATTACK_CLIP_FPS;
 use plutonian_content::{ItemKind, Items, is_model_path, positive};
-use plutonian_game::runtime::weapon::ATTACK_CLIP_FPS;
 use serde::Deserialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
