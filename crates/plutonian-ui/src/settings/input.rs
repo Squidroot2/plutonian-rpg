@@ -4,7 +4,7 @@ use super::{
     preferences::{PreferenceAction, PreferenceEdits},
     session::SettingsMenu,
     settings::{Action, Section, SelectionTarget, SettingsSelection},
-    slider::SliderValues,
+    slider::{Slider, SliderTrack, SliderValues},
 };
 use crate::menu_ui;
 use bevy::prelude::*;
@@ -253,5 +253,46 @@ pub(super) fn entity_section(
             return Some(section);
         }
         entity = parents.get(entity).ok()?.parent();
+    }
+}
+
+/// Moves the selection to the control the pointer moved onto.
+pub(super) fn select_hovered_target(
+    mut pointer: crate::menu_ui::MenuPointer,
+    settings: Res<SettingsMenu>,
+    pages: Res<SettingsPages>,
+    mut selection: ResMut<SettingsSelection>,
+    actions: Query<(&Action, &ComputedNode)>,
+    tracks: Query<(&Slider, &ComputedNode), With<SliderTrack>>,
+    sections: Query<&Section>,
+    parents: Query<&ChildOf>,
+    drags: Query<&bevy::ui_widgets::ScrollbarDragState>,
+) {
+    let target = pointer.target(|entity| {
+        if !settings.is_open() || settings.rebind_capture().is_some() {
+            return None;
+        }
+        let active = settings
+            .visible_section()
+            .expect("open Settings has a visible section");
+        if entity_section(entity, &sections, &parents) != Some(active) {
+            return None;
+        }
+        let targets = pages.targets(active);
+        if let Ok((&action, node)) = actions.get(entity) {
+            let target = SelectionTarget::Action(action);
+            return (targets.contains(&target) && node.size != Vec2::ZERO).then_some(target);
+        }
+        let (&slider, node) = tracks.get(entity).ok()?;
+        let target = SelectionTarget::Slider(slider);
+        (targets.contains(&target) && node.size != Vec2::ZERO).then_some(target)
+    });
+    // Moves are consumed above either way. While the scrollbar thumb is
+    // being dragged, a move drifting over the rows must not select them:
+    // `scroll_keybinds` would then pull the list to the new selection and
+    // fight the drag.
+    let dragging = drags.iter().any(|drag| drag.dragging);
+    if !dragging && let Some(target) = target {
+        selection.0 = target;
     }
 }
