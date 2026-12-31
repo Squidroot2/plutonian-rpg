@@ -79,14 +79,14 @@ with `AreaId` constants the catalog must supply.
 
 ## Data-only outdoor example
 
-An Area can reuse shipped terrain, lighting, and backdrop data
-while defining its fixtures in the Area catalog.
-This excerpt shows an outdoor definition with a nonzero origin,
-a checkpoint bed, a point light, and two station sites:
+Example Reach reuses the terrain of Trapper's Ridge at a different origin.
+To try it, add both records below to a copy of the Area catalog.
+Put the first record in the `areas` list.
 
 ```ron
 (
     id: "authoring_example_reach",
+    hud_label: "EXAMPLE REACH",
     kind: Outdoor,
     origin: (400.0, 0.0, 481.0),
     scenes: [
@@ -105,16 +105,64 @@ a checkpoint bed, a point light, and two station sites:
         (kind: CraftingStation, ground_local: (101.6, 7.0, -26.0)),
         (kind: CookingPot, ground_local: (98.0, 7.0, -14.0)),
     ],
-)
+),
 ```
 
-The origin adds to each local fixture coordinate.
+Add the Area's origin to each local fixture coordinate.
 For the bed, anchor `(88.8, 7.64, -26.0)` resolves to
 world position `(488.8, 7.64, 455.0)`.
 Its arrival offset `(1.2, 0.6, 0.6)` resolves to
 `(490.0, 8.24, 455.6)`.
-The same origin is applied to local fixture coordinates
-and to each transition endpoint's local mouth and landing coordinates.
+
+Put the second record in the `transitions` list.
+It connects the turnoff mast near the Trapper's Ridge pass in Nivalis Basin
+to a hatch in Example Reach.
+
+```ron
+(
+    id: "example_reach_pass",
+    ends: [
+        (
+            area: "nivalis_basin",
+            portal: "example_reach_entrance",
+            landing_local: (0.0, 3.0, 0.0),
+            yaw: -1.5707964,
+            mouth: (
+                anchor_local: (-82.4, -1.46, 476.4),
+                name: "Example Reach turnoff",
+                label: "Travel to Example Reach",
+                obstruction: Passage,
+                visual: Scene,
+            ),
+        ),
+        (
+            area: "authoring_example_reach",
+            portal: "example_reach_exit",
+            landing_local: (-87.4, 1.54, 476.4),
+            yaw: 1.5707964,
+            mouth: (
+                anchor_local: (-5.4, 0.0, 0.0),
+                name: "Example Reach return hatch",
+                label: "Return to Nivalis Basin",
+                obstruction: Passage,
+                visual: Hatch,
+            ),
+        ),
+    ],
+),
+```
+
+Each end's `anchor_local` uses the origin of the Area named on that end.
+Its `landing_local` uses the origin of the opposite Area.
+Travel from Nivalis Basin probes for ground at `(400.0, 3.0, 481.0)` in Example Reach,
+where the return hatch stands at `(394.6, 0.0, 481.0)`.
+The return trip probes at `(-87.4, 1.54, 476.4)` because Nivalis Basin's origin is zero.
+
+`Scene` uses the existing mast as the visual marker.
+`Hatch` adds a lid, ring and handle.
+Omitting `gate` leaves both directions open.
+The Old Relay's inspection and story effects belong to its specific route,
+so reusing the hatch visual here triggers neither.
 
 ## Verification
 
