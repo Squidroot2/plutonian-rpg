@@ -5241,9 +5241,10 @@ name = "plutonian-assets"
 version = "0.1.0"
 dependencies = [
  "az",
- "bevy",
+ "glam 0.33.12",
  "gltf",
  "plutonian-asset-contracts",
+ "plutonian-content",
  "plutonian-game",
  "proc-macro2",
  "ron",

@@ -4,7 +4,7 @@ use crate::asset_check::expectations::POSITION_TOLERANCE_M;
 use super::super::{Failures, Model, check_duration};
 use super::super::{geometry::world_bounds, require_node};
 use super::PoseTracks;
-use bevy::math::Vec3;
+use glam::Vec3;
 use plutonian_asset_contracts::models::{
     CHARACTER_MODEL, CRYSTAL_BOLT_MODEL, CRYSTAL_LANCE_MODEL, FROST_PULSE_MODEL, RIME_BOLT_MODEL,
 };

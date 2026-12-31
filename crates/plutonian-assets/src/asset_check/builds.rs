@@ -1,7 +1,7 @@
 //! Body builds: the morph data behind each registered key on the character.
 use super::{Failures, Model, MorphTarget};
 use plutonian_asset_contracts::models::CHARACTER_MODEL;
-use plutonian_game::runtime::content::BodyBuild;
+use plutonian_content::BodyBuild;
 
 /// A build must displace something visible at gameplay distance.
 const MIN_BUILD_DISPLACEMENT_M: f32 = 0.02;

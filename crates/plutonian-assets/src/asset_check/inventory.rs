@@ -1,9 +1,7 @@
 use super::{Failures, Model, expectations::*, gear::GearExpectations, geometry::world_bounds};
-use bevy::math::Vec3;
-use plutonian_game::runtime::{
-    content::{Areas, Catalog, Items, read_ron},
-    enemy::ENEMY_MODELS,
-};
+use glam::Vec3;
+use plutonian_content::{Areas, Catalog, Items, read_ron};
+use plutonian_game::runtime::enemy::ENEMY_MODELS;
 use std::{
     collections::{BTreeMap, BTreeSet},
     ffi::OsStr,

@@ -17,12 +17,10 @@ use super::{
     inventory::{check_equipment_pair, check_pickup_bounds},
     require_node,
 };
-use bevy::math::Vec3;
+use glam::Vec3;
 use plutonian_asset_contracts::models::CHARACTER_MODEL;
-use plutonian_game::runtime::{
-    content::{ItemKind, Items, is_model_path, positive},
-    weapon::ATTACK_CLIP_FPS,
-};
+use plutonian_content::{ItemKind, Items, is_model_path, positive};
+use plutonian_game::runtime::weapon::ATTACK_CLIP_FPS;
 use serde::Deserialize;
 use std::{
     collections::{BTreeMap, BTreeSet},

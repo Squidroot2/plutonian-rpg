@@ -1,15 +1,12 @@
 use super::{areas, builds, expectations, gear, geometry, inventory, rig};
 
-use bevy::math::{Mat4, Vec3};
+use glam::{Mat4, Vec3};
 use plutonian_asset_contracts::models::CHARACTER_MODEL;
-use plutonian_game::runtime::{
-    content::{
-        BARE_MARKING_FIT, Catalog, GROWTH_FACET_MATERIAL, GrowthStyle, ItemKind, Items,
-        MARKING_MATERIAL, MarkingStyle, SurfaceRole, marking_fit,
-    },
-    enemy::{ENEMY_MODELS, EnemyModel},
-    equipment::EquipmentSlot,
+use plutonian_content::{
+    Areas, BARE_MARKING_FIT, Catalog, EquipmentSlot, GROWTH_FACET_MATERIAL, GrowthStyle, ItemKind,
+    Items, MARKING_MATERIAL, MarkingStyle, SurfaceRole, marking_fit, read_ron,
 };
+use plutonian_game::runtime::enemy::{ENEMY_MODELS, EnemyModel};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
@@ -134,12 +131,8 @@ pub fn check_repository(root: &Path) -> Vec<String> {
     for (path, model) in &models {
         check_structure(path, model, &mut failures);
     }
-    let areas_path = Path::new("data")
-        .join(plutonian_game::runtime::content::Areas::PATH.trim_start_matches("data://"));
-    let areas = match plutonian_game::runtime::content::read_ron::<
-        plutonian_game::runtime::content::Areas,
-    >(root.join(&areas_path))
-    {
+    let areas_path = Path::new("data").join(Areas::PATH.trim_start_matches("data://"));
+    let areas = match read_ron::<Areas>(root.join(&areas_path)) {
         Ok(areas) => Some(areas),
         Err(error) => {
             failures.add(areas_path.display(), error);
@@ -603,7 +596,7 @@ mod tests {
             ],
             locomotion: Some(EnemyClip::new("FixtureFlight", 0.8)),
             extra_clips: EXTRA,
-            visual_offset: bevy::math::Vec3::ZERO,
+            visual_offset: Vec3::ZERO,
         }];
         let model = Model {
             world_triangles: Vec::new(),

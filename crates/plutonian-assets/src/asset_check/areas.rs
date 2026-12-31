@@ -1,7 +1,7 @@
 use super::{Failures, Model, Node, expectations::*, geometry::world_bounds};
-use bevy::math::Vec3;
+use glam::Vec3;
 use plutonian_asset_contracts::models::{OUTPOST_COLLISION_MODEL, OUTPOST_MODEL};
-use plutonian_game::runtime::content::{AreaId, Areas};
+use plutonian_content::{AreaId, Areas};
 use plutonian_game::runtime::{
     crossing::{
         DEAD_GLASS_PREFIX, FLATS_MODEL, GATE_ENTITY_NAME, GATE_MODEL, GATE_SIZE,
@@ -597,7 +597,7 @@ fn require_moving_part(path: &str, name: &str, node: Option<&Node>, failures: &m
 #[cfg(test)]
 mod landing_tests {
     use super::*;
-    use bevy::math::Vec2;
+    use glam::Vec2;
 
     fn quad(y: f32, half: f32) -> Vec<[Vec3; 3]> {
         let a = Vec3::new(-half, y, -half);
@@ -735,12 +735,11 @@ mod landing_tests {
 
     #[test]
     fn backdrop_checks_report_area_model_and_bad_node() {
-        use plutonian_game::runtime::content::Catalog;
+        use plutonian_content::{Catalog, read_ron};
         let areas_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../data")
             .join(Areas::PATH.trim_start_matches("data://"));
-        let mut areas: Areas = plutonian_game::runtime::content::read_ron(areas_path)
-            .expect("shipped Area catalog reads");
+        let mut areas: Areas = read_ron(areas_path).expect("shipped Area catalog reads");
         areas.areas.retain(|area| area.id == AreaId::ClaraAbbey);
         let model_path = areas.areas[0]
             .backdrop

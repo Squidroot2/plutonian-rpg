@@ -5,7 +5,7 @@ use super::super::require_node;
 use super::super::{Failures, Model, check_duration};
 use super::sample_frame;
 use super::{PoseTracks, parents};
-use bevy::math::{Mat4, Vec3};
+use glam::{Mat4, Vec3};
 use plutonian_asset_contracts::models::CHARACTER_MODEL;
 use plutonian_game::runtime::{
     equipment::{LEFT_SWORD_GRIP, RIGHT_SWORD_GRIP, SPINE_BONE},
