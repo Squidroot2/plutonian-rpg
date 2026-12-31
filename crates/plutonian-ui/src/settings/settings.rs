@@ -1,4 +1,6 @@
+pub use super::session::SettingsMenu;
 use super::{
+    bindings,
     pages::{KeybindsPage, ResetConfirmPage, SettingsNotice, SettingsPages, SettingsRow},
     slider::{self, Slider, SliderTrack, SliderValues},
 };
@@ -26,7 +28,7 @@ use plutonian_game::{
         SsaoSupport, resolve_anti_aliasing,
     },
     config::{self, ConfigFile, UserConfig},
-    controls::{Binding, Control, KeybindSlot, Keybinds},
+    controls::{Control, KeybindSlot, Keybinds},
     pause::PauseInputSystems,
     quest::AutoTrackNewQuests,
     quest::QuestJournal,
@@ -139,49 +141,6 @@ impl FpsPosition {
 #[derive(Component)]
 struct FpsCounter;
 
-#[derive(Resource, Default)]
-pub struct SettingsMenu {
-    open: bool,
-    page: Section,
-    capture: Option<(Control, KeybindSlot)>,
-    /// Whether the Restore defaults confirmation prompt is showing in
-    /// place of the Keybinds list. The prompt changes no bindings until
-    /// it is confirmed.
-    confirming_reset: bool,
-    notice: String,
-}
-
-impl SettingsMenu {
-    pub fn is_open(&self) -> bool {
-        self.open
-    }
-
-    pub fn is_keybinds_open(&self) -> bool {
-        self.open && self.page == Section::Keybinds
-    }
-
-    pub(super) fn active_section(&self) -> Section {
-        if self.capture.is_some() {
-            Section::Capture
-        } else if self.confirming_reset {
-            Section::ResetConfirm
-        } else {
-            self.page
-        }
-    }
-
-    pub fn rebind_capture(&self) -> Option<(Control, KeybindSlot)> {
-        self.capture
-    }
-
-    pub fn open(&mut self) {
-        *self = Self {
-            open: true,
-            ..default()
-        };
-    }
-}
-
 #[derive(Component)]
 pub struct SettingsPanel;
 
@@ -210,17 +169,6 @@ impl Section {
             Self::Sound => "Sound",
             Self::Controls => "Controls",
             Self::Keybinds | Self::Capture | Self::ResetConfirm => "Keybinds",
-        }
-    }
-
-    fn parent_action(self) -> Option<Action> {
-        match self {
-            Self::Display => Some(Action::OpenDisplay),
-            Self::Gameplay => Some(Action::OpenGameplay),
-            Self::Sound => Some(Action::OpenSound),
-            Self::Controls => Some(Action::OpenControls),
-            Self::Keybinds => Some(Action::Keybinds),
-            Self::Categories | Self::Capture | Self::ResetConfirm => None,
         }
     }
 }
@@ -763,10 +711,12 @@ fn select_hovered_target(
     drags: Query<&bevy::ui_widgets::ScrollbarDragState>,
 ) {
     let target = pointer.target(|entity| {
-        if !settings.open || settings.capture.is_some() {
+        if !settings.is_open() || settings.rebind_capture().is_some() {
             return None;
         }
-        let active = settings.active_section();
+        let active = settings
+            .visible_section()
+            .expect("open Settings has a visible section");
         if entity_section(entity, &sections, &parents) != Some(active) {
             return None;
         }
@@ -845,7 +795,7 @@ fn scroll_keybinds(
     parents: Query<&ChildOf>,
     drags: Query<&bevy::ui_widgets::ScrollbarDragState>,
 ) {
-    if !settings.is_open() || settings.active_section() != Section::Keybinds {
+    if settings.visible_section() != Some(Section::Keybinds) {
         return;
     }
     // The scrollbar drag owns the scroll position until it ends; bringing
@@ -998,11 +948,6 @@ fn navigate(
 ) {
     if !settings.is_open() {
         *was_open = false;
-        // Closing Settings discards an open prompt rather than leaving
-        // it armed for the next visit.
-        if settings.confirming_reset {
-            settings.confirming_reset = false;
-        }
         return;
     }
     if !*was_open {
@@ -1010,94 +955,32 @@ fn navigate(
         // title or pause menu): start on the visible screen's first row and
         // swallow the key that opened it so it cannot also activate a row.
         *was_open = true;
-        let targets = pages.targets(settings.active_section());
-        if let Some(&first) = targets.first() {
-            selection.0 = first;
-        }
+        let first = pages.targets(Section::Categories).first().copied();
+        settings.focus_initial(first, &mut selection);
         return;
     }
-    if settings.capture.is_some() {
-        if keys.just_pressed(KeyCode::Escape) {
-            if let Some((control, slot)) = settings.capture.take() {
-                selection.0 = SelectionTarget::Action(Action::Rebind(control, slot));
-            }
-            settings.notice.clear();
-            return;
-        }
-        let Some((control, slot)) = settings.capture else {
-            unreachable!("capture was checked above");
-        };
-        // Keep the highlight on the row being rebound so navigation resumes
-        // there when the capture ends.
-        selection.0 = SelectionTarget::Action(Action::Rebind(control, slot));
-        let binding = keys
-            .get_just_pressed()
-            .next()
-            .copied()
-            .map(Binding::Key)
-            .or_else(|| {
-                if control.accepts_mouse() {
-                    mouse.get_just_pressed().next().copied().map(Binding::Mouse)
-                } else {
-                    None
-                }
-            });
-        if let Some(binding) = binding {
-            if matches!(binding, Binding::Key(KeyCode::Delete)) {
-                bindings.clear_slot(control, slot);
-                config.save(&bindings);
-                settings.capture = None;
-                settings.notice.clear();
-            } else {
-                match bindings.assign(control, slot, binding) {
-                    Ok(()) => {
-                        config.save(&bindings);
-                        settings.capture = None;
-                        settings.notice.clear();
-                    }
-                    Err(message) => settings.notice = message,
-                }
-            }
-        }
-        return;
-    }
-    // Esc closes only the confirmation prompt, returning to the list
-    // with Restore defaults selected, like Esc cancelling a capture.
-    // Other input falls through to the shared page navigation below,
-    // which moves between and activates the prompt's two buttons.
-    if settings.confirming_reset && keys.just_pressed(KeyCode::Escape) {
-        settings.confirming_reset = false;
-        selection.0 = SelectionTarget::Action(Action::ResetBindings);
+    if settings.rebind_capture().is_some() {
+        bindings::capture_input(
+            &keys,
+            &mouse,
+            &mut settings,
+            &mut selection,
+            &mut bindings,
+            &config,
+        );
         return;
     }
     if keys.just_pressed(KeyCode::Escape) {
-        let ssao_active = ssao_cameras.iter().any(|has_ssao| has_ssao);
-        let supported = rendering.ssao_is_supported();
-        activate(
-            Action::Back,
-            &mut settings,
-            &pages,
-            &mut selection,
-            &mut bindings,
-            &mut fps,
-            &mut windows,
-            &config,
-            &mut rendering.vsync,
-            &mut rendering.anti_aliasing,
-            &mut rendering.bloom,
-            &mut rendering.directional_shadows,
-            ssao_active,
-            &mut rendering.ssao,
-            supported,
-            &mut auto_track,
-            &mut tutorials,
-        );
+        settings.back(&mut selection);
         if !settings.is_open() {
             *was_open = false;
         }
         return;
     }
-    let targets = pages.targets(settings.active_section());
+    let active = settings
+        .visible_section()
+        .expect("open Settings has a visible section");
+    let targets = pages.targets(active);
     let Some(&first_target) = targets.first() else {
         return;
     };
@@ -1131,6 +1014,7 @@ fn navigate(
         let supported = rendering.ssao_is_supported();
         activate(
             action,
+            false,
             &mut settings,
             &pages,
             &mut selection,
@@ -1171,7 +1055,9 @@ fn click(
     mut tutorials: ResMut<TutorialsEnabled>,
     config: Res<ConfigFile>,
 ) {
-    let active = settings.active_section();
+    let Some(active) = settings.visible_section() else {
+        return;
+    };
     if settings.is_open()
         && event.button == PointerButton::Primary
         && entity_section(event.entity, &sections, &parents) == Some(active)
@@ -1185,6 +1071,7 @@ fn click(
         let supported = rendering.ssao_is_supported();
         activate(
             action,
+            true,
             &mut settings,
             &pages,
             &mut selection,
@@ -1205,20 +1092,9 @@ fn click(
     }
 }
 
-fn open_page(
-    settings: &mut SettingsMenu,
-    pages: &SettingsPages,
-    selection: &mut SettingsSelection,
-    page: Section,
-) {
-    settings.page = page;
-    if let Some(&first) = pages.targets(page).first() {
-        selection.0 = first;
-    }
-}
-
 fn activate(
     action: Action,
+    ignore_opening_click: bool,
     settings: &mut SettingsMenu,
     pages: &SettingsPages,
     selection: &mut SettingsSelection,
@@ -1240,49 +1116,53 @@ fn activate(
     auto_track: &mut ResMut<AutoTrackNewQuests>,
     tutorials: &mut ResMut<TutorialsEnabled>,
 ) {
+    if action == Action::Back {
+        settings.back(selection);
+        return;
+    }
+    if bindings::activate(
+        action,
+        settings,
+        selection,
+        bindings,
+        config,
+        ignore_opening_click,
+    ) {
+        return;
+    }
     match action {
-        Action::Back if settings.capture.take().is_some() => settings.notice.clear(),
-        Action::Back if settings.confirming_reset => {
-            settings.confirming_reset = false;
-            selection.0 = SelectionTarget::Action(Action::ResetBindings);
-        }
-        Action::Back if settings.page == Section::Keybinds => {
-            settings.page = Section::Controls;
-            selection.0 = SelectionTarget::Action(Action::Keybinds);
-        }
-        Action::Back if let Some(restored) = settings.page.parent_action() => {
-            settings.page = Section::Categories;
-            selection.0 = SelectionTarget::Action(restored);
-        }
-        Action::Back => {
-            settings.open = false;
-            settings.confirming_reset = false;
-        }
-        Action::OpenDisplay => open_page(settings, pages, selection, Section::Display),
-        Action::OpenGameplay => open_page(settings, pages, selection, Section::Gameplay),
-        Action::OpenSound => open_page(settings, pages, selection, Section::Sound),
-        Action::OpenControls => open_page(settings, pages, selection, Section::Controls),
-        Action::Keybinds => open_page(settings, pages, selection, Section::Keybinds),
+        Action::Back => unreachable!("Back was handled before preference activation"),
+        Action::OpenDisplay => settings.enter_page(
+            Section::Display,
+            pages.targets(Section::Display).first().copied(),
+            selection,
+        ),
+        Action::OpenGameplay => settings.enter_page(
+            Section::Gameplay,
+            pages.targets(Section::Gameplay).first().copied(),
+            selection,
+        ),
+        Action::OpenSound => settings.enter_page(
+            Section::Sound,
+            pages.targets(Section::Sound).first().copied(),
+            selection,
+        ),
+        Action::OpenControls => settings.enter_page(
+            Section::Controls,
+            pages.targets(Section::Controls).first().copied(),
+            selection,
+        ),
+        Action::Keybinds => settings.enter_page(
+            Section::Keybinds,
+            pages.targets(Section::Keybinds).first().copied(),
+            selection,
+        ),
         Action::CycleFps => *fps = fps.next(),
-        Action::Rebind(control, slot) => {
-            settings.capture = Some((control, slot));
-            selection.0 = SelectionTarget::Action(Action::Rebind(control, slot));
-            settings.notice.clear();
-        }
-        // Choosing Restore defaults only opens the prompt, with Cancel
-        // selected, so no single press can lose every custom binding.
-        Action::ResetBindings => {
-            settings.confirming_reset = true;
-            selection.0 = SelectionTarget::Action(Action::CancelResetBindings);
-        }
-        Action::CancelResetBindings => {
-            settings.confirming_reset = false;
-            selection.0 = SelectionTarget::Action(Action::ResetBindings);
-        }
-        Action::ConfirmResetBindings => {
-            reset_bindings(bindings, config);
-            settings.confirming_reset = false;
-            selection.0 = SelectionTarget::Action(Action::ResetBindings);
+        Action::Rebind(_, _)
+        | Action::ResetBindings
+        | Action::CancelResetBindings
+        | Action::ConfirmResetBindings => {
+            unreachable!("binding actions were handled before preference activation")
         }
         Action::ToggleVsync => {
             vsync.0 = !vsync.0;
@@ -1332,12 +1212,6 @@ fn activate(
     }
 }
 
-/// Restore defaults and persist them, so a reset survives the next launch.
-fn reset_bindings(bindings: &mut Keybinds, config: &ConfigFile) {
-    *bindings = Keybinds::default();
-    config.save(bindings);
-}
-
 fn refresh_panel(
     settings: Res<SettingsMenu>,
     mut panel: Query<&mut Visibility, With<SettingsPanel>>,
@@ -1377,14 +1251,16 @@ fn refresh_panel(
             Visibility::Hidden
         });
     }
-    let visible = settings.active_section();
+    let visible = settings.visible_section();
     if let Ok(mut text) = title.single_mut() {
-        text.set_if_neq(Text::new(visible.title()));
+        if let Some(visible) = visible {
+            text.set_if_neq(Text::new(visible.title()));
+        }
     }
     for (section, mut node) in &mut sections {
-        set_display(&mut node, *section == visible);
+        set_display(&mut node, Some(*section) == visible);
     }
-    if let Some((control, _)) = settings.capture
+    if let Some((control, _)) = settings.rebind_capture()
         && let Ok(mut text) = prompt.single_mut()
     {
         let input = if control.accepts_mouse() {
@@ -1395,7 +1271,7 @@ fn refresh_panel(
         text.set_if_neq(Text::new(format!("Press {input} for {}.", control.label())));
     }
     if let Ok(mut text) = notice.single_mut() {
-        text.set_if_neq(Text::new(&settings.notice));
+        text.set_if_neq(Text::new(settings.capture_notice().unwrap_or_default()));
     }
 }
 
@@ -1744,8 +1620,8 @@ mod tests {
     use super::*;
     use crate::title::TitlePlugin;
     use bevy::{asset::AssetPlugin, state::app::StatesPlugin};
-    use plutonian_game::GameState;
     use plutonian_game::quest::QuestId;
+    use plutonian_game::{GameState, controls::Binding};
 
     /// Settings under test use an isolated temporary config file so
     /// rebinding never touches the player's real configuration.
@@ -2020,6 +1896,32 @@ mod tests {
         app
     }
 
+    fn enter_settings_section(app: &mut App, section: Section) {
+        if !app.world().resource::<SettingsMenu>().is_open() {
+            app.world_mut().resource_mut::<SettingsMenu>().open();
+            app.update();
+        }
+        let first = app
+            .world()
+            .resource::<SettingsPages>()
+            .targets(section)
+            .first()
+            .copied();
+        app.world_mut()
+            .resource_scope(|world, mut settings: Mut<'_, SettingsMenu>| {
+                let mut selection = world.resource_mut::<SettingsSelection>();
+                settings.enter_page(section, first, &mut selection);
+            });
+    }
+
+    fn begin_settings_capture(app: &mut App, control: Control, slot: KeybindSlot) {
+        app.world_mut()
+            .resource_scope(|world, mut settings: Mut<'_, SettingsMenu>| {
+                let mut selection = world.resource_mut::<SettingsSelection>();
+                settings.begin_capture(control, slot, false, &mut selection);
+            });
+    }
+
     fn slider_track(app: &mut App, slider: Slider) -> Entity {
         app.world_mut()
             .query_filtered::<(Entity, &Slider), With<SliderTrack>>()
@@ -2034,7 +1936,7 @@ mod tests {
         open_paused_settings(&mut app);
         press_key(&mut app, KeyCode::Enter);
         assert_eq!(
-            app.world().resource::<SettingsMenu>().page,
+            app.world().resource::<SettingsMenu>().active_section(),
             Section::Display
         );
         let display = action_button_entity(&mut app, Action::ToggleDisplay);
@@ -2074,7 +1976,7 @@ mod tests {
             .resource_mut::<ButtonInput<KeyCode>>()
             .reset_all();
         assert_eq!(
-            app.world().resource::<SettingsMenu>().page,
+            app.world().resource::<SettingsMenu>().active_section(),
             Section::Categories
         );
         assert_eq!(
@@ -2097,7 +1999,10 @@ mod tests {
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
             .reset_all();
-        assert_eq!(app.world().resource::<SettingsMenu>().page, Section::Sound);
+        assert_eq!(
+            app.world().resource::<SettingsMenu>().active_section(),
+            Section::Sound
+        );
         let hidden_display_back = section_action_button(&mut app, Section::Display, Action::Back);
         app.world_mut().trigger(PointerClick {
             button: PointerButton::Primary,
@@ -2105,7 +2010,7 @@ mod tests {
         });
         app.update();
         assert_eq!(
-            app.world().resource::<SettingsMenu>().page,
+            app.world().resource::<SettingsMenu>().active_section(),
             Section::Sound,
             "a hidden page's Back button cannot act on the current page"
         );
@@ -2162,12 +2067,7 @@ mod tests {
                 pane_size: Vec2::new(100.0, 100.0),
                 content_size: Vec2::new(100.0, 260.0),
             });
-        {
-            let mut settings = app.world_mut().resource_mut::<SettingsMenu>();
-            settings.open();
-            settings.page = Section::Keybinds;
-        }
-        app.update();
+        enter_settings_section(&mut app, Section::Keybinds);
 
         // Supply layout on the navigation frame, with buttons on other pages still hidden.
         app.add_systems(PostUpdate, layout_keybinds_pane.in_set(UiSystems::Layout));
@@ -2204,6 +2104,19 @@ mod tests {
             focused_scroll > 0.0,
             "focusing the last binding scrolls the pane to it"
         );
+
+        app.world_mut()
+            .get_mut::<RelativeCursorPosition>(pane)
+            .expect("the keybinds pane tracks its cursor")
+            .cursor_over = false;
+        {
+            let world = app.world_mut();
+            let mut rows =
+                world.query_filtered::<&mut RelativeCursorPosition, With<KeybindsListRow>>();
+            for mut cursor in rows.iter_mut(world) {
+                cursor.cursor_over = false;
+            }
+        }
 
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
@@ -2603,7 +2516,9 @@ mod tests {
         let custom = *app.world().resource::<Keybinds>();
         click(app, reset);
         assert!(
-            app.world().resource::<SettingsMenu>().confirming_reset,
+            app.world()
+                .resource::<SettingsMenu>()
+                .is_reset_confirm_open(),
             "clicking Restore defaults opens its confirmation prompt"
         );
         assert_eq!(
@@ -2629,7 +2544,9 @@ mod tests {
             "confirming in the prompt resets every binding"
         );
         assert!(
-            !app.world().resource::<SettingsMenu>().confirming_reset,
+            !app.world()
+                .resource::<SettingsMenu>()
+                .is_reset_confirm_open(),
             "confirming closes the prompt"
         );
         assert_eq!(
@@ -2649,7 +2566,7 @@ mod tests {
 
         click(app, back);
         assert_eq!(
-            app.world().resource::<SettingsMenu>().page,
+            app.world().resource::<SettingsMenu>().active_section(),
             Section::Controls,
             "clicking Back returns to Controls"
         );
@@ -2717,7 +2634,7 @@ mod tests {
         // Display -> Back restores Display.
         press(app, KeyCode::Enter);
         assert_eq!(
-            app.world().resource::<SettingsMenu>().page,
+            app.world().resource::<SettingsMenu>().active_section(),
             Section::Display
         );
         assert_eq!(
@@ -2742,7 +2659,7 @@ mod tests {
         press(app, KeyCode::KeyS);
         press(app, KeyCode::Enter);
         assert_eq!(
-            app.world().resource::<SettingsMenu>().page,
+            app.world().resource::<SettingsMenu>().active_section(),
             Section::Gameplay
         );
         assert_eq!(
@@ -2758,7 +2675,10 @@ mod tests {
         // Sound starts on Master volume and restores Sound.
         press(app, KeyCode::KeyS);
         press(app, KeyCode::Enter);
-        assert_eq!(app.world().resource::<SettingsMenu>().page, Section::Sound);
+        assert_eq!(
+            app.world().resource::<SettingsMenu>().active_section(),
+            Section::Sound
+        );
         press(app, KeyCode::KeyS);
         assert_eq!(
             app.world().resource::<SettingsSelection>().0,
@@ -2777,7 +2697,7 @@ mod tests {
         );
         press(app, KeyCode::Enter);
         assert_eq!(
-            app.world().resource::<SettingsMenu>().page,
+            app.world().resource::<SettingsMenu>().active_section(),
             Section::Categories
         );
         assert_eq!(
@@ -2888,7 +2808,7 @@ mod tests {
         app.world_mut().resource_mut::<SettingsMenu>().open();
         app.update();
         assert_eq!(
-            app.world().resource::<SettingsMenu>().page,
+            app.world().resource::<SettingsMenu>().active_section(),
             Section::Categories
         );
         assert_eq!(
@@ -2901,7 +2821,7 @@ mod tests {
         press_key(&mut app, KeyCode::KeyS);
         press_key(&mut app, KeyCode::Enter);
         assert_eq!(
-            app.world().resource::<SettingsMenu>().page,
+            app.world().resource::<SettingsMenu>().active_section(),
             Section::Controls
         );
         assert_eq!(
@@ -2923,7 +2843,10 @@ mod tests {
             SelectionTarget::Action(Action::Rebind(Control::MenuDown, KeybindSlot::Primary));
         press_key(&mut app, KeyCode::Enter);
         press_key(&mut app, KeyCode::KeyJ);
-        assert_eq!(app.world().resource::<SettingsMenu>().capture, None);
+        assert_eq!(
+            app.world().resource::<SettingsMenu>().rebind_capture(),
+            None
+        );
         assert_eq!(
             app.world().resource::<Keybinds>().get(Control::MenuDown),
             Some(Binding::Key(KeyCode::KeyJ))
@@ -2937,7 +2860,10 @@ mod tests {
         // moving the selection while capture is active.
         press_key(&mut app, KeyCode::Enter);
         press_key(&mut app, KeyCode::KeyJ);
-        assert_eq!(app.world().resource::<SettingsMenu>().capture, None);
+        assert_eq!(
+            app.world().resource::<SettingsMenu>().rebind_capture(),
+            None
+        );
         assert_eq!(
             app.world().resource::<SettingsSelection>().0,
             SelectionTarget::Action(Action::Rebind(Control::MenuDown, KeybindSlot::Primary))
@@ -2945,9 +2871,17 @@ mod tests {
 
         // Esc during capture cancels only capture and keeps focus on the row.
         press_key(&mut app, KeyCode::Enter);
-        assert!(app.world().resource::<SettingsMenu>().capture.is_some());
+        assert!(
+            app.world()
+                .resource::<SettingsMenu>()
+                .rebind_capture()
+                .is_some()
+        );
         press_key(&mut app, KeyCode::Escape);
-        assert_eq!(app.world().resource::<SettingsMenu>().capture, None);
+        assert_eq!(
+            app.world().resource::<SettingsMenu>().rebind_capture(),
+            None
+        );
         assert!(app.world().resource::<SettingsMenu>().is_keybinds_open());
         assert_eq!(
             app.world().resource::<SettingsSelection>().0,
@@ -2965,7 +2899,7 @@ mod tests {
         );
         press_key(&mut app, KeyCode::Escape);
         assert_eq!(
-            app.world().resource::<SettingsMenu>().page,
+            app.world().resource::<SettingsMenu>().active_section(),
             Section::Controls
         );
         assert_eq!(
@@ -2974,7 +2908,7 @@ mod tests {
         );
         press_key(&mut app, KeyCode::Escape);
         assert_eq!(
-            app.world().resource::<SettingsMenu>().page,
+            app.world().resource::<SettingsMenu>().active_section(),
             Section::Categories
         );
         assert_eq!(
@@ -2988,7 +2922,7 @@ mod tests {
         app.world_mut().resource_mut::<SettingsMenu>().open();
         app.update();
         assert_eq!(
-            app.world().resource::<SettingsMenu>().page,
+            app.world().resource::<SettingsMenu>().active_section(),
             Section::Categories
         );
         assert_eq!(
@@ -3166,13 +3100,11 @@ mod tests {
             .insert_state(GameState::Paused)
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<ButtonInput<MouseButton>>();
-        {
-            let mut menu = app.world_mut().resource_mut::<SettingsMenu>();
-            menu.open();
-            menu.page = Section::Keybinds;
-            menu.capture = Some((Control::MenuUp, KeybindSlot::Primary));
-            menu.notice = "old notice".into();
-        }
+        enter_settings_section(&mut app, Section::Keybinds);
+        begin_settings_capture(&mut app, Control::MenuUp, KeybindSlot::Primary);
+        app.world_mut()
+            .resource_mut::<SettingsMenu>()
+            .set_capture_notice("old notice".into());
         app.update();
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
@@ -3185,8 +3117,8 @@ mod tests {
             Some(Binding::Key(KeyCode::ArrowUp))
         );
         let menu = app.world().resource::<SettingsMenu>();
-        assert_eq!(menu.capture, None);
-        assert!(menu.notice.is_empty());
+        assert_eq!(menu.rebind_capture(), None);
+        assert!(menu.capture_notice().unwrap_or_default().is_empty());
         let path = app
             .world()
             .resource::<ConfigFile>()
@@ -3213,17 +3145,32 @@ mod tests {
             .0
             .clone()
             .expect("test config file");
-        {
-            let mut menu = app.world_mut().resource_mut::<SettingsMenu>();
-            menu.open();
-            menu.page = Section::Keybinds;
-            menu.capture = Some((Control::Forward, KeybindSlot::Secondary));
-        }
+        enter_settings_section(&mut app, Section::Keybinds);
         app.world_mut()
             .resource_mut::<ButtonInput<MouseButton>>()
-            .press(MouseButton::Middle);
+            .press(MouseButton::Left);
+        let rebind = action_button_entity(
+            &mut app,
+            Action::Rebind(Control::Forward, KeybindSlot::Secondary),
+        );
+        app.world_mut().trigger(PointerClick {
+            button: PointerButton::Primary,
+            ..plutonian_game::interaction::pointer_click(rebind)
+        });
         app.update();
-        assert!(app.world().resource::<SettingsMenu>().capture.is_some());
+        assert!(
+            app.world()
+                .resource::<SettingsMenu>()
+                .rebind_capture()
+                .is_some()
+        );
+        assert_ne!(
+            app.world()
+                .resource::<Keybinds>()
+                .get_secondary(Control::Forward),
+            Some(Binding::Mouse(MouseButton::Left)),
+            "the click that starts capture is ignored"
+        );
         app.world_mut()
             .resource_mut::<ButtonInput<MouseButton>>()
             .reset_all();
@@ -3257,13 +3204,11 @@ mod tests {
         app.update();
         let config = app.world().resource::<ConfigFile>().clone();
         let path = config.0.clone().expect("test config file");
+        let before_capture = *app.world().resource::<Keybinds>();
 
         // Rebind through the capture flow, as a player would in settings.
-        let world = app.world_mut();
-        let mut menu = world.resource_mut::<SettingsMenu>();
-        menu.open();
-        menu.page = Section::Keybinds;
-        menu.capture = Some((Control::Holster, KeybindSlot::Primary));
+        enter_settings_section(&mut app, Section::Keybinds);
+        begin_settings_capture(&mut app, Control::Holster, KeybindSlot::Primary);
         app.update();
 
         // A duplicate key is rejected and capture stays active.
@@ -3272,8 +3217,58 @@ mod tests {
             .press(KeyCode::KeyW);
         app.update();
         let menu = app.world().resource::<SettingsMenu>();
-        assert_eq!(menu.capture, Some((Control::Holster, KeybindSlot::Primary)));
-        assert!(menu.notice.contains("Move forward"));
+        assert_eq!(
+            menu.rebind_capture(),
+            Some((Control::Holster, KeybindSlot::Primary))
+        );
+        assert!(
+            menu.capture_notice()
+                .unwrap_or_default()
+                .contains("Move forward")
+        );
+        assert_eq!(
+            app.world().resource::<SettingsSelection>().0,
+            SelectionTarget::Action(Action::Rebind(Control::Holster, KeybindSlot::Primary)),
+            "a conflict keeps focus on the slot being captured"
+        );
+
+        // Escape cancels without changing the live or saved bindings.
+        press_key(&mut app, KeyCode::Escape);
+        assert_eq!(
+            app.world().resource::<SettingsMenu>().rebind_capture(),
+            None
+        );
+        assert_eq!(
+            app.world().resource::<SettingsSelection>().0,
+            SelectionTarget::Action(Action::Rebind(Control::Holster, KeybindSlot::Primary))
+        );
+        assert_eq!(*app.world().resource::<Keybinds>(), before_capture);
+        assert_eq!(
+            ConfigFile(Some(path.to_path_buf())).load().keybinds,
+            before_capture,
+            "cancelling capture does not write the config"
+        );
+
+        // Closing and reopening clears the conflict notice with the prompt.
+        app.world_mut().resource_mut::<SettingsMenu>().close();
+        app.world_mut().resource_mut::<SettingsMenu>().open();
+        assert_eq!(
+            app.world().resource::<SettingsMenu>().visible_section(),
+            Some(Section::Categories)
+        );
+        assert_eq!(
+            app.world().resource::<SettingsMenu>().rebind_capture(),
+            None
+        );
+        assert!(
+            app.world()
+                .resource::<SettingsMenu>()
+                .capture_notice()
+                .is_none()
+        );
+
+        enter_settings_section(&mut app, Section::Keybinds);
+        begin_settings_capture(&mut app, Control::Holster, KeybindSlot::Primary);
 
         let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
         keys.reset_all();
@@ -3351,7 +3346,9 @@ mod tests {
     /// and Keybinds is still the open page behind it.
     fn assert_reset_prompt_open(app: &App, dir: &IsolatedConfigDir, custom: &Keybinds) {
         assert!(
-            app.world().resource::<SettingsMenu>().confirming_reset,
+            app.world()
+                .resource::<SettingsMenu>()
+                .is_reset_confirm_open(),
             "the confirmation prompt is open"
         );
         assert_eq!(
@@ -3370,7 +3367,9 @@ mod tests {
     /// below the list, and bindings match `expected` live and on disk.
     fn assert_reset_prompt_closed(app: &App, dir: &IsolatedConfigDir, expected: &Keybinds) {
         assert!(
-            !app.world().resource::<SettingsMenu>().confirming_reset,
+            !app.world()
+                .resource::<SettingsMenu>()
+                .is_reset_confirm_open(),
             "the confirmation prompt is closed"
         );
         assert_eq!(
@@ -3394,15 +3393,16 @@ mod tests {
         let mut app = title_settings_app(&dir);
         let bindings = |app: &App| *app.world().resource::<Keybinds>();
         let selected = |app: &App| app.world().resource::<SettingsSelection>().0;
-        let prompt_open = |app: &App| app.world().resource::<SettingsMenu>().confirming_reset;
+        let prompt_open = |app: &App| {
+            app.world()
+                .resource::<SettingsMenu>()
+                .is_reset_confirm_open()
+        };
 
         customize_keybinds(&mut app);
         let custom = bindings(&app);
         assert_bindings_unchanged(&app, &dir, &custom);
-        {
-            let mut menu = app.world_mut().resource_mut::<SettingsMenu>();
-            menu.page = Section::Keybinds;
-        }
+        enter_settings_section(&mut app, Section::Keybinds);
         app.world_mut().resource_mut::<SettingsSelection>().0 =
             SelectionTarget::Action(Action::ResetBindings);
         app.update();
@@ -3438,18 +3438,14 @@ mod tests {
         // it armed for the next visit.
         press_key(&mut app, KeyCode::Enter);
         assert_reset_prompt_open(&app, &dir, &custom);
-        app.world_mut().resource_mut::<SettingsMenu>().open = false;
+        app.world_mut().resource_mut::<SettingsMenu>().close();
         app.update();
         assert!(
             !prompt_open(&app),
             "closing Settings discards the open prompt"
         );
         assert_bindings_unchanged(&app, &dir, &custom);
-        app.world_mut().resource_mut::<SettingsMenu>().open();
-        {
-            let mut menu = app.world_mut().resource_mut::<SettingsMenu>();
-            menu.page = Section::Keybinds;
-        }
+        enter_settings_section(&mut app, Section::Keybinds);
         app.world_mut().resource_mut::<SettingsSelection>().0 =
             SelectionTarget::Action(Action::ResetBindings);
         app.update();
@@ -3478,7 +3474,7 @@ mod tests {
         );
         assert_reset_prompt_open(&app, &dir, &custom);
         assert_eq!(
-            app.world().resource::<SettingsMenu>().capture,
+            app.world().resource::<SettingsMenu>().rebind_capture(),
             None,
             "clicking a binding behind the prompt starts no capture"
         );
@@ -3510,6 +3506,18 @@ mod tests {
             PointerButton::Primary,
         );
         assert_reset_prompt_closed(&app, &dir, &Keybinds::default());
+
+        let mut relaunched = App::new();
+        relaunched.add_plugins((
+            MinimalPlugins,
+            StatesPlugin,
+            SettingsPlugin::load(false, Some(dir.0.clone()), false, None),
+        ));
+        assert_eq!(
+            *relaunched.world().resource::<Keybinds>(),
+            Keybinds::default(),
+            "a confirmed reset survives a fresh Settings load"
+        );
     }
 
     fn press_key(app: &mut App, key: KeyCode) {
@@ -3523,10 +3531,10 @@ mod tests {
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
             .reset_all();
-        app.world_mut().resource_mut::<SettingsMenu>().capture = Some((control, slot));
+        begin_settings_capture(app, control, slot);
         app.update();
         assert_eq!(
-            app.world().resource::<SettingsMenu>().capture,
+            app.world().resource::<SettingsMenu>().rebind_capture(),
             Some((control, slot))
         );
     }
@@ -3538,10 +3546,8 @@ mod tests {
             .insert_state(GameState::Paused)
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<ButtonInput<MouseButton>>();
-        let mut menu = app.world_mut().resource_mut::<SettingsMenu>();
-        menu.open();
-        menu.page = Section::Keybinds;
-        menu.capture = Some((Control::MenuUp, KeybindSlot::Primary));
+        enter_settings_section(&mut app, Section::Keybinds);
+        begin_settings_capture(&mut app, Control::MenuUp, KeybindSlot::Primary);
         app.update();
 
         press_key(&mut app, KeyCode::KeyZ);
@@ -3565,12 +3571,12 @@ mod tests {
         // Duplicate keys are rejected: capture stays active.
         press_key(&mut app, KeyCode::KeyD);
         assert_eq!(
-            app.world().resource::<SettingsMenu>().capture,
+            app.world().resource::<SettingsMenu>().rebind_capture(),
             Some((Control::MenuDown, KeybindSlot::Primary))
         );
         press_key(&mut app, KeyCode::ArrowDown);
         assert_eq!(
-            app.world().resource::<SettingsMenu>().capture,
+            app.world().resource::<SettingsMenu>().rebind_capture(),
             Some((Control::MenuDown, KeybindSlot::Primary))
         );
 
@@ -3582,7 +3588,10 @@ mod tests {
                 .get_secondary(Control::MenuDown),
             None
         );
-        assert_eq!(app.world().resource::<SettingsMenu>().capture, None);
+        assert_eq!(
+            app.world().resource::<SettingsMenu>().rebind_capture(),
+            None
+        );
 
         start_capture(&mut app, Control::MenuDown, KeybindSlot::Primary);
         press_key(&mut app, KeyCode::ArrowDown);
@@ -3594,7 +3603,10 @@ mod tests {
                 .label(),
             "ArrowDown"
         );
-        assert_eq!(app.world().resource::<SettingsMenu>().capture, None);
+        assert_eq!(
+            app.world().resource::<SettingsMenu>().rebind_capture(),
+            None
+        );
     }
 
     fn overlay_app(diagnostics: bool) -> App {
