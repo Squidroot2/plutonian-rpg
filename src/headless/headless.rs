@@ -43,6 +43,15 @@ pub(crate) fn playing_game() -> App {
     app
 }
 
+pub(crate) fn playing_game_with_data(data: &std::path::Path) -> App {
+    let mut app = crate::headless_harness::game_with_data(data);
+    step_until(&mut app, 10_000, |world| {
+        *world.resource::<State<crate::GameState>>().get() == crate::GameState::Title
+    });
+    load_session(&mut app);
+    app
+}
+
 /// Resolves a point written in `area`'s local metres against the running
 /// world's Area catalog.
 pub(crate) fn area_point(world: &World, area: AreaId, local: Vec3) -> Vec3 {

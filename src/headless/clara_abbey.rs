@@ -42,11 +42,11 @@ const CLARA_ABBEY_BED: ContentId = ContentId::new("clara_abbey_bed");
 
 pub(super) const CLARA: Pass = Pass {
     area: AreaId::ClaraAbbey,
-    entrance: "clara_pass_entrance",
+    entrance: std::borrow::Cow::Borrowed("clara_pass_entrance"),
     entrance_stand: Vec3::new(PASS_MOUTH.x, PASS_MOUTH.y, PASS_MOUTH.z - 1.2),
     arrival_local: PASS_LANDING_LOCAL,
     arrival_yaw: std::f32::consts::PI,
-    exit: "clara_pass_exit",
+    exit: std::borrow::Cow::Borrowed("clara_pass_exit"),
     exit_stand_local: Vec3::new(
         PASS_EXIT_LOCAL.x,
         PASS_EXIT_LOCAL.y,
