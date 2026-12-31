@@ -569,6 +569,7 @@ fn spawn_row(commands: &mut Commands, entry: &SaveEntry, selected: bool) -> RowH
             Text::new(entry_label(entry)),
             TextColor(text_color(entry.name.is_some())),
             Node {
+                flex_grow: 1.0,
                 min_width: px(0),
                 ..default()
             },
@@ -1134,6 +1135,166 @@ mod tests {
         app.update();
     }
 
+    fn picker_layout_app(host: GameState, size: UVec2, entries: Vec<SaveEntry>) -> App {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::state::app::StatesPlugin,
+            bevy::asset::AssetPlugin::default(),
+            bevy::transform::TransformPlugin,
+        ))
+        .init_asset::<Mesh>()
+        .init_asset::<bevy::mesh::skinning::SkinnedMeshInverseBindposes>()
+        .insert_state(host)
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<ButtonInput<MouseButton>>()
+        .init_resource::<AccumulatedMouseScroll>()
+        .init_resource::<Keybinds>()
+        .init_resource::<SaveSlot>()
+        .init_resource::<RunSave>()
+        .add_plugins(SavePickerPlugin);
+        add_ui_layout(&mut app);
+        let world = app.world_mut();
+        world
+            .query::<&mut Window>()
+            .single_mut(world)
+            .expect("one window")
+            .resolution = bevy::window::WindowResolution::new(size.x, size.y);
+        world
+            .query::<&mut Camera>()
+            .single_mut(world)
+            .expect("one camera")
+            .viewport = Some(bevy::camera::Viewport {
+            physical_size: size,
+            ..default()
+        });
+        world.resource_mut::<SaveSlot>().entries = entries;
+        world.resource_mut::<SavePicker>().open();
+        app.update();
+        app.update();
+        app
+    }
+
+    fn row_height(app: &mut App, path: &Path) -> f32 {
+        let world = app.world_mut();
+        let view = world
+            .query::<&PickerView>()
+            .single(world)
+            .expect("one picker");
+        let root = view.lookup[path].0.root;
+        world.get::<ComputedNode>(root).expect("laid out").size().y
+    }
+
+    #[test]
+    fn row_labels_fill_load_button_and_wrap_to_content_height() {
+        for size in [UVec2::new(1280, 720), UVec2::new(640, 480)] {
+            let dir = TestDirectory::new();
+            let long_name = "Ada the long-winded wanderer ".repeat(4);
+            let entries = vec![
+                ("short.save", Some("Ada"), Some(0)),
+                ("long.save", Some(long_name.as_str()), Some(1)),
+                ("broken.save", None, None),
+            ]
+            .into_iter()
+            .map(|(file, name, day)| {
+                let path = dir.0.join(file);
+                fs::write(&path, "unreadable").expect("write a save");
+                SaveEntry {
+                    path,
+                    name: name.map(str::to_owned),
+                    day,
+                    modified: None,
+                }
+            })
+            .collect::<Vec<_>>();
+            let short_path = entries[0].path.clone();
+            let long_path = entries[1].path.clone();
+            let mut app = picker_layout_app(GameState::Title, size, entries);
+
+            let rows: Vec<_> = {
+                let world = app.world_mut();
+                let view = world
+                    .query::<&PickerView>()
+                    .single(world)
+                    .expect("one picker");
+                view.rows.clone()
+            };
+            let world = app.world();
+            for (path, handles) in &rows {
+                let root = world.get::<ComputedNode>(handles.root).expect("root");
+                let load = world.get::<ComputedNode>(handles.load).expect("load");
+                let marker = world.get::<ComputedNode>(handles.marker).expect("marker");
+                let label = world.get::<ComputedNode>(handles.label).expect("label");
+                let text_info = world
+                    .get::<bevy::text::TextLayoutInfo>(handles.label)
+                    .expect("text layout");
+                let root_xform = world
+                    .get::<UiGlobalTransform>(handles.root)
+                    .expect("root transform");
+                let load_xform = world
+                    .get::<UiGlobalTransform>(handles.load)
+                    .expect("load transform");
+                let marker_xform = world
+                    .get::<UiGlobalTransform>(handles.marker)
+                    .expect("marker transform");
+                let label_xform = world
+                    .get::<UiGlobalTransform>(handles.label)
+                    .expect("label transform");
+                let load_pad = load.padding();
+                let label_left = label_xform.translation.x - label.size().x * 0.5;
+                let label_right = label_xform.translation.x + label.size().x * 0.5;
+                let marker_right = marker_xform.translation.x + marker.size().x * 0.5;
+                let load_content_right =
+                    load_xform.translation.x + load.size().x * 0.5 - load_pad.max_inset.x;
+                assert!(label.size().x > 0.0, "{size} {path:?}: zero-width label");
+                assert!(
+                    label_left >= marker_right - 1.0,
+                    "{size} {path:?}: label left {label_left} overlaps marker right {marker_right}"
+                );
+                assert!(
+                    (label_right - load_content_right).abs() <= 1.0,
+                    "{size} {path:?}: label right {label_right} != load inner right {load_content_right}"
+                );
+                assert!(
+                    label.size().y <= text_info.size.y + 1.0,
+                    "{size} {path:?}: label {} taller than text {}",
+                    label.size().y,
+                    text_info.size.y
+                );
+                let expected_row_height =
+                    (text_info.size.y + load_pad.min_inset.y + load_pad.max_inset.y)
+                        .max(SAVE_ROW_HEIGHT_PX);
+                assert!(
+                    root.size().y <= expected_row_height + 1.0,
+                    "{size} {path:?}: row {} taller than needed {}",
+                    root.size().y,
+                    expected_row_height
+                );
+                let delete = world.get::<Children>(handles.root).expect("row buttons")[1];
+                let delete_node = world.get::<ComputedNode>(delete).expect("delete");
+                let delete_xform = world
+                    .get::<UiGlobalTransform>(delete)
+                    .expect("delete transform");
+                let delete_right = delete_xform.translation.x + delete_node.size().x * 0.5;
+                let root_right = root_xform.translation.x + root.size().x * 0.5;
+                assert!(
+                    delete_node.size().x > 0.0 && delete_right <= root_right + 1.0,
+                    "{size} {path:?}: delete button overflows root ({delete_right} > {root_right})"
+                );
+            }
+            let short_height = row_height(&mut app, &short_path);
+            let long_height = row_height(&mut app, &long_path);
+            assert!(
+                (short_height - SAVE_ROW_HEIGHT_PX).abs() <= 1.0,
+                "{size}: short row height {short_height} != {SAVE_ROW_HEIGHT_PX}"
+            );
+            assert!(
+                long_height > short_height,
+                "{size}: long row {long_height} did not grow past short row {short_height}"
+            );
+        }
+    }
+
     #[test]
     fn wrapped_rows_stay_revealed_without_overriding_manual_scrolling() {
         let dir = TestDirectory::new();
@@ -1152,28 +1313,16 @@ mod tests {
             })
             .collect();
         let paths: Vec<_> = entries.iter().map(|entry| entry.path.clone()).collect();
-        let mut app = App::new();
-        app.add_plugins((
-            MinimalPlugins,
-            bevy::state::app::StatesPlugin,
-            bevy::asset::AssetPlugin::default(),
-            bevy::transform::TransformPlugin,
-        ))
-        .init_asset::<Mesh>()
-        .init_asset::<bevy::mesh::skinning::SkinnedMeshInverseBindposes>()
-        .insert_state(GameState::Title)
-        .init_resource::<ButtonInput<KeyCode>>()
-        .init_resource::<ButtonInput<MouseButton>>()
-        .init_resource::<AccumulatedMouseScroll>()
-        .init_resource::<Keybinds>()
-        .init_resource::<SaveSlot>()
-        .init_resource::<RunSave>()
-        .add_plugins(SavePickerPlugin);
-        add_ui_layout(&mut app);
-        app.world_mut().resource_mut::<SaveSlot>().entries = entries;
-        app.world_mut().resource_mut::<SavePicker>().open();
-        app.update();
-        set_pane_height(&mut app, 200.0);
+        let mut app = picker_layout_app(GameState::Title, UVec2::new(1280, 800), entries);
+        let short_height = row_height(&mut app, &paths[0]);
+        let tall_height = row_height(&mut app, &paths[1]);
+        assert!(
+            tall_height > short_height,
+            "fixture must wrap odd rows ({tall_height} <= {short_height})"
+        );
+        // Keep the pane taller than the tallest wrapped row so every selected
+        // row can fit whole, while still overflowing the full list.
+        set_pane_height(&mut app, tall_height + short_height);
 
         for path in &paths[1..] {
             tap(&mut app, KeyCode::ArrowDown);
@@ -1191,7 +1340,7 @@ mod tests {
         for _ in 0..5 {
             tap(&mut app, KeyCode::ArrowDown);
         }
-        set_pane_height(&mut app, 120.0);
+        set_pane_height(&mut app, tall_height + 10.0);
         assert_selection_in_view(&mut app);
 
         // The wheel's position survives idle frames, a cancelled Delete,
@@ -1202,7 +1351,7 @@ mod tests {
         assert!(manual < revealed, "the wheel moved the list");
         tap(&mut app, KeyCode::Delete);
         tap(&mut app, KeyCode::Escape);
-        set_pane_height(&mut app, 160.0);
+        set_pane_height(&mut app, tall_height + 20.0);
         assert_eq!(offset(&mut app), manual);
         assert_eq!(selected(&app).as_ref(), Some(&paths[5]));
         tap(&mut app, KeyCode::ArrowDown);
