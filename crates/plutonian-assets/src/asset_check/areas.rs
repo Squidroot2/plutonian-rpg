@@ -1,5 +1,6 @@
 use super::{Failures, Model, Node, expectations::*, geometry::world_bounds};
 use bevy::math::Vec3;
+use plutonian_asset_contracts::models::{OUTPOST_COLLISION_MODEL, OUTPOST_MODEL};
 use plutonian_game::runtime::content::{AreaId, Areas};
 use plutonian_game::runtime::{
     crossing::{
@@ -7,7 +8,6 @@ use plutonian_game::runtime::{
         REPAIRABLE_WAYSTONES, SPENT_CELL_PREFIX, VELLIK_LEGS, VELLIK_MODEL, WAGON_MODEL,
         WAGON_WHEEL_PREFIX,
     },
-    loading::{OUTPOST_COLLISION_MODEL, OUTPOST_MODEL},
     world::SKY_NODE_NAMES,
 };
 use std::collections::{BTreeMap, BTreeSet};

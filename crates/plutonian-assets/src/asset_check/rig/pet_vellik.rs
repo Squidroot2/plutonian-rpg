@@ -7,10 +7,10 @@ use super::super::{
 };
 use super::{PoseTracks, parents, sample_frame};
 use bevy::math::{Mat4, Vec3};
+use plutonian_asset_contracts::models::CHARACTER_MODEL;
 use plutonian_game::runtime::{
     crossing::{VELLIK_COLLIDER_SIZE, VELLIK_MODEL},
     equipment::{HOLSTER_ROOT_BONE, LEFT_SWORD_GRIP, RIGHT_SWORD_GRIP, SPINE_BONE},
-    loading::CHARACTER_MODEL,
     player::{CLIPS, PET_VELLIK, PET_VELLIK_CLIP, PLUTONIAN_COLLIDER_RADIUS_M, WEAPON_ARM_BONES},
 };
 use std::collections::BTreeMap;

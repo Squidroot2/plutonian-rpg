@@ -5229,12 +5229,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "plutonian-asset-contracts"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.12",
+ "plutonian-content",
+]
+
+[[package]]
 name = "plutonian-assets"
 version = "0.1.0"
 dependencies = [
  "az",
  "bevy",
  "gltf",
+ "plutonian-asset-contracts",
  "plutonian-game",
  "proc-macro2",
  "ron",
@@ -5273,6 +5282,7 @@ dependencies = [
  "bitcode",
  "blake3",
  "landmass_rerecast",
+ "plutonian-asset-contracts",
  "plutonian-content",
  "ron",
  "schemars",

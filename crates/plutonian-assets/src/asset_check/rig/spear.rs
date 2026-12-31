@@ -3,9 +3,9 @@ use super::super::{Failures, Model, Property};
 use super::{PoseTracks, attack_frames, socket};
 use crate::asset_check::{expectations::*, geometry::world_bounds};
 use bevy::math::Vec3;
+use plutonian_asset_contracts::models::CHARACTER_MODEL;
 use plutonian_game::runtime::{
     equipment::{EquipmentSlot, HOLSTER_ROOT_BONE, Handedness, SPINE_BONE, WeaponKind},
-    loading::CHARACTER_MODEL,
     player::{CLIPS, WEAPON_ARM_BONES, profile_clips},
 };
 use std::collections::BTreeMap;

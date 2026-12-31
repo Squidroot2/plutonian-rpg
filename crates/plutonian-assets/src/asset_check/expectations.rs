@@ -1,11 +1,13 @@
 //! Authored export requirements without a gameplay counterpart.
 
+use plutonian_asset_contracts::models::{
+    OUTPOST_MODEL, RELAY_MODEL, SOUTH_BASIN_MODEL, WORM_NEST_INTERIOR_MODEL,
+};
 use plutonian_game::runtime::{
     clara_abbey::{CLARA_ABBEY_MODEL, CLARA_PASS_MODEL},
     content::ItemKind,
     crossing::FLATS_MODEL,
     inn_cellar::INN_CELLAR_MODEL,
-    loading::{OUTPOST_MODEL, RELAY_MODEL, SOUTH_BASIN_MODEL, WORM_NEST_INTERIOR_MODEL},
     trapper_ridge::{TRAPPER_PASS_MODEL, TRAPPER_RIDGE_MODEL},
 };
 
