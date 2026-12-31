@@ -207,7 +207,12 @@ impl SettingsMenu {
     }
 
     #[cfg(test)]
-    pub(super) fn close(&mut self) {
+    pub(crate) fn is_on_categories(&self) -> bool {
+        matches!(self.state, SettingsState::Categories)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn close(&mut self) {
         self.state = SettingsState::Closed;
     }
 }
