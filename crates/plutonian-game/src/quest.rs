@@ -1631,6 +1631,12 @@ impl QuestJournal {
     }
 }
 
+/// Credit a craft without the crafting systems.
+#[cfg(any(test, feature = "test-support"))]
+pub fn record_test_craft(journal: &mut QuestJournal, item: ItemKind, quantity: u32) {
+    journal.record_craft(item, quantity);
+}
+
 #[cfg(any(test, feature = "test-support"))]
 pub fn test_facts() -> FactCatalog {
     crate::content::composition::shipped()

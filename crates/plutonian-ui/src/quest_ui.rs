@@ -1,11 +1,14 @@
 use crate::{
     menu_ui::{
         BUTTON, MENU_IDLE_BORDER, MENU_SELECTED_BORDER, SELECTED, button, column, menu_direction,
-        scroll_pane, scroll_row_into_view, sync_rows,
+        scroll_pane, scroll_range_y, scroll_row_into_view, sync_rows,
     },
     text_style,
 };
-use bevy::{prelude::*, ui::UiGlobalTransform};
+use bevy::{
+    prelude::*,
+    ui::{UiGlobalTransform, UiSystems},
+};
 use plutonian_game::{
     content::Items,
     controls::{Control, Keybinds},
@@ -13,7 +16,7 @@ use plutonian_game::{
     inventory::{Inventory, ItemKind},
     player::PlayerRead,
     player_menu::{MenuTab, PlayerMenu},
-    quest::{QuestId, QuestJournal, QuestOutcome, QuestStatus},
+    quest::{QuestDefinition, QuestId, QuestJournal, QuestOutcome, QuestProgress, QuestStatus},
     save::SessionReset,
 };
 use strum::VariantArray;
@@ -96,14 +99,36 @@ struct QuestSessionGeneration(u64);
 struct QuestEmptyMessage;
 #[derive(Component)]
 struct QuestToggleMark;
-#[derive(Component)]
-struct QuestDetails;
+/// The detail pane, with what its body currently displays.
+/// A new screen starts with nothing shown, so its first sync always builds.
+#[derive(Component, Default)]
+struct QuestDetails {
+    shown: Option<ShownDetails>,
+}
+/// The inputs the detail body was last compared against.
+struct ShownDetails {
+    session_generation: u64,
+    journal_revision: u64,
+    /// `None` is the empty state.
+    content: Option<DetailContent>,
+}
+/// The journal state the detail body is built from, apart from the live
+/// [`QuestCounter`] fields.
+#[derive(PartialEq, Eq)]
+struct DetailContent {
+    quest: QuestId,
+    /// Carries the active objective or the failure reason.
+    outcome: QuestOutcome,
+    completed: Vec<usize>,
+}
 #[derive(Component, Clone, PartialEq, Eq)]
 enum QuestCounter {
     /// The active objective's authored defeat requirement.
     Defeated { quest: QuestId, objective: String },
     /// The active objective's authored carry goal.
     Carried { item: ItemKind, goal: u32 },
+    /// The active objective's authored craft goal.
+    Crafted { quest: QuestId, goal: u32 },
 }
 #[derive(Component)]
 pub struct QuestRow {
@@ -123,13 +148,15 @@ impl Plugin for QuestUiPlugin {
                     cycle_subtab,
                     refresh_membership,
                     navigate,
-                    sync,
+                    sync_list_state,
+                    sync_details,
                     refresh_quest_counts,
                 )
                     .chain()
                     .after(ExperienceUpdates)
                     .run_if(|menu: Res<PlayerMenu>| menu.is_on(MenuTab::Quest)),
-            );
+            )
+            .add_systems(PostUpdate, clamp_details_scroll.after(UiSystems::Layout));
     }
 }
 
@@ -179,7 +206,10 @@ pub(crate) fn spawn(page: &mut ChildSpawnerCommands) {
                     text_style(15.0),
                     Pickable::IGNORE,
                 ));
-            panes.spawn((QuestDetails, scroll_pane(MenuTab::Quest, percent(68))));
+            panes.spawn((
+                QuestDetails::default(),
+                scroll_pane(MenuTab::Quest, percent(68)),
+            ));
         });
     });
 }
@@ -402,14 +432,12 @@ fn spawn_track_toggle(parent: &mut ChildSpawnerCommands, id: QuestId, tracked: b
     entity
 }
 
-fn sync(
-    mut commands: Commands,
+/// Refresh subtab and row highlights and tracking checkboxes in place.
+fn sync_list_state(
     journal: Res<QuestJournal>,
     subtab: Res<QuestSubtab>,
-    session: Res<QuestSessionGeneration>,
     selection: Res<QuestSelection>,
     list: Query<&QuestList>,
-    mut details: Query<(Entity, Option<&Children>, &mut ScrollPosition), With<QuestDetails>>,
     mut rows: Query<
         (&QuestRow, &mut BackgroundColor),
         (Without<QuestSubtabButton>, Without<QuestTrackToggle>),
@@ -424,113 +452,171 @@ fn sync(
     mut marks: Query<&mut Text, With<QuestToggleMark>>,
     mut previous: Local<Option<QuestId>>,
     mut seen_journal: Local<Option<u64>>,
-    mut seen_session: Local<Option<u64>>,
     mut seen_subtab: Local<Option<QuestSubtab>>,
 ) {
-    let journal_changed = *seen_journal != Some(journal.revision()) || journal.is_changed();
-    let session_changed = *seen_session != Some(session.0);
-    let subtab_changed = *seen_subtab != Some(*subtab) || subtab.is_changed();
-    if subtab_changed {
+    if *seen_subtab != Some(*subtab) || subtab.is_changed() {
         for (button, mut background) in &mut buttons {
             background.set_if_neq(row_background(button.0 == *subtab));
         }
+        *seen_subtab = Some(*subtab);
     }
-    if journal_changed && let Ok(list) = list.single() {
+    if (*seen_journal != Some(journal.revision()) || journal.is_changed())
+        && let Ok(list) = list.single()
+    {
         sync_tracking_toggles(list, &journal, &mut toggles, &mut marks);
+        *seen_journal = Some(journal.revision());
     }
-    let selection_changed = *previous != selection.0;
-    if selection_changed {
+    if *previous != selection.0 {
         for (row, mut background) in &mut rows {
             background.set_if_neq(row_background(selection.0.as_ref() == Some(&row.id)));
         }
         previous.clone_from(&selection.0);
     }
-    if !(selection_changed || journal_changed || subtab_changed || session_changed) {
-        *seen_journal = Some(journal.revision());
-        *seen_session = Some(session.0);
-        *seen_subtab = Some(*subtab);
+}
+
+/// Rebuild the detail body only when what it displays changes.
+/// Scroll returns to the top for a different quest or a replaced session,
+/// and otherwise keeps the reading position.
+fn sync_details(
+    mut commands: Commands,
+    journal: Res<QuestJournal>,
+    subtab: Res<QuestSubtab>,
+    session: Res<QuestSessionGeneration>,
+    selection: Res<QuestSelection>,
+    mut details: Query<(
+        Entity,
+        &mut QuestDetails,
+        Option<&Children>,
+        &mut ScrollPosition,
+    )>,
+) {
+    let Ok((entity, mut pane, children, mut scroll)) = details.single_mut() else {
+        return;
+    };
+    let previous = pane
+        .shown
+        .as_ref()
+        .filter(|shown| shown.session_generation == session.0);
+    if let Some(shown) = previous
+        && shown.journal_revision == journal.revision()
+        && !journal.is_changed()
+        && !selection.is_changed()
+        && !subtab.is_changed()
+    {
         return;
     }
-    if let Ok((entity, children, mut scroll)) = details.single_mut() {
-        clear(&mut commands, children);
-        if selection_changed {
-            scroll.0 = Vec2::ZERO;
-        }
-        commands.entity(entity).with_children(|details| {
-            if let Some((quest, progress)) = journal.entries().find(|(quest, progress)| {
-                Some(quest.id) == selection.0 && progress.status() == subtab.status()
-            }) {
-                details.spawn((Text::new(&quest.title), text_style(23.0)));
-                details.spawn((Text::new(&quest.summary), text_style(17.0)));
-                if !matches!(progress.outcome, QuestOutcome::Failed(_)) {
-                    details.spawn((
-                        Text::new(format!("Completion reward | {} XP", quest.completion_xp)),
-                        text_style(17.0),
-                    ));
-                }
-                match &progress.outcome {
-                    QuestOutcome::Active(index) => {
-                        let objective = &quest.objectives[*index];
-                        details.spawn((
-                            Text::new(format!("Current objective\n{}", objective.title)),
-                            text_style(19.0),
-                        ));
-                        if objective.defeat_goal().is_some()
-                            && let Some(objective_id) = journal.current_objective(quest.id)
-                        {
-                            details.spawn((
-                                QuestCounter::Defeated {
-                                    quest: quest.id,
-                                    objective: objective_id.to_owned(),
-                                },
-                                Text::default(),
-                                text_style(17.0),
-                            ));
-                        }
-                        if let Some((item, goal)) = objective.carry_goal() {
-                            details.spawn((
-                                QuestCounter::Carried { item, goal },
-                                Text::default(),
-                                text_style(17.0),
-                            ));
-                        }
-                        if let Some((_, goal)) = objective.craft_goal() {
-                            details.spawn((
-                                Text::new(format!("Crafted  {}/{goal}", progress.crafted)),
-                                text_style(17.0),
-                            ));
-                        }
-                        details.spawn((Text::new(&objective.directions), text_style(17.0)));
-                    }
-                    QuestOutcome::Completed => {
-                        details.spawn((Text::new(&quest.completion), text_style(17.0)));
-                    }
-                    QuestOutcome::Failed(reason) => {
-                        details.spawn((Text::new("Quest failed"), text_style(19.0)));
-                        details.spawn((Text::new(reason), text_style(17.0)));
-                    }
-                }
-                if !progress.completed.is_empty() {
-                    details.spawn((Text::new("Completed steps"), text_style(19.0)));
-                    for &index in &progress.completed {
-                        let objective = &quest.objectives[index];
-                        details.spawn((
-                            Text::new(format!("• {}", objective.title)),
-                            text_style(16.0),
-                        ));
-                    }
-                }
-            } else {
-                details.spawn((
-                    Text::new("No quests in your journal yet."),
-                    text_style(17.0),
-                ));
-            }
-        });
+    let selected = journal.entries().find(|(quest, progress)| {
+        Some(quest.id) == selection.0 && progress.status() == subtab.status()
+    });
+    let content = selected.map(|(quest, progress)| DetailContent {
+        quest: quest.id,
+        outcome: progress.outcome.clone(),
+        completed: progress.completed.clone(),
+    });
+    let rebuild = previous.is_none_or(|shown| shown.content != content);
+    let quest_id = |content: &Option<DetailContent>| content.as_ref().map(|content| content.quest);
+    if previous.is_none_or(|shown| quest_id(&shown.content) != quest_id(&content)) {
+        scroll.0 = Vec2::ZERO;
     }
-    *seen_journal = Some(journal.revision());
-    *seen_session = Some(session.0);
-    *seen_subtab = Some(*subtab);
+    pane.shown = Some(ShownDetails {
+        session_generation: session.0,
+        journal_revision: journal.revision(),
+        content,
+    });
+    if !rebuild {
+        return;
+    }
+
+    clear(&mut commands, children);
+    commands.entity(entity).with_children(|details| {
+        if let Some((quest, progress)) = selected {
+            spawn_quest_details(details, quest, progress);
+        } else {
+            details.spawn((
+                Text::new("No quests in your journal yet."),
+                text_style(17.0),
+            ));
+        }
+    });
+}
+
+/// The detail body of one quest.
+/// Counters spawn empty; [`refresh_quest_counts`] fills them.
+fn spawn_quest_details(
+    details: &mut ChildSpawnerCommands,
+    quest: &QuestDefinition,
+    progress: &QuestProgress,
+) {
+    details.spawn((Text::new(&quest.title), text_style(23.0)));
+    details.spawn((Text::new(&quest.summary), text_style(17.0)));
+    if !matches!(progress.outcome, QuestOutcome::Failed(_)) {
+        details.spawn((
+            Text::new(format!("Completion reward | {} XP", quest.completion_xp)),
+            text_style(17.0),
+        ));
+    }
+    match &progress.outcome {
+        QuestOutcome::Active(index) => {
+            let objective = &quest.objectives[*index];
+            details.spawn((
+                Text::new(format!("Current objective\n{}", objective.title)),
+                text_style(19.0),
+            ));
+            let mut counter = |counter: QuestCounter| {
+                details.spawn((counter, Text::default(), text_style(17.0)));
+            };
+            if objective.defeat_goal().is_some() {
+                counter(QuestCounter::Defeated {
+                    quest: quest.id,
+                    objective: objective.id.clone(),
+                });
+            }
+            if let Some((item, goal)) = objective.carry_goal() {
+                counter(QuestCounter::Carried { item, goal });
+            }
+            if let Some((_, goal)) = objective.craft_goal() {
+                counter(QuestCounter::Crafted {
+                    quest: quest.id,
+                    goal,
+                });
+            }
+            details.spawn((Text::new(&objective.directions), text_style(17.0)));
+        }
+        QuestOutcome::Completed => {
+            details.spawn((Text::new(&quest.completion), text_style(17.0)));
+        }
+        QuestOutcome::Failed(reason) => {
+            details.spawn((Text::new("Quest failed"), text_style(19.0)));
+            details.spawn((Text::new(reason), text_style(17.0)));
+        }
+    }
+    if !progress.completed.is_empty() {
+        details.spawn((Text::new("Completed steps"), text_style(19.0)));
+        for &index in &progress.completed {
+            let objective = &quest.objectives[index];
+            details.spawn((
+                Text::new(format!("• {}", objective.title)),
+                text_style(16.0),
+            ));
+        }
+    }
+}
+
+/// Keep the stored offset within a detail body that became shorter.
+/// Bevy clamps only the drawn position.
+fn clamp_details_scroll(
+    mut panes: Query<
+        (&ComputedNode, &mut ScrollPosition),
+        (With<QuestDetails>, Changed<ComputedNode>),
+    >,
+) {
+    for (node, mut scroll) in &mut panes {
+        // A node without a layout has no known range.
+        let range = scroll_range_y(node);
+        if node.size() != Vec2::ZERO && scroll.0.y > range {
+            scroll.0.y = range;
+        }
+    }
 }
 
 fn sync_tracking_toggles(
@@ -574,14 +660,26 @@ fn sync_tracking_toggles(
     }
 }
 
+/// Fill new counters, then update each only when its own input changes.
 fn refresh_quest_counts(
-    mut counters: Query<(&QuestCounter, &mut Text)>,
+    mut counters: Query<(Ref<QuestCounter>, &mut Text)>,
     journal: Res<QuestJournal>,
     inventory: PlayerRead<Inventory>,
     items: Res<Items>,
+    mut seen_journal: Local<Option<u64>>,
 ) {
+    let journal_changed = *seen_journal != Some(journal.revision()) || journal.is_changed();
+    *seen_journal = Some(journal.revision());
+    let carried_changed = inventory.is_changed() || items.is_changed();
     for (counter, mut text) in &mut counters {
-        let next = match counter {
+        let input_changed = match *counter {
+            QuestCounter::Carried { .. } => carried_changed,
+            QuestCounter::Defeated { .. } | QuestCounter::Crafted { .. } => journal_changed,
+        };
+        if !(input_changed || counter.is_added()) {
+            continue;
+        }
+        let next = match &*counter {
             QuestCounter::Defeated { quest, objective } => {
                 let (defeated, goal) = journal.defeat_progress(*quest, objective).unwrap_or((0, 0));
                 format!("Defeated  {defeated}/{goal}")
@@ -590,6 +688,13 @@ fn refresh_quest_counts(
                 let carried = inventory.count(*item).min(*goal);
                 let name = items[*item].name();
                 format!("{name} in backpack  {carried}/{goal}")
+            }
+            QuestCounter::Crafted { quest, goal } => {
+                let crafted = journal
+                    .entries()
+                    .find(|(definition, _)| definition.id == *quest)
+                    .map_or(0, |(_, progress)| progress.crafted);
+                format!("Crafted  {crafted}/{goal}")
             }
         };
         text.set_if_neq(Text::new(next));
@@ -659,7 +764,7 @@ fn select_subtab(
         && click.button == PointerButton::Primary
         && let Ok(button) = buttons.get(click.entity)
     {
-        // The selection follows the subtab in `sync`.
+        // The selection follows the subtab in `refresh_membership`.
         subtab.set_if_neq(button.0);
     }
 }
@@ -672,8 +777,9 @@ mod tests {
         player::{Player, PlayerWorldExt as _},
         quest::{
             CONTAIN_THE_HUSHCAPS, CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE, FactId, LAST_LIGHT,
-            OLD_RELAY, QuestAction, RELIGHT_BEACON, REST_BEFORE_THE_RELAY, WORM_NEST,
-            restore_test_journal, test_facts, test_journal,
+            OLD_RELAY, QuestAction, RELIGHT_BEACON, REST_BEFORE_THE_RELAY, TOVANS_CRAFTING,
+            TOVANS_MYCELIUM, WORM_NEST, record_test_craft, restore_test_journal, test_facts,
+            test_journal,
         },
     };
     use std::collections::BTreeMap;
@@ -861,6 +967,81 @@ mod tests {
             .collect()
     }
 
+    fn shows_reward(app: &mut App) -> bool {
+        details_texts(app).iter().any(|text| text.contains(" XP"))
+    }
+
+    fn shows_progress(app: &mut App, current: u32, goal: u32) -> bool {
+        let progress = format!("  {current}/{goal}");
+        details_texts(app)
+            .iter()
+            .any(|text| text.ends_with(&progress))
+    }
+
+    fn details_scroll(app: &mut App) -> Mut<'_, ScrollPosition> {
+        let world = app.world_mut();
+        let pane = world
+            .query_filtered::<Entity, With<QuestDetails>>()
+            .single(world)
+            .expect("one detail pane");
+        world
+            .get_mut::<ScrollPosition>(pane)
+            .expect("the detail pane scrolls")
+    }
+
+    #[test]
+    fn progress_updates_keep_the_reading_position_until_the_selection_changes() {
+        let mut journal = three_status_journal();
+        for fact in ["accepted_tovan_mycelium", "accepted_tovan_crafting"] {
+            journal
+                .record_declared_fact(&test_facts(), FactId::new(fact))
+                .expect("shipped fact");
+        }
+        let objective = |id| {
+            let (quest, _) = journal
+                .entries()
+                .find(|(quest, _)| quest.id == id)
+                .expect("the quest started");
+            &quest.objectives[0]
+        };
+        let (carried, carry_goal) = objective(TOVANS_MYCELIUM)
+            .carry_goal()
+            .expect("a carry quest");
+        let (crafted, craft_goal) = objective(TOVANS_CRAFTING)
+            .craft_goal()
+            .expect("a craft quest");
+        let mut app = quest_log_app(journal);
+        let offset = Vec2::new(0.0, 40.0);
+
+        click_row(&mut app, TOVANS_MYCELIUM);
+        assert!(shows_progress(&mut app, 0, carry_goal));
+        details_scroll(&mut app).0 = offset;
+        let mut bag = Inventory::<ItemKind>::default();
+        assert!(bag.add(carried, 1, plutonian_game::content::test_items()));
+        app.world_mut().set_player_data(bag);
+        app.update();
+        assert!(shows_progress(&mut app, 1, carry_goal));
+        assert_eq!(details_scroll(&mut app).0, offset);
+
+        click_row(&mut app, TOVANS_CRAFTING);
+        assert_eq!(details_scroll(&mut app).0, Vec2::ZERO);
+        assert!(shows_progress(&mut app, 0, craft_goal));
+        details_scroll(&mut app).0 = offset;
+        click_toggle(&mut app, TOVANS_MYCELIUM);
+        assert_eq!(details_scroll(&mut app).0, offset);
+
+        record_test_craft(&mut app.world_mut().resource_mut(), crafted, 1);
+        app.update();
+        assert!(shows_progress(&mut app, 1, craft_goal));
+
+        // Finishing the craft moves to the next objective of the same quest.
+        record_test_craft(&mut app.world_mut().resource_mut(), crafted, craft_goal - 1);
+        app.update();
+        assert_eq!(selection(&app), Some(TOVANS_CRAFTING));
+        assert!(!shows_progress(&mut app, craft_goal, craft_goal));
+        assert_eq!(details_scroll(&mut app).0, offset);
+    }
+
     fn click_entity(app: &mut App, entity: Entity) {
         app.world_mut().trigger(pointer_click(entity));
         app.update();
@@ -892,8 +1073,6 @@ mod tests {
         click_entity(app, entity);
     }
 
-    /// Record through the bypass so only the revision bump can refresh the log.
-
     #[test]
     fn clicking_subtabs_filters_rows_and_moves_the_selection() {
         let journal = three_status_journal();
@@ -914,9 +1093,12 @@ mod tests {
         assert_eq!(rows(&mut app), [(RELIGHT_BEACON, QuestStatus::Completed)]);
         assert_eq!(selection(&app), Some(RELIGHT_BEACON));
 
+        assert!(shows_reward(&mut app));
+
         click_subtab(&mut app, QuestSubtab::Failed);
         assert_eq!(rows(&mut app), [(LAST_LIGHT, QuestStatus::Failed)]);
         assert_eq!(selection(&app), Some(LAST_LIGHT));
+        assert!(!shows_reward(&mut app));
 
         click_subtab(&mut app, QuestSubtab::Active);
         assert_eq!(
@@ -965,6 +1147,19 @@ mod tests {
         );
         assert_eq!(selection(&app), Some(CONTAIN_THE_HUSHCAPS));
         assert!(detail_texts(&mut app).contains(&format!("Defeated  0/{goal}")));
+
+        let placement = app
+            .world()
+            .resource::<QuestJournal>()
+            .defeat_requirement(CONTAIN_THE_HUSHCAPS, CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE)
+            .expect("cavern defeat requirement")
+            .placements[0];
+        app.world_mut()
+            .resource_mut::<QuestJournal>()
+            .bypass_change_detection()
+            .record_defeat(placement);
+        app.update();
+        assert!(detail_texts(&mut app).contains(&format!("Defeated  1/{goal}")));
     }
 
     #[test]
@@ -1049,6 +1244,10 @@ mod tests {
         assert!(rows(&mut app).is_empty());
         assert_eq!(selection(&app), None);
         assert!(detail_texts(&mut app).iter().any(|text| text == "None"));
+        assert!(
+            !shows_reward(&mut app),
+            "the earlier quest's details must not linger"
+        );
     }
 
     #[test]
