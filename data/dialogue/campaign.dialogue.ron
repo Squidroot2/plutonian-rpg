@@ -637,7 +637,7 @@
                 (
                     id: "free_hollis",
                     label: "The Clan party is down. You're free to go.",
-                    when: [HasFact("clara_camp_defeated"), Not(HasFact("hollis_freed"))],
+                    when: [Predicate(HasFact("clara_camp_defeated")), Predicate(Not(HasFact("hollis_freed")))],
                     reply: Outcomes([
                         (
                             id: "hollis_released",
@@ -650,13 +650,13 @@
                 (
                     id: "this_camp",
                     label: "What is this place?",
-                    when: [Not(HasFact("hollis_freed"))],
+                    when: [Predicate(Not(HasFact("hollis_freed")))],
                     reply: Text("A Clan camp. They gather Uumma as if it were fuel, and they think everyone else does too, only more secretly. I would not linger where they can see you."),
                 ),
                 (
                     id: "after_rescue",
                     label: "Are you alright?",
-                    when: [HasFact("hollis_freed")],
+                    when: [Predicate(HasFact("hollis_freed"))],
                     reply: Text("Shaken, cold, and glad to be walking back toward stone walls instead of watching those snares. Thank you for getting me clear of that shelf."),
                 ),
             ],
@@ -684,9 +684,9 @@
                     id: "the_fellow",
                     label: "Release the Fellow you are holding.",
                     when: [
-                        Not(HasFact("clara_camp_persuaded")),
-                        Not(HasFact("hollis_freed")),
-                        Not(Predicate(NpcDead("hollis"))),
+                        Predicate(Not(HasFact("clara_camp_persuaded"))),
+                        Predicate(Not(HasFact("hollis_freed"))),
+                        Predicate(Not(NpcDead("hollis"))),
                     ],
                     reply: Text("He walked onto our shelf looking for a light he does not have the spine to use. We assumed the Order kept something useful behind those robes. Every question costs us nothing; turning him loose costs us leverage. Unless you have a reason worth weighing, turn around and walk back to the abbey."),
                 ),
@@ -695,9 +695,9 @@
                     label: "He knows nothing useful — keeping him is dead weight not worth a fight.",
                     min_charm: Some(20),
                     when: [
-                        Not(HasFact("clara_camp_persuaded")),
-                        Not(HasFact("hollis_freed")),
-                        Not(Predicate(NpcDead("hollis"))),
+                        Predicate(Not(HasFact("clara_camp_persuaded"))),
+                        Predicate(Not(HasFact("hollis_freed"))),
+                        Predicate(Not(NpcDead("hollis"))),
                     ],
                     reply: Outcomes([
                         (
@@ -714,9 +714,9 @@
                     id: "refuse_to_leave",
                     label: "I'm not leaving without him.",
                     when: [
-                        Not(HasFact("clara_camp_persuaded")),
-                        Not(HasFact("hollis_freed")),
-                        Not(Predicate(NpcDead("hollis"))),
+                        Predicate(Not(HasFact("clara_camp_persuaded"))),
+                        Predicate(Not(HasFact("hollis_freed"))),
+                        Predicate(Not(NpcDead("hollis"))),
                     ],
                     reply: Outcomes([
                         (
@@ -729,7 +729,7 @@
                 (
                     id: "after_persuasion",
                     label: "Our business is settled.",
-                    when: [HasFact("clara_camp_persuaded")],
+                    when: [Predicate(HasFact("clara_camp_persuaded"))],
                     reply: Text("Then take your Fellow and walk. We have rigs to tune and no patience left for charity."),
                 ),
             ],
