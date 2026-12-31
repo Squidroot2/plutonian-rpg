@@ -30,6 +30,12 @@ Changes apply immediately and persist in your config file.
 | Tab / Ctrl+Tab | Open or close the player menu / cycle its tabs (Shift reverses) |
 | Escape | Cancel popups, close menus or dialogue, or pause / resume |
 
+Escape dismisses one layer per press:
+a popup, prompt, or Skill tree closes before the menu under it,
+and a confirmation or submenu closes before the pause or title screen under it.
+While one of those player-menu layers is open, Tab, Ctrl+Tab, and the menu shortcuts do nothing.
+Loot, chest, rack, trade, and crafting screens close on either Escape or Tab.
+
 The pause menu provides Resume, Load Game, Settings, Quit to Start, and Quit to desktop.
 Emergency fall recovery returns you to where you entered the current Area
 (a transition landing, a checkpoint bed, or the start of a new run)

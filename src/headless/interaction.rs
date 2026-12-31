@@ -10,8 +10,8 @@ use crate::{
     experience::Experience,
     food::{EatFood, Meal},
     headless_harness::{
-        SleepMenuChoice, journal_with_cavern_gate_open, place_player, sleep_through_menu,
-        step_until, tap_key, tent_bed,
+        SleepMenuChoice, journal_with_cavern_gate_open, place_player, queue_key,
+        sleep_through_menu, step_until, tap_key, tent_bed,
     },
     interaction::{
         INTERACT_HEIGHT,
@@ -19,6 +19,7 @@ use crate::{
     },
     inventory::{Inventory, ItemKind},
     player::{CharacterProgress, Player, PlayerWorldExt as _},
+    player_menu::PlayerMenu,
     quest::{
         AUDITOR_MEETING, FactId, INN_DEBRIEF, LEARN_TO_COOK, QuestAction, QuestJournal,
         QuestStatus, REST_BEFORE_THE_RELAY, SECOND_LIGHT, TOVANS_CRAFTING, test_facts,
@@ -28,7 +29,7 @@ use crate::{
     world::AreaId,
 };
 use avian3d::prelude::*;
-use bevy::prelude::*;
+use bevy::{input::ButtonState, prelude::*};
 
 #[test]
 fn orla_teaches_cooking_and_rewards_the_meal_once_after_sleep_and_report() {
@@ -902,6 +903,29 @@ fn auditor_death_after_the_meeting_fails_the_debrief_without_doom() {
         corpse,
         "sleep does not move a dead auditor"
     );
+}
+
+#[test]
+fn a_key_that_closes_the_player_menu_does_not_also_jump() {
+    let mut app = crate::headless::playing_game();
+    step_until(&mut app, 1_000, |world| {
+        world.actor_data::<Player>().grounded
+    });
+    tap_key(&mut app, KeyCode::KeyI, "i");
+    assert!(app.world().resource::<PlayerMenu>().is_open());
+
+    queue_key(&mut app, KeyCode::Tab, "\t", ButtonState::Pressed);
+    queue_key(&mut app, KeyCode::Space, " ", ButtonState::Pressed);
+    for _ in 0..5 {
+        app.update();
+        assert!(app.world().actor_data::<Player>().grounded);
+    }
+    assert!(!app.world().resource::<PlayerMenu>().is_open());
+
+    queue_key(&mut app, KeyCode::Space, " ", ButtonState::Released);
+    app.update();
+    tap_key(&mut app, KeyCode::Space, " ");
+    step_until(&mut app, 10, |world| !world.actor_data::<Player>().grounded);
 }
 
 fn cook_braised_worm(app: &mut App, recipe: &Recipe) -> u32 {

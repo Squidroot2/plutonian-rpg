@@ -1,3 +1,25 @@
+//! Which layer owns menu input, so each press reaches exactly one of them.
+//!
+//! Resolve the owner from current state at every input boundary,
+//! never from a screen's `Visibility` and never from a value cached last frame.
+//! Back dismisses one layer per press, and a covered parent does not act.
+//!
+//! A new child layer (popup, prompt or subview) of a player page supplies:
+//!
+//! - **Overlay query**: a read-only method on its own state, like
+//!   `InventoryUiState::active_overlay`, that [`player_menu_owner`] reads
+//!   to report `MenuOwner::PlayerOverlay`.
+//! - **Back behavior**: a method that drops only its topmost layer and returns
+//!   whether it did, called from [`PlayerMenuAdapter::back`].
+//!   Do not add an Escape handler to the screen.
+//! - **Widget guards**: the parent's keyboard, click and scroll handlers act
+//!   only while the owner is the parent's, and the child's only while it is the child.
+//!
+//! Host children (Title and Paused) add a [`MenuOwner`] variant
+//! resolved by [`host_owner`] or [`title_owner`] instead.
+//! Interaction screens close through [`closes_interaction`].
+//! Screens still check that their own target is valid.
+
 use crate::{
     character_ui::SkillTreeOpen,
     inventory_ui::{InventoryOverlay, InventoryUiState},
@@ -131,6 +153,17 @@ impl MenuShortcuts {
     pub(crate) fn tab(self) -> bool {
         self.tab
     }
+}
+
+/// Whether this frame's keys close the interaction screen that `state` shows.
+///
+/// The caller owns the single transition request, made in `PreUpdate`,
+/// so the screen's `Update` input never runs on the closing press.
+pub(crate) fn closes_interaction(state: GameState, shortcuts: MenuShortcuts) -> bool {
+    matches!(
+        state,
+        GameState::Looting | GameState::Storage | GameState::Trading | GameState::Crafting
+    ) && (shortcuts.escape() || shortcuts.tab())
 }
 
 /// Resolve the player-menu branch from the state that is current right now.
