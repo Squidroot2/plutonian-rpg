@@ -3,7 +3,7 @@ use crate::{
     attributes::{AttributeId, AttributeRanks},
     combat::{Dead, HitReaction, RemoveColliderOnDeath},
     content::{BackgroundId, Items, NpcId},
-    dialogue::{Dialogue, DialogueCatalog, DialogueContextRef, Speaker},
+    dialogue::{self, Dialogue, DialogueCatalog, DialogueContextRef, Speaker},
     guard::OUTPOST_GROUP,
     hostility::Hostility,
     interaction::{INTERACT_HEIGHT, INTERACT_RANGE, InteractionSystems, unobstructed},
@@ -200,7 +200,7 @@ fn initiate_opening_greeting(
                 .as_deref()
                 .is_some_and(|hostility| hostility.is_hostile(OUTPOST_GROUP)),
     };
-    let first = profile.first_eligible_topic(&context, ranks.rank(AttributeId::Charm));
+    let first = dialogue::first_eligible_topic(profile, &context, ranks.rank(AttributeId::Charm));
     nemi_transform.rotation = ground_heading((player_pos - nemi_transform.translation).with_y(0.0));
     dialogue.start(nemi, speaker, profile, first);
     greeting.done = true;

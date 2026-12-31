@@ -30,7 +30,9 @@ live in the modules that `data/dialogue/catalog.dialogue.ron` lists
 Gameplay rules sit directly beside the dialogue text so adding or revising a conversation
 requires only catalog edits rather than per-topic Rust handlers.
 
-Rust owns the reusable vocabulary of conditions and effects in `crates/plutonian-game/src/dialogue/rules.rs`.
+Rust owns the reusable vocabulary of conditions and effects in `crates/plutonian-content/src/dialogue_rules.rs`,
+where the game and the validator share its static checks.
+The game evaluates and applies it in `crates/plutonian-game/src/dialogue/rules.rs`.
 Conditions inspect quest state, recorded actions, remembered events, narrative facts,
 inventory, known Powers, Order rank, background,
 trade access, and outpost hostility.

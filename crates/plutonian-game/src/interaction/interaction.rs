@@ -14,6 +14,7 @@ use crate::{
     },
     dialogue::{
         self, Dialogue, DialogueCatalog, DialogueClick, DialogueContextRef, NoticeId, Speaker,
+        first_eligible_topic,
     },
     dungeon::{DungeonTarget, PortalMouth, UseDungeonTarget},
     guard::OUTPOST_GROUP,
@@ -753,7 +754,7 @@ fn interact_with_bed(
     // completes; recheck the live journal so a stale prompt cannot override it.
     let refusal = checkpoint
         .is_some_and(|bed| bed.0 == CROSSING_INN_BED)
-        .then(|| catalog.inn_bed_refusal(quest))
+        .then(|| dialogue::inn_bed_refusal(catalog, quest))
         .flatten();
     if let Some(notice) = refusal {
         dialogue.show_notice(catalog, notice);
@@ -870,7 +871,7 @@ fn interact(
                                 .is_some_and(|hostility| hostility.is_hostile(OUTPOST_GROUP)),
                     };
                     let first =
-                        profile.first_eligible_topic(&context, ranks.rank(AttributeId::Charm));
+                        first_eligible_topic(profile, &context, ranks.rank(AttributeId::Charm));
                     dialogue.start(entity, speaker, profile, first);
                 }
             }

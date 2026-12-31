@@ -20,6 +20,7 @@ use plutonian_game::{
     controls::{Control, Keybinds, binding_labels},
     dialogue::{
         Choice, Dialogue, DialogueCatalog, DialogueClick, DialogueContextRef, Page, Screen,
+        available_topics,
     },
     guard::OUTPOST_GROUP,
     hostility::Hostility,
@@ -230,7 +231,7 @@ fn desired_panel(
         let charm = ranks.rank(AttributeId::Charm);
         let mut buttons = Vec::new();
         let mut topics = Vec::new();
-        for topic in profile.available_topics(&context) {
+        for topic in available_topics(profile, &context) {
             let eligible = topic.charm_requirement_met(charm);
             topics.push((topic.id.clone(), eligible));
             buttons.push(TopicButtonData {
@@ -1160,8 +1161,7 @@ mod tests {
             can_trade: false,
             guards_hostile: false,
         };
-        let topics: Vec<String> = profile
-            .available_topics(&context)
+        let topics: Vec<String> = plutonian_game::dialogue::available_topics(profile, &context)
             .map(|topic| topic.id.clone())
             .collect();
         assert!(

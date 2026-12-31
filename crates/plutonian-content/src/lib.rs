@@ -21,6 +21,8 @@ mod composition;
 mod constraints;
 mod defense_groups;
 mod diagnostic;
+mod dialogue;
+mod dialogue_rules;
 mod encounter;
 mod enemies;
 mod facts;
@@ -35,6 +37,7 @@ mod meals;
 mod mechanics;
 mod npc_id;
 mod npcs;
+mod order_rank;
 mod pickup;
 mod placements;
 mod powers;
@@ -81,6 +84,14 @@ pub use defense_groups::{
     OUTPOST_GROUP, alarm_lifetime,
 };
 pub use diagnostic::{CatalogDiagnostic, DiagnosticSeverity};
+pub use dialogue::{
+    BedRefusal, BedRefusalOutcome, DialogueCatalog, DialogueProfile, DialogueReply, DialogueTopic,
+    NoticeId, NoticeLine,
+};
+pub use dialogue_rules::{
+    DialogueCondition, DialogueEffect, DialogueOutcome, DialogueReferences,
+    validate_outcome_references, validate_outcomes,
+};
 pub use encounter::{EncounterClass, EncounterId};
 pub use enemies::{
     CLAN_CASTER_POWERS, ClanCasterConfig, ClanHunterConfig, Enemies, EnemyArchetype, EnemyBehavior,
@@ -108,6 +119,7 @@ pub use mechanics::{
 };
 pub use npc_id::NpcId;
 pub use npcs::{FlightProfile, HitQuestAction, NpcRole, Npcs};
+pub use order_rank::OrderRank;
 pub use pickup::Pickup;
 pub use placements::{
     Footprint, GuardPostPlacement, NpcPlacement, NpcRouteDefinition, NpcRouteId,

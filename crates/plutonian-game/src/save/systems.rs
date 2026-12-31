@@ -46,7 +46,8 @@ pub fn inn_bed_refuses_sleep(
     catalog: Option<&DialogueCatalog>,
 ) -> bool {
     bed == CROSSING_INN_BED
-        && catalog.is_some_and(|catalog| catalog.inn_bed_refusal(journal).is_some())
+        && catalog
+            .is_some_and(|catalog| crate::dialogue::inn_bed_refusal(catalog, journal).is_some())
 }
 
 /// One rest projected on copies of the live journal, XP, and progression.
