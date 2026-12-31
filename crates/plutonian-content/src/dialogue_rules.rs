@@ -7,9 +7,9 @@
 //! that other conversations could reuse.
 
 use crate::{
-    BackgroundId, ContentId, DefenseGroup, FactCatalog, FactId, ItemKind, Items, LocationId,
-    Locations, NpcId, Npcs, OrderRank, Placements, Powers, QuestAction, QuestCatalog, QuestEvent,
-    QuestId, QuestPredicate, Recipes, ShopId, Shops, Skills, kind_limit,
+    BackgroundId, ContentId, DefenseGroup, FactCatalog, FactId, ItemKind, Items, Locations, NpcId,
+    Npcs, OrderRank, Placements, Powers, QuestAction, QuestCatalog, QuestEvent, QuestId,
+    QuestPredicate, Recipes, ShopId, Shops, Skills, kind_limit,
 };
 use serde::Deserialize;
 use std::collections::BTreeSet;
@@ -18,8 +18,7 @@ use std::collections::BTreeSet;
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum DialogueCondition {
-    QuestActive(QuestId),
-    QuestComplete(QuestId),
+    /// Quest state and history, shared with quests, world rules and the inn bed.
     Predicate(QuestPredicate),
     /// The quest has not started, and recording `action` would start it now.
     CanStart {
@@ -35,15 +34,6 @@ pub enum DialogueCondition {
     },
     /// An active quest's current objective advances once this fact is recorded.
     ExpectsFact(FactId),
-    Occurred(QuestAction),
-    Remembered(QuestEvent),
-    HasFact(FactId),
-    LocationDiscovered(LocationId),
-    /// The named quest objective's authored defeat requirement is satisfied.
-    Defeated {
-        quest: QuestId,
-        objective: String,
-    },
     BeaconPowered,
     HasItem {
         item: ItemKind,
@@ -177,14 +167,6 @@ impl DialogueCondition {
         match self {
             Self::Predicate(predicate) => validate_predicate(predicate, references)
                 .map_err(|error| format!("field Predicate.{error}"))?,
-            Self::QuestActive(quest) => {
-                validate_predicate(&QuestPredicate::QuestActive(*quest), references)
-                    .map_err(|_| format!("field QuestActive names unknown quest {quest}"))?;
-            }
-            Self::QuestComplete(quest) => {
-                validate_predicate(&QuestPredicate::QuestCompleted(*quest), references)
-                    .map_err(|_| format!("field QuestComplete names unknown quest {quest}"))?;
-            }
             Self::CanStart { quest, action } => {
                 if !quests.contains(*quest) {
                     return Err(format!("field CanStart.quest names unknown quest {quest}"));
@@ -243,30 +225,7 @@ impl DialogueCondition {
                     return Err(format!("names unknown power {power}"));
                 }
             }
-            Self::Remembered(event) => {
-                validate_predicate(&QuestPredicate::Remembered(*event), references)
-                    .map_err(|error| format!("field {error}"))?;
-            }
-            Self::HasFact(fact) => {
-                validate_predicate(&QuestPredicate::HasFact(*fact), references)
-                    .map_err(|error| format!("field {error}"))?;
-            }
-            Self::LocationDiscovered(location) => {
-                validate_predicate(&QuestPredicate::LocationDiscovered(*location), references)
-                    .map_err(|error| format!("field {error}"))?;
-            }
-            Self::Defeated { quest, objective } => {
-                validate_predicate(
-                    &QuestPredicate::Defeated {
-                        quest: *quest,
-                        objective: objective.clone(),
-                    },
-                    references,
-                )
-                .map_err(|error| format!("field Defeated: {error}"))?;
-            }
-            Self::Occurred(_)
-            | Self::BeaconPowered
+            Self::BeaconPowered
             | Self::OrderRankAtLeast(_)
             | Self::Background(_)
             | Self::CanTrade

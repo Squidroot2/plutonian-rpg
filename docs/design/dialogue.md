@@ -36,6 +36,7 @@ The game evaluates and applies it in `crates/plutonian-game/src/dialogue/rules.r
 Conditions inspect quest state, recorded actions, remembered events, narrative facts,
 inventory, known Powers, Order rank, background,
 trade access, and outpost hostility.
+Quest state and history use the same `Predicate` checks as quests, world rules and the inn bed.
 Effects emit quest events, record actions and facts, teach recipes, transfer or sell items, unlock shops, set Order rank, and raise defending-group alarms.
 A topic evaluates its conditions before applying any effects,
 picking the first matching outcome from an ordered list,

@@ -298,15 +298,17 @@ Recording settles waiting quests in the same outcome,
 and a restored checkpoint brings the fact back with the journal,
 so timing does not change across the migration.
 
-Dialogue topics and outcomes use `when` lists:
+Dialogue topics and outcomes use `when` lists.
+Quest state and history go inside `Predicate(...)`, as in quests;
+the other conditions read the conversation and are written directly:
 
 | Condition | Meaning |
 | --- | --- |
 | `CanStartOnFact(quest: "key", fact: "key")` | Recording the fact would start the quest now. |
 | `ExpectsFact("key")` | An active quest is waiting for this fact. |
-| `QuestActive("key")`, `QuestComplete("key")`, `HasFact("key")` | Quest and fact state. |
-| `LocationDiscovered("key")` | The player has discovered that location. |
-| `Defeated(quest: "key", objective: "key")` | That objective's defeat requirement is satisfied. |
+| `Predicate(QuestActive("key"))`, `Predicate(QuestCompleted("key"))`, `Predicate(HasFact("key"))` | Quest and fact state. |
+| `Predicate(LocationDiscovered("key"))` | The player has discovered that location. |
+| `Predicate(Defeated(quest: "key", objective: "key"))` | That objective's defeat requirement is satisfied. |
 | `HasItem(item: "key", count: 3)`, `CanCarry(item: "key", count: 1)` | The backpack. |
 | `UniqueItemIssued("key")` | That item's single copy has been issued to the player (see the initial-holder items below). |
 | `GuardsHostile` | The guard alarm currently stands, read live rather than from the journal mirror. |
@@ -317,8 +319,28 @@ Prefer `CanStartOnFact` and `ExpectsFact` to restating a quest's state.
 They follow the quest's prerequisites,
 so a topic never offers a quest that cannot start.
 
-World rules use the quest and history conditions,
-not the dialogue ones, because no speaker or backpack is involved.
+A group made only of shared checks goes inside one `Predicate`,
+while a mixed group uses the dialogue `Not`, `Any` and `All`:
+
+```ron
+when: [
+    Predicate(All([QuestActive("greet_the_caravan"), Not(Remembered(Greeted("tovan")))])),
+    Any([CanTrade, Predicate(HasFact("met_ilo"))]),
+]
+```
+
+World rules take a bare predicate, because no speaker or backpack is involved:
+
+```ron
+(id: "auditor_door", when: Occurred(AuditorAtInn), applies: AuditorDoorOpen)
+```
+
+An inn bed refusal wraps the same bare predicate in `Some(...)`,
+since its condition is optional:
+
+```ron
+(id: "quest_completed", when: Some(QuestCompleted("inn_infestation")), outcome: Available)
+```
 
 ### The inn bed
 

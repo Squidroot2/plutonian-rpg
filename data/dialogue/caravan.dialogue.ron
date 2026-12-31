@@ -9,7 +9,7 @@
                 (
                     id: "greetings",
                     label: "Greetings",
-                    when: [QuestActive("greet_the_caravan"), Not(Remembered(Greeted("isera")))],
+                    when: [Predicate(QuestActive("greet_the_caravan")), Predicate(Not(Remembered(Greeted("isera"))))],
                     reply: Outcomes([
                         (
                             id: "isera_greeted",
@@ -22,7 +22,7 @@
                 (
                     id: "second_light",
                     label: "Tell me about the southwest road from the gate.",
-                    when: [Occurred(CaravanArrived), CanStartOnFact(quest: "second_light", fact: "accepted_isera_walk")],
+                    when: [Predicate(Occurred(CaravanArrived)), CanStartOnFact(quest: "second_light", fact: "accepted_isera_walk")],
                     reply: Outcomes([
                         (
                             id: "second_light_offered",
@@ -53,13 +53,13 @@
                     id: "greetings",
                     label: "Greetings",
                     when: [Any([
-                        All([Occurred(CaravanArrived), CanStartOnFact(quest: "tovans_mycelium", fact: "accepted_tovan_mycelium")]),
-                        All([QuestActive("greet_the_caravan"), Not(Remembered(Greeted("tovan")))]),
+                        All([Predicate(Occurred(CaravanArrived)), CanStartOnFact(quest: "tovans_mycelium", fact: "accepted_tovan_mycelium")]),
+                        Predicate(All([QuestActive("greet_the_caravan"), Not(Remembered(Greeted("tovan")))])),
                     ])],
                     reply: Outcomes([
                         (
                             id: "mycelium_offered",
-                            when: [Occurred(CaravanArrived), CanStartOnFact(quest: "tovans_mycelium", fact: "accepted_tovan_mycelium")],
+                            when: [Predicate(Occurred(CaravanArrived)), CanStartOnFact(quest: "tovans_mycelium", fact: "accepted_tovan_mycelium")],
                             effects: [Emit(Greeted("tovan")), RecordFact("accepted_tovan_mycelium")],
                             text: "I have heard that you have put down some hushcap. I hope you collected their mycellium. It is useful materials. I would be willing to pay, if you were willing to trade.",
                         ),
@@ -91,7 +91,7 @@
                 (
                     id: "learn_crafting",
                     label: "Can you teach me to make healing potions?",
-                    when: [CanTrade, QuestComplete("tovans_mycelium"), CanStartOnFact(quest: "tovans_crafting", fact: "accepted_tovan_crafting")],
+                    when: [CanTrade, Predicate(QuestCompleted("tovans_mycelium")), CanStartOnFact(quest: "tovans_crafting", fact: "accepted_tovan_crafting")],
                     reply: Outcomes([
                         (
                             id: "crafting_taught",
@@ -128,7 +128,7 @@
                 (
                     id: "greetings",
                     label: "Greetings",
-                    when: [QuestActive("greet_the_caravan"), Not(Remembered(Greeted("vey")))],
+                    when: [Predicate(QuestActive("greet_the_caravan")), Predicate(Not(Remembered(Greeted("vey"))))],
                     reply: Outcomes([
                         (
                             id: "vey_greeted",
@@ -147,7 +147,7 @@
                 (
                     id: "greetings",
                     label: "Greetings",
-                    when: [QuestActive("greet_the_caravan"), Not(Remembered(Greeted("orla")))],
+                    when: [Predicate(QuestActive("greet_the_caravan")), Predicate(Not(Remembered(Greeted("orla"))))],
                     reply: Outcomes([
                         (
                             id: "orla_greeted",
@@ -159,7 +159,7 @@
                 (
                     id: "learn_cooking",
                     label: "Can you teach me to cook?",
-                    when: [QuestComplete("tovans_crafting"), CanStartOnFact(quest: "learn_to_cook", fact: "accepted_orla_cooking")],
+                    when: [Predicate(QuestCompleted("tovans_crafting")), CanStartOnFact(quest: "learn_to_cook", fact: "accepted_orla_cooking")],
                     reply: Outcomes([
                         (
                             id: "cooking_taught",

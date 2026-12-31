@@ -57,11 +57,11 @@
                 (
                     id: "last_light",
                     label: "I'm here to help",
-                    when: [QuestActive("last_light"), Not(All([Occurred(RecoveredCore), HasItem(item: "beacon_core", count: 1)]))],
+                    when: [Predicate(QuestActive("last_light")), Not(All([Predicate(Occurred(RecoveredCore)), HasItem(item: "beacon_core", count: 1)]))],
                     reply: Outcomes([
                         (
                             id: "early_core_stored",
-                            when: [ExpectsFact("talked_to_nemi"), Occurred(RecoveredCore)],
+                            when: [ExpectsFact("talked_to_nemi"), Predicate(Occurred(RecoveredCore))],
                             effects: [RecordFact("talked_to_nemi")],
                             text: "You found the core in the blue cavern? Our beacon went dark, and families have been waiting to cross the ice. Bring the core to me when you have it with you.",
                         ),
@@ -85,7 +85,7 @@
                 (
                     id: "return_beacon_core",
                     label: "I found the beacon core",
-                    when: [QuestActive("last_light"), Occurred(RecoveredCore), HasItem(item: "beacon_core", count: 1)],
+                    when: [Predicate(QuestActive("last_light")), Predicate(Occurred(RecoveredCore)), HasItem(item: "beacon_core", count: 1)],
                     reply: Outcomes([
                         (
                             id: "early_core_returned",
@@ -103,7 +103,7 @@
                 (
                     id: "old_relay",
                     label: "Tell me about the Old Relay",
-                    when: [QuestActive("old_relay")],
+                    when: [Predicate(QuestActive("old_relay"))],
                     reply: Outcomes([
                         (
                             id: "relay_sealed",
@@ -133,7 +133,7 @@
                     reply: Outcomes([
                         (
                             id: "caravan_directions",
-                            when: [Defeated(quest: "contain_the_hushcaps", objective: "defeat_hushcaps")],
+                            when: [Predicate(Defeated(quest: "contain_the_hushcaps", objective: "defeat_hushcaps"))],
                             effects: [RecordFact("reported_archive_hushcap")],
                             text: "The lamp over the southwest gate has changed. The families can come in. Once they’re home, look for Tovan at his tall-roofed workshop southwest of the beacon.",
                         ),
@@ -147,11 +147,11 @@
                 (
                     id: "contain_the_hushcaps",
                     label: "What should I do about the Hushcaps?",
-                    when: [QuestActive("contain_the_hushcaps"), Not(ExpectsFact("reported_archive_hushcap"))],
+                    when: [Predicate(QuestActive("contain_the_hushcaps")), Not(ExpectsFact("reported_archive_hushcap"))],
                     reply: Outcomes([
                         (
                             id: "caravan_directions",
-                            when: [Defeated(quest: "contain_the_hushcaps", objective: "defeat_hushcaps")],
+                            when: [Predicate(Defeated(quest: "contain_the_hushcaps", objective: "defeat_hushcaps"))],
                             text: "The lamp over the southwest gate has changed. The families can come in. Once they’re home, look for Tovan at his tall-roofed workshop southwest of the beacon.",
                         ),
                         (
@@ -183,13 +183,13 @@
                 (
                     id: "footsteps_ahead",
                     label: "What keeps pace with people on the Flats?",
-                    when: [LocationDiscovered("overlook")],
+                    when: [Predicate(LocationDiscovered("overlook"))],
                     reply: Text("A traveler told me he doubled back three times to see if the light would turn with him. I asked him about the third time. He said he turned with it. I keep the beacon lit, and I listen for the knock that means somebody made it home."),
                 ),
                 (
                     id: "waystone_keeper",
                     label: "Who keeps the road beyond the gate?",
-                    when: [Defeated(quest: "contain_the_hushcaps", objective: "defeat_hushcaps"), Not(HasFact("met_ilo"))],
+                    when: [Predicate(Defeated(quest: "contain_the_hushcaps", objective: "defeat_hushcaps")), Predicate(Not(HasFact("met_ilo")))],
                     reply: Text("Ilo tends the waystones between the overlook turn and the Crossing Inn, same as I keep the beacon here. He camps in the first wide basin past the turn, before the cave. He has not checked in for a while, and I worry the road is giving him trouble — if you walk south toward the inn, look for the amber glow of his tent."),
                 ),
                 (
@@ -297,7 +297,7 @@
                 (
                     id: "ask_infestation",
                     label: "What has been moving in the stores and cellar?",
-                    when: [CanStartOnFact(quest: "inn_infestation", fact: "accepted_inn_infestation"), Not(HasFact("asked_about_infestation"))],
+                    when: [CanStartOnFact(quest: "inn_infestation", fact: "accepted_inn_infestation"), Predicate(Not(HasFact("asked_about_infestation")))],
                     reply: Outcomes([
                         // Hearing the briefing starts nothing, so the player can decline by leaving.
                         (
@@ -310,7 +310,7 @@
                 (
                     id: "accept_infestation",
                     label: "I'll clear the stores and the cellar.",
-                    when: [HasFact("asked_about_infestation"), CanStartOnFact(quest: "inn_infestation", fact: "accepted_inn_infestation")],
+                    when: [Predicate(HasFact("asked_about_infestation")), CanStartOnFact(quest: "inn_infestation", fact: "accepted_inn_infestation")],
                     reply: Outcomes([
                         // Already holding the issued key (however it reached the player),
                         // acceptance starts the hunt without a second handover.
@@ -337,7 +337,7 @@
                 (
                     id: "report_infestation",
                     label: "The stores and the cellar are clear.",
-                    when: [QuestActive("inn_infestation")],
+                    when: [Predicate(QuestActive("inn_infestation"))],
                     reply: Outcomes([
                         (
                             id: "infestation_reported",
@@ -347,7 +347,7 @@
                         ),
                         (
                             id: "infestation_still_storeroom",
-                            when: [Not(Defeated(quest: "inn_infestation", objective: "clear_storeroom"))],
+                            when: [Predicate(Not(Defeated(quest: "inn_infestation", objective: "clear_storeroom")))],
                             text: "Not yet, by the sound of it. The storeroom is mine to worry about first — one ordinary roach on that clear floor, east of my counter. Deal with it, then take the hatch down.",
                         ),
                         (
@@ -535,7 +535,7 @@
                 (
                     id: "accept_second_wind",
                     label: "Teach me Second Wind.",
-                    when: [OrderRankAtLeast(novice), QuestComplete("inward_crystalline_ward"), CanStartOnFact(quest: "inward_second_wind", fact: "accepted_ysolde_second_wind")],
+                    when: [OrderRankAtLeast(novice), Predicate(QuestCompleted("inward_crystalline_ward")), CanStartOnFact(quest: "inward_second_wind", fact: "accepted_ysolde_second_wind")],
                     reply: Outcomes([
                         (
                             id: "already_knows",
@@ -570,7 +570,7 @@
                 (
                     id: "accept_mending",
                     label: "Teach me Mending.",
-                    when: [OrderRankAtLeast(novice), QuestComplete("inward_second_wind"), CanStartOnFact(quest: "inward_mending", fact: "accepted_ysolde_mending")],
+                    when: [OrderRankAtLeast(novice), Predicate(QuestCompleted("inward_second_wind")), CanStartOnFact(quest: "inward_mending", fact: "accepted_ysolde_mending")],
                     reply: Outcomes([
                         (
                             id: "already_knows",
@@ -667,7 +667,7 @@
                 (
                     id: "accept_rime_bolt",
                     label: "Teach me Rime Bolt.",
-                    when: [OrderRankAtLeast(novice), QuestComplete("outward_frost_pulse"), CanStartOnFact(quest: "outward_rime_bolt", fact: "accepted_brannoc_rime_bolt")],
+                    when: [OrderRankAtLeast(novice), Predicate(QuestCompleted("outward_frost_pulse")), CanStartOnFact(quest: "outward_rime_bolt", fact: "accepted_brannoc_rime_bolt")],
                     reply: Outcomes([
                         (
                             id: "already_knows",
@@ -702,7 +702,7 @@
                 (
                     id: "accept_crystal_lance",
                     label: "Teach me Crystal Lance.",
-                    when: [OrderRankAtLeast(novice), QuestComplete("outward_rime_bolt"), CanStartOnFact(quest: "outward_crystal_lance", fact: "accepted_brannoc_crystal_lance")],
+                    when: [OrderRankAtLeast(novice), Predicate(QuestCompleted("outward_rime_bolt")), CanStartOnFact(quest: "outward_crystal_lance", fact: "accepted_brannoc_crystal_lance")],
                     reply: Outcomes([
                         (
                             id: "already_knows",
@@ -762,7 +762,7 @@
                 (
                     id: "free_hollis",
                     label: "The Clan party is down. You're free to go.",
-                    when: [HasFact("clara_camp_defeated"), Not(HasFact("hollis_freed"))],
+                    when: [Predicate(HasFact("clara_camp_defeated")), Predicate(Not(HasFact("hollis_freed")))],
                     reply: Outcomes([
                         (
                             id: "hollis_released",
@@ -792,13 +792,13 @@
                 (
                     id: "this_camp",
                     label: "What is this place?",
-                    when: [Not(HasFact("hollis_freed"))],
+                    when: [Predicate(Not(HasFact("hollis_freed")))],
                     reply: Text("A Clan camp. They gather Uumma as if it were fuel, and they think everyone else does too, only more secretly. I would not linger where they can see you."),
                 ),
                 (
                     id: "after_rescue",
                     label: "Are you alright?",
-                    when: [HasFact("hollis_freed")],
+                    when: [Predicate(HasFact("hollis_freed"))],
                     reply: Text("Shaken, cold, and glad to be walking back toward stone walls instead of watching those snares. Thank you for getting me clear of that shelf."),
                 ),
             ],
@@ -826,9 +826,9 @@
                     id: "the_fellow",
                     label: "Release the Fellow you are holding.",
                     when: [
-                        Not(HasFact("clara_camp_persuaded")),
-                        Not(HasFact("hollis_freed")),
-                        Not(Predicate(NpcDead("hollis"))),
+                        Predicate(Not(HasFact("clara_camp_persuaded"))),
+                        Predicate(Not(HasFact("hollis_freed"))),
+                        Predicate(Not(NpcDead("hollis"))),
                     ],
                     reply: Text("He walked onto our shelf looking for a light he does not have the spine to use. We assumed the Order kept something useful behind those robes. Every question costs us nothing; turning him loose costs us leverage. Unless you have a reason worth weighing, turn around and walk back to the abbey."),
                 ),
@@ -837,9 +837,9 @@
                     label: "He knows nothing useful — keeping him is dead weight not worth a fight.",
                     min_charm: Some(20),
                     when: [
-                        Not(HasFact("clara_camp_persuaded")),
-                        Not(HasFact("hollis_freed")),
-                        Not(Predicate(NpcDead("hollis"))),
+                        Predicate(Not(HasFact("clara_camp_persuaded"))),
+                        Predicate(Not(HasFact("hollis_freed"))),
+                        Predicate(Not(NpcDead("hollis"))),
                     ],
                     reply: Outcomes([
                         (
@@ -856,9 +856,9 @@
                     id: "refuse_to_leave",
                     label: "I'm not leaving without him.",
                     when: [
-                        Not(HasFact("clara_camp_persuaded")),
-                        Not(HasFact("hollis_freed")),
-                        Not(Predicate(NpcDead("hollis"))),
+                        Predicate(Not(HasFact("clara_camp_persuaded"))),
+                        Predicate(Not(HasFact("hollis_freed"))),
+                        Predicate(Not(NpcDead("hollis"))),
                     ],
                     reply: Outcomes([
                         (
@@ -871,7 +871,7 @@
                 (
                     id: "after_persuasion",
                     label: "Our business is settled.",
-                    when: [HasFact("clara_camp_persuaded")],
+                    when: [Predicate(HasFact("clara_camp_persuaded"))],
                     reply: Text("Then take your Fellow and walk. We have rigs to tune and no patience left for charity."),
                 ),
             ],

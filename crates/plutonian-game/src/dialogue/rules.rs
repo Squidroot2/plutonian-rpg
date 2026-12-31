@@ -2,12 +2,7 @@
 //! The vocabulary and its static checks live in `plutonian-content`.
 
 use super::{DialogueContextMut, DialogueContextRef};
-use crate::{
-    content::Items,
-    inventory::Inventory,
-    quest::{QuestPredicate, predicate},
-    trading::item_prices,
-};
+use crate::{content::Items, inventory::Inventory, quest::predicate, trading::item_prices};
 use bevy::prelude::DetectChangesMut;
 use plutonian_content::{DefenseGroup, DialogueCondition, DialogueEffect, DialogueOutcome};
 
@@ -63,37 +58,12 @@ fn holds(condition: &DialogueCondition, context: &DialogueContextRef<'_>) -> boo
     let journal = context.journal;
     match condition {
         DialogueCondition::Predicate(rule) => predicate::holds(rule, journal),
-        DialogueCondition::QuestActive(quest) => {
-            predicate::holds(&QuestPredicate::QuestActive(*quest), journal)
-        }
-        DialogueCondition::QuestComplete(quest) => {
-            predicate::holds(&QuestPredicate::QuestCompleted(*quest), journal)
-        }
         DialogueCondition::CanStart { quest, action } => journal.can_start(*quest, *action),
         DialogueCondition::Expects(action) => journal.expects(*action),
         DialogueCondition::CanStartOnFact { quest, fact } => {
             journal.can_start_on_fact(*quest, *fact)
         }
         DialogueCondition::ExpectsFact(fact) => journal.expects_fact(*fact),
-        DialogueCondition::Occurred(action) => {
-            predicate::holds(&QuestPredicate::Occurred(*action), journal)
-        }
-        DialogueCondition::Remembered(event) => {
-            predicate::holds(&QuestPredicate::Remembered(*event), journal)
-        }
-        DialogueCondition::HasFact(fact) => {
-            predicate::holds(&QuestPredicate::HasFact(*fact), journal)
-        }
-        DialogueCondition::LocationDiscovered(location) => {
-            predicate::holds(&QuestPredicate::LocationDiscovered(*location), journal)
-        }
-        DialogueCondition::Defeated { quest, objective } => predicate::holds(
-            &QuestPredicate::Defeated {
-                quest: *quest,
-                objective: objective.clone(),
-            },
-            journal,
-        ),
         DialogueCondition::BeaconPowered => journal.beacon_powered(),
         DialogueCondition::HasItem { item, count } => context.inventory.count(*item) >= *count,
         DialogueCondition::UniqueItemIssued(item) => journal.is_unique_item_issued(*item),
