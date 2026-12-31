@@ -258,7 +258,7 @@
                     reply: Outcomes([
                         (
                             id: "abbey_lead_heard",
-                            when: [Not(HasFact("heard_abbey_lead"))],
+                            when: [Predicate(Not(HasFact("heard_abbey_lead")))],
                             effects: [RecordFact("heard_abbey_lead")],
                             text: "My next lead sits beyond this inn, up on the high ice. Take the pass south of here and follow the fired-stone cairns and wind-hung chimes up to Clara Abbey. The Order of The Creator keeps a quiet house there, and their Master — Aumer — is my counterpart on this ridge.\n\nWe do not read the world the same way. They are grounded in natural religion: everything with being receives its being from The Creator, who is good, and they call evil a privation of good. So when they hear about the strange lights, they begin with hope. I have walked wider country than they have and seen enough evils to doubt that calling evil an absence helps a traveler who vanishes in the dark.\n\nStill, I am open to following any lead. Go speak with Aumer, see what The Order knows about those lights, and bring word back to this room.",
                         ),
@@ -275,7 +275,7 @@
                     reply: Outcomes([
                         (
                             id: "abbey_debriefed_hollis_dead",
-                            when: [HasFact("reported_hollis_dead")],
+                            when: [Predicate(HasFact("reported_hollis_dead"))],
                             effects: [RecordFact("debriefed_auditor_abbey")],
                             text: "So the Clan is out there on the outer shelf, hunting the lights — and a Fellow of Clara Abbey died for it. I will enter both into the Survey's record: the Clan's snares, and Aumer's sobered response.\n\nI take no pleasure in proving a cautious man right. When evil stands in front of you with cold lenses and a knife, calling it a privation does not bring the dead back. Keep your eyes open out on the ice, and bring me whatever else you turn up.",
                         ),
@@ -367,25 +367,25 @@
                     label: "What do you know about the strange lights?",
                     when: [
                         CanStartOnFact(quest: "missing_fellow", fact: "accepted_missing_fellow"),
-                        Not(HasFact("heard_mine_lead")),
-                        Not(Predicate(NpcDead("hollis"))),
+                        Predicate(Not(HasFact("heard_mine_lead"))),
+                        Predicate(Not(NpcDead("hollis"))),
                     ],
                     reply: Outcomes([
                         (
                             id: "missing_fellow_already_freed_from_auditor",
-                            when: [HasFact("hollis_freed"), HasFact("heard_abbey_lead")],
+                            when: [Predicate(HasFact("hollis_freed")), Predicate(HasFact("heard_abbey_lead"))],
                             effects: [RecordFact("accepted_missing_fellow")],
                             text: "So the auditor sent you up the ridge. He trusts careful doubt; we hold that everything with being receives its being from The Creator, who is good, so we meet a strange light with curiosity before fear.\n\nEven so, I owe you our deepest thanks. Fellow Hollis went out to observe that light and never returned — and you have already freed him from the shelf. Speak with him when you have a moment, hear what his captors let slip, and bring word back to me.",
                         ),
                         (
                             id: "missing_fellow_already_freed",
-                            when: [HasFact("hollis_freed")],
+                            when: [Predicate(HasFact("hollis_freed"))],
                             effects: [RecordFact("accepted_missing_fellow")],
                             text: "We hold that everything with being receives its being from The Creator, who is good, so we meet a strange light with curiosity before fear.\n\nYet our Fellow Hollis went out to observe one and never returned — and you have already freed him. Speak with him when you have a moment, hear what his captors let slip, and bring word back to me.",
                         ),
                         (
                             id: "missing_fellow_briefed_from_auditor",
-                            when: [HasFact("heard_abbey_lead")],
+                            when: [Predicate(HasFact("heard_abbey_lead"))],
                             effects: [RecordFact("accepted_missing_fellow")],
                             text: "So the auditor sent you up from the inn. I know he thinks our outlook too hopeful — he sees evil as an enemy on the road, while we hold that everything with being receives its being from The Creator, who is good, and treat evil as a privation of good. Still, I welcome his honesty.\n\nOur own curiosity has cost us worry, though. Fellow Hollis went out onto the outer shelf to observe a strange light and has not returned. Follow the small cairns with cyan chips east of the forecourt and read the field notes he left along the way. Bring him back if you can, and report to me either way.",
                         ),
@@ -402,7 +402,7 @@
                     when: [
                         Any([
                             All([
-                                QuestActive("missing_fellow"),
+                                Predicate(QuestActive("missing_fellow")),
                                 Any([
                                     ExpectsFact("reported_hollis_alive"),
                                     ExpectsFact("reported_hollis_dead"),
@@ -411,7 +411,7 @@
                             All([
                                 CanStartOnFact(quest: "missing_fellow", fact: "accepted_missing_fellow"),
                                 Any([
-                                    HasFact("heard_mine_lead"),
+                                    Predicate(HasFact("heard_mine_lead")),
                                     Predicate(NpcDead("hollis")),
                                 ]),
                             ]),
@@ -774,11 +774,11 @@
                 (
                     id: "clan_overheard",
                     label: "Did your captors say where else they operate?",
-                    when: [HasFact("hollis_freed")],
+                    when: [Predicate(HasFact("hollis_freed"))],
                     reply: Outcomes([
                         (
                             id: "mine_lead_shared",
-                            when: [Not(HasFact("heard_mine_lead"))],
+                            when: [Predicate(Not(HasFact("heard_mine_lead")))],
                             effects: [RecordFact("heard_mine_lead")],
                             text: "Yes. While they kept me beside the snares, I overheard them talking about exploring a nearby methane mine beyond the abbey shelf. They argued about fuel and haulage — whatever they mean to catch with those lenses, they want more than this camp can hold. Tell Master Aumer; he needs to know.",
                         ),
