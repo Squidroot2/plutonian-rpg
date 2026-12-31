@@ -202,8 +202,11 @@ fn click(
     let Ok((&slider, node, transform)) = tracks.get(event.entity) else {
         return;
     };
+    let Some(section) = settings.visible_section() else {
+        return;
+    };
     if !pages
-        .targets(settings.active_section())
+        .targets(section)
         .contains(&SelectionTarget::Slider(slider))
     {
         return;
@@ -230,7 +233,11 @@ fn drag(
         && settings.is_open()
         && let Ok((&slider, node, transform)) = tracks.get(event.entity)
         && pages
-            .targets(settings.active_section())
+            .targets(
+                settings
+                    .visible_section()
+                    .expect("open Settings has a visible section"),
+            )
             .contains(&SelectionTarget::Slider(slider))
     {
         set_from_pointer(
