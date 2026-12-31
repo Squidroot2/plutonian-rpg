@@ -124,14 +124,23 @@ impl QuestJournal {
     }
 
     /// Apply one fresh input to eligible active quests once, then settle
-    /// persistent rules and any fresh starts.
+    /// persistent rules and any fresh starts. A craft batch settles only
+    /// when it advances an objective, keeping the previous craft contract.
     fn apply_fresh(&mut self, input: FreshInput) -> bool {
-        let mut changed = match input {
-            FreshInput::Crafted { .. } => self.apply_crafted(input),
-            _ => self.apply_confirmed(input),
-        };
-        changed |= self.settle(Some(input));
-        changed
+        match input {
+            FreshInput::Crafted { .. } => {
+                let (mut changed, advanced) = self.apply_crafted(input);
+                if advanced {
+                    changed |= self.settle(None);
+                }
+                changed
+            }
+            _ => {
+                let mut changed = self.apply_confirmed(input);
+                changed |= self.settle(Some(input));
+                changed
+            }
+        }
     }
 
     /// Match a confirmed occurrence against active quests once each.
@@ -180,11 +189,13 @@ impl QuestJournal {
 
     /// Accumulate crafted output for the current matching goal, using
     /// saturating addition, and advance at most once per quest.
-    fn apply_crafted(&mut self, input: FreshInput) -> bool {
-        let FreshInput::Crafted { item, quantity } = input else {
-            return false;
+    /// Returns whether progress changed and whether an objective advanced.
+    fn apply_crafted(&mut self, input: FreshInput) -> (bool, bool) {
+        let FreshInput::Crafted { quantity, .. } = input else {
+            return (false, false);
         };
         let mut changed = false;
+        let mut advanced = false;
         for quest in self.catalog.iter() {
             let Some(active) = self.progress.get(&quest.id).map(|entry| &entry.outcome) else {
                 continue;
@@ -192,12 +203,11 @@ impl QuestJournal {
             let QuestOutcome::Active(index) = *active else {
                 continue;
             };
-            let Some((goal_item, goal_quantity, transition)) =
-                quest.objectives[index].craft_transition()
+            let Some((_, goal_quantity, transition)) = quest.objectives[index].craft_transition()
             else {
                 continue;
             };
-            if goal_item != item {
+            if !input.matches(&transition.when) {
                 continue;
             }
             let reached = {
@@ -208,7 +218,7 @@ impl QuestJournal {
                 progress.crafted >= goal_quantity
             };
             if reached {
-                changed |= Self::advance_quest(
+                let did_advance = Self::advance_quest(
                     quest,
                     transition,
                     &mut self.progress,
@@ -216,9 +226,11 @@ impl QuestJournal {
                     &mut self.pending_completion_xp,
                     &mut self.pending_transitions,
                 );
+                changed |= did_advance;
+                advanced |= did_advance;
             }
         }
-        changed
+        (changed, advanced)
     }
 
     pub(super) fn condition_holds(
@@ -537,7 +549,7 @@ impl QuestJournal {
         hostile: bool,
         dead: impl IntoIterator<Item = NpcId>,
     ) {
-        let mut changed = self.guard_hostile != hostile;
+        let mut changed = false;
         self.guard_hostile = hostile;
         for npc in dead {
             changed |= self.dead_npcs.insert(npc);

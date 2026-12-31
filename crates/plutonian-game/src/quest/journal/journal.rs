@@ -1,4 +1,4 @@
-//! Journal state, settlement and saves.
+//! Journal state, reads and saves.
 
 use super::defeat::DefeatCredit;
 use super::progression::FreshInput;
