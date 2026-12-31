@@ -90,8 +90,6 @@
         (id: "relay_junction_worm", enemy: "ice_worm", area: "old_relay", position: (-7.8, -11.2, -35.5), yaw_degrees: 55.0),
         (id: "relay_archive_hushcap", enemy: "hushcap", area: "old_relay", position: (5.6, -11.8, -59.5), yaw_degrees: -135.0),
         (id: "relay_concourse_roach", enemy: "relay_roach", area: "old_relay", position: (7.8, -11.4, -28.5), yaw_degrees: -70.0),
-        (id: "relay_conduit_spitter", enemy: "spitter_roach", area: "old_relay", position: (22.2, -11.4, -30.2), yaw_degrees: -90.0),
-        (id: "relay_generator_charger", enemy: "charger_roach", area: "old_relay", position: (33.0, -12.9, -36.0), yaw_degrees: 180.0),
         (id: "relay_generator_roach", enemy: "relay_roach", area: "old_relay", position: (39.2, -12.9, -42.5), yaw_degrees: 180.0),
         (id: "relay_quarters_roach", enemy: "relay_roach", area: "old_relay", position: (-21.5, -11.4, -30.0), yaw_degrees: 90.0),
         (id: "relay_breach_worm", enemy: "ice_worm", area: "old_relay", position: (-20.0, -11.2, -42.5), yaw_degrees: 180.0),
