@@ -1,5 +1,144 @@
-// Clara Abbey's optional Order of The Creator Novice lessons.
+// Clara Abbey's main quest arc and optional Order of The Creator Novice lessons.
 [
+    (
+        id: "to_clara_abbey",
+        title: "Beyond the Crossing Inn",
+        completion_xp: 20,
+        summary: "With the overlook account entered at the inn, the Gelida Survey auditor can point you toward the next lead on the strange lights beyond the crossing.",
+        outpost_only: true,
+        depends_on: ["auditor", "aumer"],
+        critical: true,
+        starts_when: [Predicate(QuestCompleted("inn_debrief"))],
+        first_objective: "ask_auditor_next",
+        objectives: [
+            (
+                id: "ask_auditor_next",
+                title: "Ask the auditor where to look next",
+                directions: "Speak with the Gelida Survey auditor in his room at the Crossing Inn to hear what lead lies beyond the crossing.",
+                transitions: [
+                    (when: Predicate(HasFact("accepted_missing_fellow")), to: Complete),
+                    (when: Predicate(HasFact("heard_abbey_lead")), to: Objective("meet_aumer")),
+                ],
+            ),
+            (
+                id: "meet_aumer",
+                title: "Meet Master Aumer at Clara Abbey",
+                directions: "Leave the Crossing Inn through the south pass onto the high ice and follow the stacked fired-stone cairns and wind-hung chimes up the ridge to Clara Abbey. Speak with Master Aumer on the dais in the central hall.",
+                transitions: [
+                    (when: Predicate(HasFact("accepted_missing_fellow")), to: Complete),
+                ],
+            ),
+        ],
+        completion: "You climbed the high ice past the Crossing Inn and spoke with Master Aumer at Clara Abbey.",
+    ),
+    (
+        id: "missing_fellow",
+        title: "The Missing Fellow",
+        completion_xp: 120,
+        summary: "Fellow Hollis walked out onto the outer shelf beyond Clara Abbey to observe a strange light and never returned. Follow his cairns and field notes to find him, then report back to Master Aumer.",
+        outpost_only: true,
+        depends_on: ["aumer"],
+        critical: true,
+        starts_when: [Predicate(HasFact("accepted_missing_fellow"))],
+        first_objective: "follow_trail",
+        objectives: [
+            (
+                id: "follow_trail",
+                title: "Follow Fellow Hollis's trail",
+                directions: "Leave Clara Abbey by the east side of the forecourt and follow the small cairns marked with pale cyan chips and Fellow Hollis's field notes along the outer shelf toward the Clan hunting camp.",
+                transitions: [
+                    (when: Predicate(NpcDead("hollis")), to: Objective("report_master"), credit: false),
+                    (when: Predicate(HasFact("heard_mine_lead")), to: Objective("report_master"), credit_early: true),
+                    (when: Predicate(HasFact("hollis_freed")), to: Objective("hear_hollis"), credit_early: true),
+                ],
+            ),
+            (
+                id: "hear_hollis",
+                title: "Speak with Fellow Hollis",
+                directions: "Fellow Hollis is free from the Clan hunting camp. Speak with him at the camp or back in the east courtyard of Clara Abbey to hear what he overheard his captors say.",
+                transitions: [
+                    (when: Predicate(NpcDead("hollis")), to: Objective("report_master"), credit: false),
+                    (when: Predicate(HasFact("heard_mine_lead")), to: Objective("report_master"), credit_early: true),
+                ],
+            ),
+            (
+                id: "report_master",
+                title: "Report back to Master Aumer",
+                directions: "Return to Master Aumer on the dais in Clara Abbey's central hall and tell him what became of Fellow Hollis.",
+                transitions: [
+                    (when: Predicate(HasFact("reported_hollis_alive")), to: Complete),
+                    (when: Predicate(HasFact("reported_hollis_dead")), to: Complete),
+                ],
+            ),
+        ],
+        completion: "You returned to Master Aumer with news of Fellow Hollis and word of the Clan hunting the strange lights beyond the abbey.",
+    ),
+    (
+        id: "track_the_clan",
+        title: "Clan Activity on the Ice",
+        completion_xp: 200,
+        summary: "The Clan that intercepted Fellow Hollis is active somewhere beyond Clara Abbey. Follow what lead you have out on the ice.",
+        outpost_only: true,
+        depends_on: ["auditor"],
+        critical: true,
+        starts_when: [
+            Predicate(HasFact("reported_hollis_alive")),
+            Predicate(HasFact("reported_hollis_dead")),
+        ],
+        first_objective: "follow_lead",
+        objectives: [
+            (
+                id: "follow_lead",
+                title: "Follow the lead from Clara Abbey",
+                directions: "Review Master Aumer's directions in your journal.",
+                transitions: [
+                    (when: Predicate(HasFact("reported_hollis_alive")), to: Objective("find_methane_mine"), credit: false),
+                    (when: Predicate(HasFact("reported_hollis_dead")), to: Objective("search_for_clan"), credit: false),
+                ],
+            ),
+            (
+                id: "find_methane_mine",
+                title: "Find the nearby methane mine",
+                directions: "Fellow Hollis overheard his Clan captors talking about exploring a nearby methane mine beyond Clara Abbey. Head out onto the ice past the abbey and search for the mine.",
+                // TODO(#1110): replace placeholder completion fact when the methane mine quest lands.
+                transitions: [
+                    (when: Predicate(HasFact("found_clan_mine")), to: Complete),
+                ],
+            ),
+            (
+                id: "search_for_clan",
+                title: "Search for Clan activity out on the ice",
+                directions: "With Fellow Hollis gone, Master Aumer can only advise searching the ice beyond Clara Abbey for signs of Clan activity.",
+                // TODO(#1110): replace placeholder completion fact when the methane mine quest lands.
+                transitions: [
+                    (when: Predicate(HasFact("found_clan_mine")), to: Complete),
+                ],
+            ),
+        ],
+        completion: "You followed the trail beyond Clara Abbey and uncovered the Clan's foothold on the ice.",
+    ),
+    (
+        id: "clara_abbey_debrief",
+        title: "Debrief on Clara Abbey",
+        completion_xp: 40,
+        summary: "Return to the Gelida Survey auditor at the Crossing Inn and report the Clan's presence and Master Aumer's sobered response.",
+        outpost_only: true,
+        depends_on: ["auditor"],
+        critical: true,
+        starts_when: [Predicate(QuestCompleted("missing_fellow"))],
+        first_objective: "report_to_auditor",
+        objectives: [
+            (
+                id: "report_to_auditor",
+                title: "Report to the auditor at the Crossing Inn",
+                directions: "Return down the ridge and through the pass to the Crossing Inn. Speak with the Gelida Survey auditor in his room facing the entrance and enter the Clan's presence and Master Aumer's response into the Survey's record.",
+                transitions: [
+                    (when: Predicate(HasFact("debriefed_auditor_abbey")), to: Complete),
+                ],
+            ),
+        ],
+        completion: "You debriefed the auditor at the Crossing Inn. The Clan's presence beyond the abbey and Master Aumer's sobered response now stand in the Gelida Survey's record.",
+    ),
     (
         id: "inward_crystalline_ward",
         title: "Crystalline Ward",

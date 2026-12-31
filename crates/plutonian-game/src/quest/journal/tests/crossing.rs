@@ -78,9 +78,9 @@ fn an_inn_found_before_the_meeting_settles_the_first_debrief_objective_on_start(
 }
 
 #[test]
-fn auditors_death_hides_unstarted_quests_and_fails_active_ones_without_doom() {
+fn auditors_death_hides_unstarted_quests_fails_active_ones_and_breaks_the_thread() {
     let mut untaken = test_journal();
-    assert!(!untaken.record_npc_death(NpcId::Auditor, "Auditor"));
+    assert!(untaken.record_npc_death(NpcId::Auditor, "Auditor"));
     untaken.sync_discovered_locations([ContentId::new("overlook")]);
     assert_eq!(untaken.status(AUDITOR_MEETING), None);
     untaken.record_fact(crate::quest::SPOKE_TO_AUDITOR);
@@ -90,14 +90,14 @@ fn auditors_death_hides_unstarted_quests_and_fails_active_ones_without_doom() {
     meeting.sync_discovered_locations([ContentId::new("overlook")]);
     assert_eq!(meeting.status(AUDITOR_MEETING), Some(QuestStatus::Active));
     let mut debrief = meeting.clone();
-    assert!(!meeting.record_npc_death(NpcId::Auditor, "Auditor"));
+    assert!(meeting.record_npc_death(NpcId::Auditor, "Auditor"));
     assert_eq!(meeting.status(AUDITOR_MEETING), Some(QuestStatus::Failed));
     assert_eq!(meeting.take_completion_xp(), 0);
 
     // The completed meeting and its unclaimed XP survive the death.
     debrief.record_fact(crate::quest::SPOKE_TO_AUDITOR);
     assert_eq!(debrief.status(INN_DEBRIEF), Some(QuestStatus::Active));
-    assert!(!debrief.record_npc_death(NpcId::Auditor, "Auditor"));
+    assert!(debrief.record_npc_death(NpcId::Auditor, "Auditor"));
     assert_eq!(debrief.status(INN_DEBRIEF), Some(QuestStatus::Failed));
     assert!(debrief.is_complete(AUDITOR_MEETING));
     assert_eq!(

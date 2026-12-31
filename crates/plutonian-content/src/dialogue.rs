@@ -97,6 +97,9 @@ pub enum NoticeId {
     ClaraPassObstructed,
     TrapperPassObstructed,
     IloCountBook,
+    FellowFirstNote,
+    FellowShelfNote,
+    FellowLastNote,
     ClanHuntingNote,
     QuestMainThreadBroken,
 }
@@ -133,6 +136,9 @@ impl NoticeId {
             Self::ClaraPassObstructed => "clara_pass_obstructed",
             Self::TrapperPassObstructed => "trapper_pass_obstructed",
             Self::IloCountBook => "ilo_count_book",
+            Self::FellowFirstNote => "fellow_first_note",
+            Self::FellowShelfNote => "fellow_shelf_note",
+            Self::FellowLastNote => "fellow_last_note",
             Self::ClanHuntingNote => "clan_hunting_note",
             Self::QuestMainThreadBroken => "quest_main_thread_broken",
         }

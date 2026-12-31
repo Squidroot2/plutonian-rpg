@@ -47,6 +47,25 @@ pub const HALL_LOCAL: Vec3 = Vec3::new(0.0, 15.04, 178.0);
 pub const CAMP_LOCAL: Vec3 = Vec3::new(50.0, 7.5, 238.0);
 /// Readable Clan hunting note beside the northern lit focus rig.
 pub const CAMP_NOTE_LOCAL: Vec3 = Vec3::new(52.4, 7.5, 230.0);
+/// Readable field notes on the three stone stands along Fellow Hollis's trail,
+/// matching `fellow_trail` in `scripts/blender/clara_abbey.py`.
+pub const FELLOW_FIELD_NOTES: &[(Vec3, &str, crate::dialogue::NoticeId)] = &[
+    (
+        Vec3::new(36.5, 15.25, 151.8),
+        "Read the first field note",
+        crate::dialogue::NoticeId::FellowFirstNote,
+    ),
+    (
+        Vec3::new(60.6, 11.24, 180.0),
+        "Read the second field note",
+        crate::dialogue::NoticeId::FellowShelfNote,
+    ),
+    (
+        Vec3::new(66.0, 9.43, 201.5),
+        "Read the third field note",
+        crate::dialogue::NoticeId::FellowLastNote,
+    ),
+];
 /// Hollis's home post on the east side of the abbey courtyard, mirroring Cael.
 pub const HOLLIS_ABBEY_LOCAL: Vec3 = Vec3::new(5.2, 15.04, 158.5);
 /// Facing direction for Hollis at his courtyard post.
@@ -201,6 +220,22 @@ fn spawn_high_ice(
     }
     if assets.area_scenes(AreaId::ClaraAbbey).is_none() {
         return;
+    }
+    for &(local, label, notice) in FELLOW_FIELD_NOTES {
+        commands.spawn((
+            SessionEntity,
+            Name::new("Fellow Hollis field note"),
+            crate::interaction::ReadableNotice {
+                area: AreaId::ClaraAbbey,
+                label,
+                notice,
+            },
+            Transform::from_translation(crate::content::world_point(
+                &areas,
+                AreaId::ClaraAbbey,
+                local,
+            )),
+        ));
     }
     commands.spawn((
         SessionEntity,
