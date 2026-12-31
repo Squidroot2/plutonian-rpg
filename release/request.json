@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "version": "0.1.0",
+  "tag": "v0.1.0",
+  "bump": "initial",
+  "is_initial": true,
+  "is_prerelease": true,
+  "previous_tag": null,
+  "previous_version": null,
+  "previous_save_format": null,
+  "candidate_save_format": 71,
+  "save_format_changed": false
+}
