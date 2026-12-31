@@ -1,6 +1,6 @@
 use super::*;
-pub(super) use plutonian_content::test_support::{RELAY_PIKE, append_entry};
-pub use plutonian_content::test_support::{TempDataRoot, UNKNOWN_AREA_LOCATIONS};
+pub(super) use plutonian_content::test_support::RELAY_PIKE;
+pub use plutonian_content::test_support::{TempDataRoot, UNKNOWN_AREA_LOCATIONS, append_entry};
 
 pub fn variant_items() -> Items {
     let file = append_entry(

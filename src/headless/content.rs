@@ -3,7 +3,7 @@ use crate::{
     content::{
         Areas, CatalogSelection, Items, NpcId, Npcs, Recipes, Skills, Statuses, WorldRules,
         load_catalogs,
-        test_support::{TempDataRoot, UNKNOWN_AREA_LOCATIONS},
+        test_support::{TempDataRoot, UNKNOWN_AREA_LOCATIONS, append_entry},
     },
     dialogue::DialogueCatalog,
     headless_harness::{game_with_data, step_until},
@@ -52,11 +52,19 @@ fn loading_failure(app: &mut App, group: Group) -> String {
         .expect("a failed load says why")
 }
 
-/// A self-contained file whose one broken reference fails `group`.
+/// How a fault's authored text reaches its file.
+enum Write {
+    /// A self-contained replacement for the file.
+    Replace(&'static str),
+    /// One more entry for a shipped list the catalog cannot do without.
+    Append(&'static str),
+}
+
+/// A catalog file whose one broken reference fails `group`.
 struct Fault {
     name: &'static str,
     path: &'static str,
-    contents: &'static str,
+    write: Write,
     group: Group,
     needles: &'static [&'static str],
 }
@@ -65,30 +73,31 @@ const FAULTS: &[Fault] = &[
     Fault {
         name: "location-area",
         path: "locations/catalog.location.ron",
-        contents: UNKNOWN_AREA_LOCATIONS,
+        write: Write::Replace(UNKNOWN_AREA_LOCATIONS),
         group: Group::Boot,
         needles: &["nowhere_port", "field area", "nonexistent_area"],
     },
     Fault {
         name: "quest-placement",
-        path: "quests/catalog.quest.ron",
-        contents: r#"[
-            (id: "waystone_overture", title: "Overture", summary: "Check.",
+        path: "quests/clara_abbey.quest.ron",
+        write: Write::Append(
+            r#"(id: "waystone_overture", title: "Overture", summary: "Check.",
                 completion: "Checked.", completion_xp: 10, starts_when: [SessionStart],
                 first_objective: "hunt",
                 objectives: [(id: "hunt", title: "Hunt", directions: "Hunt it.",
                     transitions: [(
                         when: Defeated(placements: ["no_such_roach"], window: Always),
                         to: Complete,
-                    )])]),
-        ]"#,
+                    )])]),"#,
+        ),
         group: Group::Boot,
         needles: &["waystone_overture", "no_such_roach"],
     },
     Fault {
         name: "dialogue-quest",
         path: "dialogue/waystone_road.dialogue.ron",
-        contents: r#"(
+        write: Write::Replace(
+            r#"(
             profiles: [(id: "ilo", name: "Ilo", topics: [(
                 id: "lost_road", label: "Ask", reply: Text("No."),
                 when: [CanStartOnFact(quest: "lost_road", fact: "accepted_waystone_repair")],
@@ -99,6 +108,7 @@ const FAULTS: &[Fault] = &[
                 (id: ilo_count_book, text: "Notice."),
             ],
         )"#,
+        ),
         group: Group::Session,
         needles: &["ilo/lost_road"],
     },
@@ -107,11 +117,13 @@ const FAULTS: &[Fault] = &[
     Fault {
         name: "world-rule-route",
         path: "world/catalog.world.ron",
-        contents: r#"[
+        write: Write::Replace(
+            r#"[
             (id: "ilo_rounds", when: Occurred(LitRoadWaystones),
                 applies: NpcRoute(npc: "ilo", route: "no_such_rounds")),
             (id: "auditor_door", when: Occurred(AuditorAtInn), applies: AuditorDoorOpen),
         ]"#,
+        ),
         group: Group::Session,
         needles: &["ilo_rounds", "applies.route", "no_such_rounds"],
     },
@@ -121,7 +133,15 @@ const FAULTS: &[Fault] = &[
 fn broken_references_are_reported_alike_by_tools_and_loading() {
     for fault in FAULTS {
         let temp = TempDataRoot::copy_shipped(fault.name);
-        std::fs::write(temp.path().join(fault.path), fault.contents).expect("write broken catalog");
+        let file = temp.path().join(fault.path);
+        let contents = match fault.write {
+            Write::Replace(contents) => contents.to_owned(),
+            Write::Append(entry) => append_entry(
+                &std::fs::read_to_string(&file).expect("shipped module reads"),
+                entry,
+            ),
+        };
+        std::fs::write(file, contents).expect("write broken catalog");
 
         // The needles pin the semantic failure, so a parse failure or an
         // unrelated earlier error fails the case instead of passing alike.
