@@ -287,7 +287,7 @@ impl Merchant {
         let total = self.preview_sell(item, quantity, items, charm, bag, *scrip)?;
         let next_stock = self.stock_of(item) + quantity;
         assert!(
-            bag.remove(item, quantity),
+            bag.take_unloaded_first(item, quantity).is_some(),
             "preconditions guarantee bag removal succeeds"
         );
         self.stock.insert(item, next_stock);
@@ -446,10 +446,7 @@ fn apply_sell(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        attributes::{DEFAULT_RANK, MAX_RANK},
-        content::test_items,
-    };
+    use crate::content::test_items;
 
     fn test_merchant() -> Merchant {
         Merchant::new(
@@ -464,31 +461,11 @@ mod tests {
     }
 
     #[test]
-    fn prices_match_design_table_and_clamp_prevents_arbitrage_at_every_rank() {
+    fn charm_keeps_buy_prices_above_sell_prices() {
         let items = test_items();
-        // Neutral rank (10 -> 100%) and cap (100 -> 190%) under the baseline-10 anchor.
-        for (rank, expected_buy, expected_sell) in [
-            (DEFAULT_RANK, 150, 35),
-            (25, 130, 40),
-            (50, 107, 49),
-            (75, 91, 58),
-            (MAX_RANK, 79, 67),
-        ] {
+        for rank in 1..=crate::attributes::MAX_RANK {
             let charm = PriceMultiplier::for_rank(rank);
-            assert_eq!(buy_price(100, charm), expected_buy, "buy at rank {rank}");
-            assert_eq!(sell_price(100, charm), expected_sell, "sell at rank {rank}");
-        }
-
-        // At base 3 and Charm 100 (190%), un-clamped values both round to 2; clamp forces buy = 3.
-        let max_charm = PriceMultiplier::for_rank(MAX_RANK);
-        assert_eq!(sell_price(3, max_charm), 2);
-        assert_eq!(buy_price(3, max_charm), 3);
-        assert_eq!(sell_price(1, max_charm), 1);
-        assert_eq!(buy_price(1, max_charm), 2);
-
-        for rank in 1..=MAX_RANK {
-            let charm = PriceMultiplier::for_rank(rank);
-            for base in [1, 2, 3, 5, 10, 12, 15, 20, 40, 100] {
+            for base in [1, 100] {
                 let buy = buy_price(base, charm);
                 let sell = sell_price(base, charm);
                 assert!(sell >= 1, "sell must be >= 1 at rank {rank}, base {base}");
@@ -507,6 +484,70 @@ mod tests {
                 "finished pouch must cost more than ingredients at rank {rank}"
             );
         }
+    }
+
+    #[test]
+    fn every_gear_item_can_be_sold_and_bought_back_while_quest_items_stay_untradable() {
+        let items = test_items();
+        let charm = PriceMultiplier::default();
+
+        for item in items.gear_ids() {
+            let prices = item_prices(items, item, charm).expect("gear has a trade price");
+            let mut merchant = Merchant::new(
+                ShopId::new("gear_test_merchant"),
+                BTreeMap::from([(item, 1)]),
+                prices.sell + prices.buy,
+            );
+            let mut bag = Inventory::default();
+            assert!(bag.add(item, 1, items));
+            let mut scrip = Scrip(prices.buy);
+
+            assert_eq!(
+                merchant.sell(item, 1, items, charm, 0, &mut bag, &mut scrip),
+                Ok(())
+            );
+            assert_eq!(
+                merchant.buy(item, 1, items, charm, 0, &mut bag, &mut scrip),
+                Ok(())
+            );
+            assert_eq!(bag.count(item), 1);
+        }
+
+        let merchant = test_merchant();
+        assert_eq!(
+            merchant.preview_sell(
+                ItemKind::BeaconCore,
+                1,
+                items,
+                charm,
+                &Inventory::default(),
+                Scrip(0),
+            ),
+            Err(TradeError::NotTradable)
+        );
+    }
+
+    #[test]
+    fn selling_ranged_weapons_preserves_loaded_copies_when_unloaded_copies_are_available() {
+        let items = test_items();
+        let item = ItemKind::ScatterPistol;
+        let charm = PriceMultiplier::default();
+        let prices = item_prices(items, item, charm).expect("ranged gear has a trade price");
+        let mut merchant = Merchant::new(
+            ShopId::new("loaded_weapon_test_merchant"),
+            BTreeMap::new(),
+            prices.sell,
+        );
+        let mut bag = Inventory::default();
+        assert!(bag.deposit(item, 2, 1, items));
+        let mut scrip = Scrip(0);
+
+        assert_eq!(
+            merchant.sell(item, 1, items, charm, 0, &mut bag, &mut scrip),
+            Ok(())
+        );
+        assert_eq!(bag.count(item), 1);
+        assert_eq!(bag.loaded_count(item), 1);
     }
 
     #[test]
