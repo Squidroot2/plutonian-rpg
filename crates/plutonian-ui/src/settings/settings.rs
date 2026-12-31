@@ -1,37 +1,33 @@
 pub use super::session::SettingsMenu;
 use super::{
-    input,
+    apply, input,
     pages::{KeybindsPage, ResetConfirmPage, SettingsNotice, SettingsPages, SettingsRow},
-    slider::{self, Slider, SliderTrack},
+    slider::{self, Slider},
+    view,
 };
 use crate::{
-    self as ui,
-    menu_ui::{self, set_display},
+    self as ui, menu_ui,
     title::TitleInput,
     tutorial::{TutorialSystems, TutorialTips},
 };
 use az::CheckedAs;
 use bevy::{
-    audio::{GlobalVolume, Volume},
+    audio::GlobalVolume,
     diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin},
     input::{InputSystems, mouse::AccumulatedMouseScroll},
-    pbr::ScreenSpaceAmbientOcclusion,
-    picking::hover::PickingInteraction,
     prelude::*,
     ui::{RelativeCursorPosition, UiSystems},
-    window::{MonitorSelection, PresentMode, PrimaryWindow, WindowMode},
+    window::{MonitorSelection, PresentMode, WindowMode},
 };
 use plutonian_game::{
-    audio_mix::{AudioCategory, CategorizedPlayback, EffectsVolume, MusicVolume},
+    audio_mix::{EffectsVolume, MusicVolume},
     camera::{
-        AntiAliasingPreference, BloomPreference, FollowCamera, MouseSensitivity, SsaoPreference,
-        SsaoSupport, resolve_anti_aliasing,
+        AntiAliasingPreference, BloomPreference, MouseSensitivity, SsaoPreference, SsaoSupport,
     },
     config::{self, ConfigFile, UserConfig},
-    controls::{Control, KeybindSlot, Keybinds},
+    controls::{Control, KeybindSlot},
     pause::PauseInputSystems,
     quest::AutoTrackNewQuests,
-    quest::QuestJournal,
     world::DirectionalShadowPreference,
 };
 
@@ -127,7 +123,7 @@ impl FpsPosition {
         }
     }
 
-    fn label(self) -> &'static str {
+    pub(super) fn label(self) -> &'static str {
         match self {
             Self::TopLeft => "Top left",
             Self::TopRight => "Top right",
@@ -145,7 +141,7 @@ struct FpsCounter;
 pub struct SettingsPanel;
 
 #[derive(Component)]
-struct SettingsTitle;
+pub(super) struct SettingsTitle;
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Section {
@@ -161,7 +157,7 @@ pub enum Section {
 }
 
 impl Section {
-    fn title(self) -> &'static str {
+    pub(super) fn title(self) -> &'static str {
         match self {
             Self::Categories => "Settings",
             Self::Display => "Display",
@@ -190,20 +186,20 @@ const KEYBINDS_SCROLLBAR_GAP_PX: f32 = 8.0;
 pub struct ActionLabel(pub Action);
 
 #[derive(Component)]
-struct CapturePrompt;
+pub(super) struct CapturePrompt;
 
 #[derive(Component)]
-struct CaptureNotice;
+pub(super) struct CaptureNotice;
 
 #[derive(Component)]
-struct AntiAliasingNotice;
+pub(super) struct AntiAliasingNotice;
 
 #[derive(Component)]
-struct SsaoNotice;
+pub(super) struct SsaoNotice;
 
 /// Explains a Music edit that cannot be heard yet.
 #[derive(Component)]
-struct SilentMusicNotice;
+pub(super) struct SilentMusicNotice;
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
@@ -325,21 +321,26 @@ impl Plugin for SettingsPlugin {
             .add_systems(
                 Update,
                 (
-                    refresh_panel,
-                    refresh_labels,
-                    refresh_button_colors,
+                    view::refresh_panel,
+                    view::refresh_labels,
+                    view::refresh_button_colors,
+                    view::refresh_music_notice,
                     refresh_fps,
-                    apply_master_volume,
-                    refresh_music_notice,
-                    apply_vsync,
-                    apply_auto_track,
-                    apply_tutorials.before(TutorialSystems),
                     slider::refresh,
                 ),
             )
             .add_systems(
                 Update,
-                (select_hovered_target, style_selected_target)
+                (
+                    apply::apply_master_volume,
+                    apply::apply_vsync,
+                    apply::apply_auto_track,
+                    apply::apply_tutorials.before(TutorialSystems),
+                ),
+            )
+            .add_systems(
+                Update,
+                (input::select_hovered_target, view::style_selected_target)
                     .chain()
                     .after(plutonian_game::interaction::InteractionSystems),
             )
@@ -367,76 +368,6 @@ impl Plugin for SettingsPlugin {
 
 pub fn hide_fps_for_capture(app: &mut App) {
     app.insert_resource(FpsPosition::Disabled);
-}
-
-fn apply_master_volume(volume: Res<MasterVolume>, mut global: ResMut<GlobalVolume>) {
-    if volume.is_changed() {
-        global.volume = Volume::Linear(volume.0);
-    }
-}
-
-/// Show the saved-for-later explanation only while no Music sound exists.
-/// Idle while Settings is closed, so play pays nothing for it.
-fn refresh_music_notice(
-    settings: Res<SettingsMenu>,
-    sounds: Query<&CategorizedPlayback>,
-    mut notices: Query<&mut Node, With<SilentMusicNotice>>,
-) {
-    if !settings.is_open() {
-        return;
-    }
-    let silent = !sounds
-        .iter()
-        .any(|sound| sound.category == AudioCategory::Music);
-    for mut node in &mut notices {
-        set_display(&mut node, silent);
-    }
-}
-
-fn apply_vsync(vsync: Res<VsyncEnabled>, mut windows: Query<&mut Window, With<PrimaryWindow>>) {
-    if vsync.is_changed()
-        && let Ok(mut window) = windows.single_mut()
-    {
-        window.present_mode = vsync_present_mode(vsync.0);
-    }
-}
-
-/// Mirror the preference onto the live journal. Setting it never
-/// rewrites the current tracked list; only future activations read it.
-/// The mutable journal access happens only when the journal's value
-/// actually differs, so idle frames and unrelated settings activations
-/// leave the journal's change tick untouched.
-fn apply_auto_track(
-    auto_track: Res<AutoTrackNewQuests>,
-    mut journal: Option<ResMut<QuestJournal>>,
-) {
-    if !auto_track.is_changed() {
-        return;
-    }
-    let differs = journal
-        .as_deref()
-        .is_some_and(|journal| journal.auto_track_enabled() != auto_track.0);
-    if differs && let Some(journal) = journal.as_deref_mut() {
-        journal.set_auto_track_enabled(auto_track.0);
-    }
-}
-
-/// Mirror the preference onto the live tutorial tip manager. Turning it
-/// off clears active and waiting tips at once; turning it back on leaves
-/// cleared history empty so only currently relevant requests appear.
-/// Mutable access happens only when the manager's value actually differs,
-/// so idle frames and unrelated settings activations leave `TutorialTips`
-/// untouched.
-fn apply_tutorials(tutorials: Res<TutorialsEnabled>, mut tips: Option<ResMut<TutorialTips>>) {
-    if !tutorials.is_changed() {
-        return;
-    }
-    let differs = tips
-        .as_deref()
-        .is_some_and(|tips| tips.is_enabled() != tutorials.0);
-    if differs && let Some(tips) = tips.as_deref_mut() {
-        tips.set_enabled(tutorials.0);
-    }
 }
 
 fn setup(mut commands: Commands, pages: Res<SettingsPages>) {
@@ -686,71 +617,6 @@ fn spawn_reset_confirm_section(panel: &mut ChildSpawnerCommands, page: &ResetCon
         });
 }
 
-fn select_hovered_target(
-    mut pointer: crate::menu_ui::MenuPointer,
-    settings: Res<SettingsMenu>,
-    pages: Res<SettingsPages>,
-    mut selection: ResMut<SettingsSelection>,
-    actions: Query<(&Action, &ComputedNode)>,
-    tracks: Query<(&Slider, &ComputedNode), With<SliderTrack>>,
-    sections: Query<&Section>,
-    parents: Query<&ChildOf>,
-    drags: Query<&bevy::ui_widgets::ScrollbarDragState>,
-) {
-    let target = pointer.target(|entity| {
-        if !settings.is_open() || settings.rebind_capture().is_some() {
-            return None;
-        }
-        let active = settings
-            .visible_section()
-            .expect("open Settings has a visible section");
-        if input::entity_section(entity, &sections, &parents) != Some(active) {
-            return None;
-        }
-        let targets = pages.targets(active);
-        if let Ok((&action, node)) = actions.get(entity) {
-            let target = SelectionTarget::Action(action);
-            return (targets.contains(&target) && node.size != Vec2::ZERO).then_some(target);
-        }
-        let (&slider, node) = tracks.get(entity).ok()?;
-        let target = SelectionTarget::Slider(slider);
-        (targets.contains(&target) && node.size != Vec2::ZERO).then_some(target)
-    });
-    // Moves are consumed above either way. While the scrollbar thumb is
-    // being dragged, a move drifting over the rows must not select them:
-    // `scroll_keybinds` would then pull the list to the new selection and
-    // fight the drag.
-    let dragging = drags.iter().any(|drag| drag.dragging);
-    if !dragging && let Some(target) = target {
-        selection.0 = target;
-    }
-}
-
-fn style_selected_target(
-    selection: Res<SettingsSelection>,
-    mut actions: Query<(&Action, &mut BorderColor), Without<SliderTrack>>,
-    mut tracks: Query<(&Slider, &mut BorderColor), With<SliderTrack>>,
-) {
-    for (action, mut border) in &mut actions {
-        border.set_if_neq(BorderColor::all(
-            if selection.0 == SelectionTarget::Action(*action) {
-                menu_ui::MENU_SELECTED_BORDER
-            } else {
-                menu_ui::MENU_IDLE_BORDER
-            },
-        ));
-    }
-    for (&slider, mut border) in &mut tracks {
-        border.set_if_neq(BorderColor::all(
-            if selection.0 == SelectionTarget::Slider(slider) {
-                menu_ui::MENU_SELECTED_BORDER
-            } else {
-                menu_ui::MENU_IDLE_BORDER
-            },
-        ));
-    }
-}
-
 fn section_layout() -> Node {
     Node {
         display: Display::None,
@@ -883,221 +749,6 @@ fn spawn_button_with_flex_shrink(
         ));
     });
     button.id()
-}
-
-/// The rendering preferences `refresh_labels` reads, grouped so the
-/// label system stays within Bevy's parameter limit.
-#[derive(bevy::ecs::system::SystemParam)]
-struct LabelRenderingPreferences<'w> {
-    anti_aliasing: Res<'w, AntiAliasingPreference>,
-    bloom: Res<'w, BloomPreference>,
-    directional_shadows: Res<'w, DirectionalShadowPreference>,
-    ssao: Res<'w, SsaoPreference>,
-    ssao_support: Option<Res<'w, SsaoSupport>>,
-}
-
-fn refresh_panel(
-    settings: Res<SettingsMenu>,
-    mut panel: Query<&mut Visibility, With<SettingsPanel>>,
-    mut title: Query<
-        &mut Text,
-        (
-            With<SettingsTitle>,
-            Without<CapturePrompt>,
-            Without<CaptureNotice>,
-        ),
-    >,
-    mut sections: Query<(&Section, &mut Node)>,
-    mut prompt: Query<
-        &mut Text,
-        (
-            With<CapturePrompt>,
-            Without<SettingsTitle>,
-            Without<CaptureNotice>,
-        ),
-    >,
-    mut notice: Query<
-        &mut Text,
-        (
-            With<CaptureNotice>,
-            Without<SettingsTitle>,
-            Without<CapturePrompt>,
-        ),
-    >,
-) {
-    if !settings.is_changed() {
-        return;
-    }
-    if let Ok(mut visibility) = panel.single_mut() {
-        visibility.set_if_neq(if settings.is_open() {
-            Visibility::Inherited
-        } else {
-            Visibility::Hidden
-        });
-    }
-    let visible = settings.visible_section();
-    if let Ok(mut text) = title.single_mut() {
-        if let Some(visible) = visible {
-            text.set_if_neq(Text::new(visible.title()));
-        }
-    }
-    for (section, mut node) in &mut sections {
-        set_display(&mut node, Some(*section) == visible);
-    }
-    if let Some((control, _)) = settings.rebind_capture()
-        && let Ok(mut text) = prompt.single_mut()
-    {
-        let input = if control.accepts_mouse() {
-            "a key or mouse button"
-        } else {
-            "a key"
-        };
-        text.set_if_neq(Text::new(format!("Press {input} for {}.", control.label())));
-    }
-    if let Ok(mut text) = notice.single_mut() {
-        text.set_if_neq(Text::new(settings.capture_notice().unwrap_or_default()));
-    }
-}
-
-fn refresh_labels(
-    settings: Res<SettingsMenu>,
-    bindings: Res<Keybinds>,
-    fps: Res<FpsPosition>,
-    vsync: Res<VsyncEnabled>,
-    rendering: LabelRenderingPreferences,
-    ssao_cameras: Query<Has<ScreenSpaceAmbientOcclusion>, With<FollowCamera>>,
-    auto_track: Res<AutoTrackNewQuests>,
-    tutorials: Res<TutorialsEnabled>,
-    windows: Query<Ref<Window>, With<PrimaryWindow>>,
-    mut labels: Query<
-        (&ActionLabel, &mut Text),
-        (Without<AntiAliasingNotice>, Without<SsaoNotice>),
-    >,
-    mut aa_notice: Query<(&mut Node, &mut Text), (With<AntiAliasingNotice>, Without<SsaoNotice>)>,
-    mut ssao_notice: Query<(&mut Node, &mut Text), (With<SsaoNotice>, Without<AntiAliasingNotice>)>,
-    mut last_ssao_active: Local<Option<bool>>,
-) {
-    let window = windows.single().ok();
-    let ssao_active = ssao_cameras.iter().any(|has_ssao| has_ssao);
-    let ssao_changed = *last_ssao_active != Some(ssao_active);
-    let supported = ssao_supported(rendering.ssao_support.as_deref());
-    let support_changed = rendering
-        .ssao_support
-        .as_ref()
-        .is_some_and(|support| support.is_changed());
-    if settings.is_open()
-        && (settings.is_changed()
-            || bindings.is_changed()
-            || fps.is_changed()
-            || vsync.is_changed()
-            || rendering.anti_aliasing.is_changed()
-            || rendering.bloom.is_changed()
-            || rendering.directional_shadows.is_changed()
-            || ssao_changed
-            || rendering.ssao.is_changed()
-            || support_changed
-            || auto_track.is_changed()
-            || tutorials.is_changed()
-            || window.as_ref().is_some_and(|window| window.is_changed()))
-    {
-        *last_ssao_active = Some(ssao_active);
-        let resolved = resolve_anti_aliasing(rendering.anti_aliasing.0, ssao_active);
-        for (label, mut text) in &mut labels {
-            let title = match label.0 {
-                Action::OpenDisplay => "Display".into(),
-                Action::OpenGameplay => "Gameplay".into(),
-                Action::OpenSound => "Sound".into(),
-                Action::OpenControls => "Controls".into(),
-                Action::ToggleDisplay
-                    if window
-                        .as_ref()
-                        .is_some_and(|window| window.mode == WindowMode::Windowed) =>
-                {
-                    "Display mode: Windowed".into()
-                }
-                Action::ToggleDisplay => "Display mode: Fullscreen".into(),
-                Action::ToggleVsync => {
-                    format!("VSync: {}", if vsync.0 { "On" } else { "Off" })
-                }
-                Action::CycleAntiAliasing if resolved.ssao_fallback => {
-                    format!(
-                        "Anti-aliasing: {} (SSAO fallback)",
-                        resolved.effective.label()
-                    )
-                }
-                Action::CycleAntiAliasing => {
-                    format!("Anti-aliasing: {}", resolved.effective.label())
-                }
-                Action::CycleBloom => format!("Bloom: {}", rendering.bloom.0.label()),
-                Action::CycleDirectionalShadows => format!(
-                    "Directional shadows: {}",
-                    rendering.directional_shadows.0.label()
-                ),
-                Action::ToggleSsao => {
-                    let state = if !supported {
-                        "Unavailable"
-                    } else if rendering.ssao.0 {
-                        "On"
-                    } else {
-                        "Off"
-                    };
-                    format!("Screen-space ambient occlusion (SSAO): {state}")
-                }
-                Action::CycleFps => format!("FPS counter: {}", fps.label()),
-                Action::ToggleAutoTrack => format!(
-                    "Auto-track new quests: {}",
-                    if auto_track.0 { "On" } else { "Off" }
-                ),
-                Action::ToggleTutorials => {
-                    format!("Tutorials: {}", if tutorials.0 { "On" } else { "Off" })
-                }
-                Action::Keybinds => "Keybinds".into(),
-                Action::Rebind(control, KeybindSlot::Primary) => bindings
-                    .get(control)
-                    .map(|binding| binding.label())
-                    .unwrap_or_else(|| "None".into()),
-                Action::Rebind(control, KeybindSlot::Secondary) => bindings
-                    .get_secondary(control)
-                    .map(|binding| binding.label())
-                    .unwrap_or_else(|| "None".into()),
-                Action::ResetBindings | Action::ConfirmResetBindings => "Restore defaults".into(),
-                Action::CancelResetBindings => "Cancel".into(),
-                Action::Back => "Back (Esc)".into(),
-            };
-            text.set_if_neq(Text::new(title));
-        }
-        for (mut node, mut text) in &mut aa_notice {
-            set_display(&mut node, resolved.ssao_fallback);
-            if resolved.ssao_fallback {
-                text.set_if_neq(Text::new(
-                    "MSAA 4× is unavailable while SSAO is active; using SMAA until SSAO turns off or you select another mode.",
-                ));
-            }
-        }
-        for (mut node, mut text) in &mut ssao_notice {
-            set_display(&mut node, !supported);
-            if !supported {
-                text.set_if_neq(Text::new(
-                    "SSAO is unavailable on this GPU, so it stays off. It needs storage-texture support this device does not provide.",
-                ));
-            }
-        }
-    }
-}
-
-fn refresh_button_colors(
-    mut buttons: Query<
-        (&PickingInteraction, &mut BackgroundColor),
-        (With<Action>, Changed<PickingInteraction>),
-    >,
-) {
-    for (interaction, mut color) in &mut buttons {
-        color.set_if_neq(BackgroundColor(match interaction {
-            PickingInteraction::None => Color::srgb(0.05, 0.13, 0.17),
-            PickingInteraction::Hovered => Color::srgb(0.09, 0.22, 0.28),
-            PickingInteraction::Pressed => Color::srgb(0.13, 0.30, 0.38),
-        }));
-    }
 }
 
 #[cfg(feature = "diagnostics")]
@@ -1302,10 +953,18 @@ fn refresh_fps(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::title::TitlePlugin;
-    use bevy::{asset::AssetPlugin, state::app::StatesPlugin};
-    use plutonian_game::quest::QuestId;
-    use plutonian_game::{GameState, controls::Binding};
+    use crate::{settings::slider::SliderTrack, title::TitlePlugin};
+    use bevy::{
+        asset::AssetPlugin, pbr::ScreenSpaceAmbientOcclusion, picking::hover::PickingInteraction,
+        state::app::StatesPlugin, window::PrimaryWindow,
+    };
+    use plutonian_game::{
+        GameState,
+        audio_mix::AudioCategory,
+        camera::FollowCamera,
+        controls::{Binding, Keybinds},
+        quest::{QuestId, QuestJournal},
+    };
 
     /// Settings under test use an isolated temporary config file so
     /// rebinding never touches the player's real configuration.
@@ -3294,11 +2953,14 @@ mod tests {
     }
 
     fn overlay_app(diagnostics: bool) -> App {
+        // Smoke loads turn diagnostics off, so load as the game does,
+        // from an isolated directory rather than the player's.
+        let dir = IsolatedConfigDir::new("overlay");
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
             StatesPlugin,
-            SettingsPlugin::load(true, None, diagnostics, None),
+            SettingsPlugin::load(false, Some(dir.0.clone()), diagnostics, None),
         ))
         .insert_state(GameState::Playing)
         .init_resource::<ButtonInput<KeyCode>>()
