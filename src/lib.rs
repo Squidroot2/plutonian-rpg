@@ -41,10 +41,10 @@ pub mod runtime;
 /// Desktop screenshots of scripted game scenes for documentation.
 #[cfg(feature = "smoke")]
 pub mod shots;
-/// Deterministic, headless balance tables built from the shipped catalogs:
-/// combat, starting-background survivability, and experience/progression.
 #[cfg(any(test, feature = "smoke", feature = "sim"))]
 pub(crate) use plutonian_game::level;
+/// Deterministic, headless balance tables built from the shipped catalogs:
+/// combat, starting-background survivability, and experience/progression.
 #[cfg(any(test, feature = "sim"))]
 pub mod sim;
 #[cfg(feature = "smoke")]
