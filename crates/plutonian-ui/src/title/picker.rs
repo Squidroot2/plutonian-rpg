@@ -1,7 +1,7 @@
 use super::TitleInput;
 use crate::{
     menu_input::{HostMenu, MenuOwner, host_owner},
-    menu_ui::{modal_overlay, scroll_hovered},
+    menu_ui::{modal_overlay, scroll_hovered, sync_rows},
     settings::SettingsMenu,
 };
 use az::CheckedAs;
@@ -19,6 +19,7 @@ use plutonian_game::{
     save::{PlutonianDate, RunSave, SaveEntry, SaveSlot},
 };
 use std::{
+    collections::BTreeMap,
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -39,6 +40,8 @@ pub(crate) struct SavePicker {
     pending: Option<PickerAction>,
     /// Latest load or delete failure shown in the picker.
     error: Option<String>,
+    /// Navigation steps taken this session, so the list follows each one once.
+    steps: u32,
 }
 
 impl SavePicker {
@@ -62,6 +65,7 @@ impl SavePicker {
         self.cursor = 0;
         self.confirming = None;
         self.pending = None;
+        self.steps = 0;
     }
 
     /// Follow the selected file through changes to the list.
@@ -153,10 +157,37 @@ enum PickerAction {
     Close,
 }
 
+#[derive(Default, Component)]
+struct PickerPane {
+    /// The `SavePicker::steps` value the scroll offset last followed.
+    followed: u32,
+}
+
+/// Handles to the parts of the mounted screen that change while it is open.
 #[derive(Component)]
-struct PickerScreen;
-#[derive(Component)]
-struct PickerPane;
+struct PickerView {
+    list: Entity,
+    error: Entity,
+    prompt: Entity,
+    confirm_row: Entity,
+    confirm: Entity,
+    hint: Entity,
+    back: Entity,
+    /// Displayed rows in `SaveSlot::entries` order.
+    rows: Vec<(PathBuf, RowHandles)>,
+    /// Row handles and ordinal by path, rebuilt when the listing changes.
+    lookup: BTreeMap<PathBuf, (RowHandles, usize)>,
+    /// Path whose selection marker is showing.
+    marked: Option<PathBuf>,
+}
+
+#[derive(Clone, Copy)]
+struct RowHandles {
+    root: Entity,
+    load: Entity,
+    marker: Entity,
+    label: Entity,
+}
 
 pub(crate) struct SavePickerPlugin;
 
@@ -173,13 +204,12 @@ impl Plugin for SavePickerPlugin {
             )
             .add_systems(
                 Update,
-                (process, render, scroll).chain().run_if(in_picker_state),
+                (process, mount, render, scroll)
+                    .chain()
+                    .run_if(in_picker_state),
             )
             .add_systems(OnExit(GameState::Title), close_picker)
-            .add_systems(
-                OnExit(GameState::Paused),
-                (close_picker, despawn_picker_screen),
-            );
+            .add_systems(OnExit(GameState::Paused), close_picker);
     }
 }
 
@@ -190,12 +220,6 @@ fn in_picker_state(state: Res<State<GameState>>) -> bool {
 fn close_picker(mut picker: ResMut<SavePicker>) {
     if picker.open {
         picker.close();
-    }
-}
-
-fn despawn_picker_screen(mut commands: Commands, screens: Query<Entity, With<PickerScreen>>) {
-    for screen in &screens {
-        commands.entity(screen).despawn();
     }
 }
 
@@ -264,7 +288,10 @@ fn process(
         return;
     }
     match action {
-        PickerAction::Select(path) => picker.selected = Some(path),
+        PickerAction::Select(path) => {
+            picker.selected = Some(path);
+            picker.steps = picker.steps.wrapping_add(1);
+        }
         PickerAction::Load(path) => {
             if let Some(catalogs) = catalogs
                 && let Some(index) = position(&slot.entries, &path)
@@ -297,169 +324,336 @@ fn process(
     }
 }
 
+/// Spawn one screen for each open session, and remove it on close.
+fn mount(
+    mut commands: Commands,
+    state: Res<State<GameState>>,
+    picker: Res<SavePicker>,
+    screens: Query<Entity, With<PickerView>>,
+) {
+    if !picker.open {
+        for screen in &screens {
+            commands.entity(screen).despawn();
+        }
+    } else if screens.is_empty() {
+        spawn_screen(&mut commands, *state.get());
+    }
+}
+
+/// Build the parts of the screen that outlive every listing change.
+/// `render` fills in their text and visibility.
+fn spawn_screen(commands: &mut Commands, host: GameState) {
+    let title = commands
+        .spawn((
+            Text::new("Load Game"),
+            TextFont {
+                font_size: 28.0.into(),
+                ..default()
+            },
+        ))
+        .id();
+    let list = commands
+        .spawn((
+            PickerPane::default(),
+            ScrollPosition::default(),
+            RelativeCursorPosition::default(),
+            Node {
+                width: percent(100),
+                min_height: px(0),
+                max_height: vh(56),
+                flex_direction: FlexDirection::Column,
+                overflow: Overflow::scroll_y(),
+                ..default()
+            },
+        ))
+        .id();
+    let error = commands
+        .spawn((Text::default(), TextColor(Color::srgb(1.0, 0.6, 0.5))))
+        .id();
+    let prompt = commands
+        .spawn(Text::new("Delete this save permanently?"))
+        .id();
+    // Its action names the file, so `render` adds it with the prompt.
+    let confirm = spawn_button(commands, "Delete");
+    let cancel = spawn_button(commands, "Cancel");
+    commands.entity(cancel).insert(PickerAction::Cancel);
+    let confirm_row = commands
+        .spawn(Node {
+            column_gap: px(10),
+            ..default()
+        })
+        .add_children(&[confirm, cancel])
+        .id();
+    let hint = commands.spawn(Text::default()).id();
+    let back = spawn_button(commands, "Back");
+    commands.entity(back).insert(PickerAction::Close);
+    let panel = commands
+        .spawn((
+            Node {
+                width: px(680),
+                max_width: percent(90),
+                max_height: percent(85),
+                flex_direction: FlexDirection::Column,
+                padding: UiRect::all(px(24)),
+                row_gap: px(10),
+                ..default()
+            },
+            BackgroundColor(Color::srgb(0.04, 0.08, 0.13)),
+        ))
+        .add_children(&[title, list, error, prompt, confirm_row, hint, back])
+        .id();
+    commands
+        .spawn((
+            PickerView {
+                list,
+                error,
+                prompt,
+                confirm_row,
+                confirm,
+                hint,
+                back,
+                rows: Vec::new(),
+                lookup: BTreeMap::new(),
+                marked: None,
+            },
+            DespawnOnExit(host),
+            modal_overlay(),
+        ))
+        .add_child(panel);
+}
+
+/// Update the mounted screen in place.
 fn render(
     mut commands: Commands,
     bindings: Res<Keybinds>,
     picker: Res<SavePicker>,
     slot: Res<SaveSlot>,
-    screens: Query<Entity, With<PickerScreen>>,
+    mut views: Query<&mut PickerView>,
+    mut texts: Query<&mut Text>,
+    mut nodes: Query<&mut Node>,
+    mut visibilities: Query<&mut Visibility>,
 ) {
-    if !picker.is_changed() && !slot.is_changed() {
-        return;
+    for mut view in &mut views {
+        let opened = view.is_added();
+        if opened || slot.is_changed() {
+            sync_listing(&mut commands, &mut view, &picker, &slot.entries);
+            // Rows spawned just now are not queryable yet and are already current.
+            for entry in &slot.entries {
+                if let Some(&(row, _)) = view.lookup.get(&entry.path) {
+                    refresh_row(&mut commands, &mut texts, row, entry);
+                }
+            }
+        }
+        if view.marked != picker.selected {
+            for (path, shown) in [(&view.marked, false), (&picker.selected, true)] {
+                if let Some((row, _)) = path.as_ref().and_then(|path| view.lookup.get(path))
+                    && let Ok(mut visibility) = visibilities.get_mut(row.marker)
+                {
+                    *visibility = marker_visibility(shown);
+                }
+            }
+            view.marked.clone_from(&picker.selected);
+        }
+        if !opened && !picker.is_changed() && !bindings.is_changed() {
+            continue;
+        }
+        let confirming = picker.confirming.is_some();
+        match &picker.confirming {
+            Some(target) => commands
+                .entity(view.confirm)
+                .insert(PickerAction::Confirm(target.clone())),
+            None => commands.entity(view.confirm).remove::<PickerAction>(),
+        };
+        for (entity, shown) in [
+            (view.error, picker.error.is_some()),
+            (view.prompt, confirming),
+            (view.confirm_row, confirming),
+            (view.hint, !confirming),
+            (view.back, !confirming),
+        ] {
+            let display = if shown { Display::Flex } else { Display::None };
+            if let Ok(mut node) = nodes.get_mut(entity)
+                && node.display != display
+            {
+                node.display = display;
+            }
+        }
+        set_text(
+            &mut texts,
+            view.error,
+            picker.error.clone().unwrap_or_default(),
+        );
+        set_text(
+            &mut texts,
+            view.hint,
+            format!(
+                "{} load · Delete removes · Esc closes",
+                binding_labels(&bindings, Control::MenuAction)
+            ),
+        );
     }
-    for entity in &screens {
-        commands.entity(entity).despawn();
-    }
-    if !picker.open {
-        return;
-    }
-    commands
-        .spawn((
-            PickerScreen,
-            DespawnOnExit(GameState::Title),
-            modal_overlay(),
-        ))
-        .with_children(|overlay| {
-            overlay
-                .spawn((
-                    Node {
-                        width: px(680),
-                        max_width: percent(90),
-                        max_height: percent(85),
-                        flex_direction: FlexDirection::Column,
-                        padding: UiRect::all(px(24)),
-                        row_gap: px(10),
-                        ..default()
-                    },
-                    BackgroundColor(Color::srgb(0.04, 0.08, 0.13)),
-                ))
-                .with_children(|panel| {
-                    panel.spawn((
-                        Text::new("Load Game"),
-                        TextFont {
-                            font_size: 28.0.into(),
-                            ..default()
-                        },
-                    ));
-                    panel
-                        .spawn((
-                            PickerPane,
-                            ScrollPosition(Vec2::new(
-                                0.0,
-                                // CheckedAs checks range, not precision; save slot counts are below 2^24.
-                                picker
-                                    .cursor
-                                    .checked_as::<f32>()
-                                    .expect("selected row is within the small save slot list")
-                                    * SAVE_ROW_HEIGHT_PX,
-                            )),
-                            RelativeCursorPosition::default(),
-                            Node {
-                                width: percent(100),
-                                min_height: px(0),
-                                max_height: vh(56),
-                                flex_direction: FlexDirection::Column,
-                                overflow: Overflow::scroll_y(),
-                                ..default()
-                            },
-                        ))
-                        .with_children(|list| {
-                            for entry in &slot.entries {
-                                // Minimum height: a label that wraps at compact
-                                // widths grows the row instead of clipping.
-                                list.spawn((Node {
-                                    min_height: px(SAVE_ROW_HEIGHT_PX),
-                                    flex_direction: FlexDirection::Row,
-                                    column_gap: px(8),
-                                    flex_shrink: 0.0,
-                                    ..default()
-                                },))
-                                    .with_children(|row| {
-                                        let label = entry_label(
-                                            picker.selected.as_ref() == Some(&entry.path),
-                                            entry,
-                                        );
-                                        row_button(
-                                            row,
-                                            &label,
-                                            PickerAction::Load(entry.path.clone()),
-                                            entry.name.is_some(),
-                                            true,
-                                        );
-                                        row_button(
-                                            row,
-                                            "Delete",
-                                            PickerAction::Delete(entry.path.clone()),
-                                            true,
-                                            false,
-                                        );
-                                    });
-                            }
-                        });
-                    if let Some(error) = &picker.error {
-                        panel.spawn((
-                            Text::new(error.clone()),
-                            TextColor(Color::srgb(1.0, 0.6, 0.5)),
-                        ));
-                    }
-                    if let Some(target) = &picker.confirming {
-                        panel.spawn(Text::new("Delete this save permanently?"));
-                        panel
-                            .spawn(Node {
-                                column_gap: px(10),
-                                ..default()
-                            })
-                            .with_children(|row| {
-                                let confirm = PickerAction::Confirm(target.clone());
-                                row_button(row, "Delete", confirm, true, false);
-                                row_button(row, "Cancel", PickerAction::Cancel, true, false);
-                            });
-                    } else {
-                        panel.spawn(Text::new(format!(
-                            "{} load · Delete removes · Esc closes",
-                            binding_labels(&bindings, Control::MenuAction)
-                        )));
-                        row_button(panel, "Back", PickerAction::Close, true, false);
-                    }
-                });
-        });
 }
 
-fn row_button(
-    parent: &mut ChildSpawnerCommands,
-    label: &str,
-    action: PickerAction,
-    enabled: bool,
-    grow: bool,
+/// Match the rows to the listed paths, keeping the handles of those that stay.
+fn sync_listing(
+    commands: &mut Commands,
+    view: &mut PickerView,
+    picker: &SavePicker,
+    entries: &[SaveEntry],
 ) {
-    parent
+    let listed: BTreeMap<&Path, &SaveEntry> = entries
+        .iter()
+        .map(|entry| (entry.path.as_path(), entry))
+        .collect();
+    sync_rows(
+        commands,
+        view.list,
+        &mut view.rows,
+        entries.iter().map(|entry| entry.path.clone()).collect(),
+        [],
+        |commands, path| {
+            let entry = listed[path.as_path()];
+            spawn_row(commands, entry, picker.selected.as_ref() == Some(path))
+        },
+        |row| row.root,
+    );
+    view.lookup = view
+        .rows
+        .iter()
+        .enumerate()
+        .map(|(ordinal, (path, row))| (path.clone(), (*row, ordinal)))
+        .collect();
+}
+
+fn spawn_row(commands: &mut Commands, entry: &SaveEntry, selected: bool) -> RowHandles {
+    let marker = commands
         .spawn((
-            BackgroundColor(Color::srgb(0.10, 0.18, 0.27)),
-            action,
+            Text::new("›"),
+            marker_visibility(selected),
             Node {
-                flex_grow: if grow { 1.0 } else { 0.0 },
-                min_height: px(36),
-                padding: UiRect::all(px(8)),
+                flex_shrink: 0.0,
+                margin: UiRect::right(px(8)),
                 ..default()
             },
-            if enabled {
-                Pickable::default()
-            } else {
-                Pickable::IGNORE
+            Pickable::IGNORE,
+        ))
+        .id();
+    let label = commands
+        .spawn((
+            Text::new(entry_label(entry)),
+            TextColor(text_color(entry.name.is_some())),
+            Node {
+                min_width: px(0),
+                ..default()
             },
+            Pickable::IGNORE,
+        ))
+        .id();
+    let load = commands
+        .spawn((
+            button(1.0),
+            PickerAction::Load(entry.path.clone()),
+            pickable(entry.name.is_some()),
         ))
         .observe(click)
-        .with_children(|button| {
-            button.spawn((
-                Text::new(label),
-                TextColor(if enabled {
-                    Color::WHITE
-                } else {
-                    Color::srgb(0.5, 0.5, 0.5)
-                }),
-                Pickable::IGNORE,
-            ));
-        });
+        .add_children(&[marker, label])
+        .id();
+    let delete = spawn_button(commands, "Delete");
+    commands
+        .entity(delete)
+        .insert(PickerAction::Delete(entry.path.clone()));
+    // Minimum height: a label that wraps at compact
+    // widths grows the row instead of clipping.
+    let root = commands
+        .spawn(Node {
+            min_height: px(SAVE_ROW_HEIGHT_PX),
+            flex_direction: FlexDirection::Row,
+            column_gap: px(8),
+            flex_shrink: 0.0,
+            ..default()
+        })
+        .add_children(&[load, delete])
+        .id();
+    RowHandles {
+        root,
+        load,
+        marker,
+        label,
+    }
+}
+
+/// Bring a retained row up to date with its entry's preview metadata.
+fn refresh_row(
+    commands: &mut Commands,
+    texts: &mut Query<&mut Text>,
+    row: RowHandles,
+    entry: &SaveEntry,
+) {
+    if texts.contains(row.label) {
+        let readable = entry.name.is_some();
+        set_text(texts, row.label, entry_label(entry));
+        commands
+            .entity(row.label)
+            .insert(TextColor(text_color(readable)));
+        commands.entity(row.load).insert(pickable(readable));
+    }
+}
+
+fn set_text(texts: &mut Query<&mut Text>, entity: Entity, value: String) {
+    if let Ok(mut text) = texts.get_mut(entity)
+        && text.0 != value
+    {
+        text.0 = value;
+    }
+}
+
+fn marker_visibility(selected: bool) -> Visibility {
+    // Hidden keeps its space, so moving the selection cannot rewrap a label.
+    if selected {
+        Visibility::Inherited
+    } else {
+        Visibility::Hidden
+    }
+}
+
+fn pickable(enabled: bool) -> Pickable {
+    if enabled {
+        Pickable::default()
+    } else {
+        Pickable::IGNORE
+    }
+}
+
+fn text_color(enabled: bool) -> Color {
+    if enabled {
+        Color::WHITE
+    } else {
+        Color::srgb(0.5, 0.5, 0.5)
+    }
+}
+
+fn button(grow: f32) -> impl Bundle {
+    (
+        BackgroundColor(Color::srgb(0.10, 0.18, 0.27)),
+        Node {
+            flex_grow: grow,
+            min_height: px(36),
+            padding: UiRect::all(px(8)),
+            ..default()
+        },
+    )
+}
+
+/// A button with a fixed caption. The caller gives it its action.
+fn spawn_button(commands: &mut Commands, label: &str) -> Entity {
+    let text = commands
+        .spawn((Text::new(label), TextColor(Color::WHITE), Pickable::IGNORE))
+        .id();
+    commands
+        .spawn(button(0.0))
+        .observe(click)
+        .add_child(text)
+        .id()
 }
 
 fn click(
@@ -478,20 +672,40 @@ fn click(
     }
 }
 
+/// The only writer of the list's scroll offset.
 fn scroll(
     wheel: Option<Res<AccumulatedMouseScroll>>,
     picker: Res<SavePicker>,
-    mut panes: Query<
-        (&ComputedNode, &RelativeCursorPosition, &mut ScrollPosition),
-        With<PickerPane>,
-    >,
+    views: Query<&PickerView>,
+    mut panes: Query<(
+        &mut PickerPane,
+        &ComputedNode,
+        &RelativeCursorPosition,
+        &mut ScrollPosition,
+    )>,
 ) {
-    // The delete prompt covers the list, so the list does not scroll behind it.
-    if picker.confirming.is_some() {
-        return;
-    }
-    if let Some(wheel) = wheel {
-        for (node, cursor, mut position) in &mut panes {
+    for view in &views {
+        let Ok((mut pane, node, cursor, mut position)) = panes.get_mut(view.list) else {
+            continue;
+        };
+        if pane.followed != picker.steps {
+            pane.followed = picker.steps;
+            if let Some((_, ordinal)) = picker
+                .selected
+                .as_ref()
+                .and_then(|path| view.lookup.get(path))
+            {
+                // CheckedAs checks range, not precision; save slot counts are below 2^24.
+                position.0.y = (*ordinal)
+                    .checked_as::<f32>()
+                    .expect("selected row is within the small save slot list")
+                    * SAVE_ROW_HEIGHT_PX;
+            }
+        }
+        // The delete prompt covers the list, so the list does not scroll behind it.
+        if picker.confirming.is_none()
+            && let Some(wheel) = &wheel
+        {
             scroll_hovered(wheel.delta.y, cursor, node, &mut position);
         }
     }
@@ -500,16 +714,12 @@ fn scroll(
 /// One picker row: the entry's own saved day (when readable) beside its
 /// name and filesystem timestamp. The day comes from the checkpoint file,
 /// never from the active run's clock.
-fn entry_label(selected: bool, entry: &SaveEntry) -> String {
+fn entry_label(entry: &SaveEntry) -> String {
     let name = entry.name.as_deref().unwrap_or("Unreadable save");
     let day = entry.day.map_or_else(String::new, |day| {
         format!(" · Day {}", PlutonianDate::from_day(day).day_number)
     });
-    format!(
-        "{}{name}{day}  —  {}",
-        if selected { "› " } else { "  " },
-        format_time(entry.modified)
-    )
+    format!("{name}{day}  —  {}", format_time(entry.modified))
 }
 
 // Convert filesystem timestamps to a stable UTC date without depending on the local timezone.
@@ -710,6 +920,80 @@ mod tests {
         }
     }
 
+    /// The action on the `Load` or `Delete` button beside `label`.
+    fn row_path(app: &mut App, label: &str) -> PathBuf {
+        let world = app.world_mut();
+        let button = world
+            .query::<(&Text, &ChildOf)>()
+            .iter(world)
+            .find_map(|(text, parent)| text.contains(label).then_some(parent.parent()))
+            .expect("the picker shows the row");
+        match world.get::<PickerAction>(button) {
+            Some(PickerAction::Load(path)) => path.clone(),
+            _ => panic!("the row's button loads a save"),
+        }
+    }
+
+    #[test]
+    fn rows_stay_bound_to_their_file_through_navigation_and_deletion() {
+        let dir = TestDirectory::new();
+        let long = "Ada the very long-winded wanderer of the far northern reaches".repeat(3);
+        let entries: Vec<_> = [
+            ("a.save", Some("Twin"), Some(0)),
+            ("b.save", Some("Twin"), Some(4)),
+            ("c.save", Some(long.as_str()), Some(6)),
+            ("d.save", None, None),
+        ]
+        .into_iter()
+        .map(|(file, name, day)| {
+            let path = dir.0.join(file);
+            fs::write(&path, "unreadable").expect("write a save");
+            SaveEntry {
+                path,
+                name: name.map(str::to_owned),
+                day,
+                modified: None,
+            }
+        })
+        .collect();
+        let paths: Vec<_> = entries.iter().map(|entry| entry.path.clone()).collect();
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .insert_state(GameState::Title)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Keybinds>()
+            .init_resource::<SaveSlot>()
+            .init_resource::<RunSave>()
+            .add_plugins(SavePickerPlugin);
+        app.world_mut().resource_mut::<SaveSlot>().entries = entries;
+        app.world_mut().resource_mut::<SavePicker>().open();
+        app.update();
+
+        // Move onto the second of two saves sharing a name, then cancel.
+        press(&mut app, KeyCode::ArrowDown);
+        press(&mut app, KeyCode::Delete);
+        press(&mut app, KeyCode::Escape);
+        assert_eq!(selected(&app).as_ref(), Some(&paths[1]));
+        assert_eq!(row_path(&mut app, "Day 5"), paths[1]);
+
+        // Delete a preceding row, then act on a remaining one.
+        for target in [&paths[0], &paths[2], &paths[3]] {
+            click_button(
+                &mut app,
+                |a| matches!(a, PickerAction::Delete(p) if p == target),
+            );
+            app.update();
+            click_button(
+                &mut app,
+                |a| matches!(a, PickerAction::Confirm(p) if p == target),
+            );
+            app.update();
+            assert!(!target.exists());
+            assert!(paths[1].exists());
+            assert_eq!(row_path(&mut app, "Day 5"), paths[1]);
+        }
+    }
+
     #[test]
     fn opening_picker_resets_previous_selection_and_errors() {
         let mut picker = SavePicker {
@@ -719,6 +1003,7 @@ mod tests {
             confirming: Some("old.save".into()),
             pending: Some(PickerAction::Close),
             error: Some("old error".into()),
+            steps: 2,
         };
 
         picker.open();
