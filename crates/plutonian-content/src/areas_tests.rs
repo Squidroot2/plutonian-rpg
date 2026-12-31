@@ -44,6 +44,11 @@ fn shipped_areas_parse_validate_and_preserve_borders_without_bevy() {
 #[test]
 fn point_light_profiles_and_sites_reject_invalid_records_with_context() {
     let base = shipped();
+    let duplicate_record_field = format!(
+        "point_lights[{}].record",
+        base.expect(AreaId::OldRelay).point_lights.len()
+    );
+    let duplicate_record_needles = ["old_relay", duplicate_record_field.as_str(), "duplicate"];
     let cases: Vec<(&str, Box<dyn Fn(&mut Areas)>, &[&str])> = vec![
         (
             "duplicate point-light profile id",
@@ -104,7 +109,7 @@ fn point_light_profiles_and_sites_reject_invalid_records_with_context() {
                 let duplicate = relay.point_lights[0].clone();
                 relay.point_lights.push(duplicate);
             }),
-            &["old_relay", "point_lights[7].record", "duplicate"],
+            &duplicate_record_needles,
         ),
         (
             "blank point-light name",

@@ -6,7 +6,10 @@ use crate::{
     combat::{Dead, Health, Hit},
     content::ContentId,
     dialogue::{Dialogue, DialogueCatalog, NoticeId},
-    dungeon::{ArchiveGate, DungeonProgress, DungeonTarget, HATCH, RELAY_LANDING_OFFSET},
+    dungeon::{
+        ArchiveGate, DungeonProgress, DungeonTarget, GATE_LOCAL, HATCH, RELAY_LANDING_OFFSET,
+        SERVICE_GATE_LOCAL, ServiceGate,
+    },
     experience::{Experience, ExperienceNotice, ExperienceReward, test_support::earned},
     headless_harness::{
         LevelGains, click_allocation_control, open_allocation_at_bed, record_level_gains,
@@ -93,6 +96,17 @@ pub(super) fn old_relay_hatch_gate_and_log_follow_quest_progression() {
                 .expect("one archive gate")
         )
     );
+    assert_eq!(
+        service_gate_passage(&mut app),
+        Some(
+            app.world_mut()
+                .query_filtered::<Entity, With<ServiceGate>>()
+                .single(app.world())
+                .expect("one service interlock gate")
+        )
+    );
+    assert_observation_window_blocks_player(&mut app);
+    assert_relay_notes_and_pickups(&mut app);
 
     super::use_dungeon(&mut app, DungeonTarget::SurveyLog);
     assert!(!app.world().resource::<Dialogue>().is_open());
@@ -111,6 +125,11 @@ pub(super) fn old_relay_hatch_gate_and_log_follow_quest_progression() {
         gate_passage(&mut app),
         None,
         "the lifted gate must clear the capsule"
+    );
+    assert_eq!(
+        service_gate_passage(&mut app),
+        None,
+        "the lifted service interlock gate must clear the capsule"
     );
 
     let before = earned_xp(app.world());
@@ -408,7 +427,11 @@ fn earned_xp(world: &World) -> u64 {
 }
 
 pub(super) fn gate_passage(app: &mut App) -> Option<Entity> {
-    let probe = super::area_point(app.world(), AreaId::OldRelay, Vec3::new(0.0, 0.91, -16.1));
+    let probe = super::area_point(
+        app.world(),
+        AreaId::OldRelay,
+        GATE_LOCAL + Vec3::new(0.0, -0.94, 1.3),
+    );
     app.world_mut()
         .run_system_once(
             move |spatial: SpatialQuery, player: Single<(Entity, &Collider), With<Player>>| {
@@ -419,13 +442,137 @@ pub(super) fn gate_passage(app: &mut App) -> Option<Entity> {
                         probe,
                         Quat::IDENTITY,
                         Dir3::NEG_Z,
-                        &ShapeCastConfig::from_max_distance(3.4),
+                        &ShapeCastConfig::from_max_distance(2.6),
                         &SpatialQueryFilter::from_excluded_entities([entity]),
                     )
                     .map(|hit| hit.entity)
             },
         )
         .expect("archive gate probe must run")
+}
+
+fn service_gate_passage(app: &mut App) -> Option<Entity> {
+    let probe = super::area_point(
+        app.world(),
+        AreaId::OldRelay,
+        SERVICE_GATE_LOCAL + Vec3::new(1.3, -0.94, 0.0),
+    );
+    app.world_mut()
+        .run_system_once(
+            move |spatial: SpatialQuery, player: Single<(Entity, &Collider), With<Player>>| {
+                let (entity, capsule) = *player;
+                spatial
+                    .cast_shape(
+                        capsule,
+                        probe,
+                        Quat::IDENTITY,
+                        Dir3::NEG_X,
+                        &ShapeCastConfig::from_max_distance(2.6),
+                        &SpatialQueryFilter::from_excluded_entities([entity]),
+                    )
+                    .map(|hit| hit.entity)
+            },
+        )
+        .expect("service interlock gate probe must run")
+}
+
+fn assert_observation_window_blocks_player(app: &mut App) {
+    let probe = super::area_point(
+        app.world(),
+        AreaId::OldRelay,
+        Vec3::new(-13.2, -1.8 + 0.91, -44.0),
+    );
+    let hit = app
+        .world_mut()
+        .run_system_once(
+            move |spatial: SpatialQuery, player: Single<(Entity, &Collider), With<Player>>| {
+                let (entity, capsule) = *player;
+                spatial
+                    .cast_shape(
+                        capsule,
+                        probe,
+                        Quat::IDENTITY,
+                        Dir3::X,
+                        &ShapeCastConfig::from_max_distance(2.5),
+                        &SpatialQueryFilter::from_excluded_entities([entity]),
+                    )
+                    .map(|hit| hit.entity)
+            },
+        )
+        .expect("observation window probe must run");
+    assert!(
+        hit.is_some(),
+        "the observation window mullions must block walking into the archive"
+    );
+}
+
+fn assert_relay_notes_and_pickups(app: &mut App) {
+    let expected_notes = [
+        (NoticeId::OldRelayAirlockSlate, Vec3::new(-2.1, 0.905, -6.4)),
+        (
+            NoticeId::OldRelayWatchLedger,
+            Vec3::new(-15.0, -1.8 + 0.905, -23.3),
+        ),
+        (
+            NoticeId::OldRelayMaintenanceLog,
+            Vec3::new(21.3, -1.8 + 0.905, -33.8),
+        ),
+        (
+            NoticeId::OldRelayCalibrationNote,
+            Vec3::new(-10.4, -1.8 + 0.905, -57.8),
+        ),
+    ];
+    for (notice, local_approach) in expected_notes {
+        let approach = super::area_point(app.world(), AreaId::OldRelay, local_approach);
+        let note_entity = {
+            let world = app.world_mut();
+            world
+                .query::<(Entity, &crate::interaction::ReadableNotice)>()
+                .iter(world)
+                .find_map(|(entity, item)| {
+                    (item.area == AreaId::OldRelay && item.notice == notice).then_some(entity)
+                })
+                .unwrap_or_else(|| panic!("Old Relay note {notice:?} must spawn"))
+        };
+        place_player(app, approach);
+        assert_eq!(
+            app.world().resource::<Nearby>().0,
+            Some((note_entity, InteractionTarget::Read)),
+            "expected readable note {notice:?} to be selectable from {approach}"
+        );
+        tap_key(app, KeyCode::KeyE, "e");
+        assert_notice(app.world(), notice);
+        tap_key(app, KeyCode::Escape, "");
+        step_until(app, 60, |world| !world.resource::<Dialogue>().is_open());
+    }
+
+    let relay_pickups: Vec<_> = app
+        .world_mut()
+        .query::<(&crate::content::PlacedPickup, &Transform)>()
+        .iter(app.world())
+        .filter(|(placement, _)| placement.area == AreaId::OldRelay)
+        .map(|(&placement, pose)| (placement, pose.translation))
+        .collect();
+    let expected_count = app
+        .world()
+        .resource::<crate::content::Placements>()
+        .pickups()
+        .filter(|entry| entry.area == AreaId::OldRelay)
+        .count();
+    assert_eq!(relay_pickups.len(), expected_count);
+    for (placement, position) in relay_pickups {
+        app.world_mut()
+            .run_system_once(
+                move |spatial: SpatialQuery,
+                      locations: Res<crate::content::Locations>,
+                      areas: Res<crate::content::Areas>| {
+                    super::assert_pickup_grounded(
+                        &spatial, &locations, &areas, placement, position,
+                    );
+                },
+            )
+            .expect("Old Relay pickup grounding probe must run");
+    }
 }
 
 fn defeat_and_loot_relay_encounters(app: &mut App, hushcap: Entity) {
@@ -1341,7 +1488,7 @@ fn shifted_relay_gate_restores_mid_animation_without_accumulating_lift() {
         bed
     };
 
-    let closed = super::area_point(app.world(), AreaId::OldRelay, Vec3::new(0.0, 1.85, -17.4));
+    let closed = super::area_point(app.world(), AreaId::OldRelay, GATE_LOCAL);
     let (gate, initial) = archive_gate_pose(&mut app);
     assert!(
         (initial - closed).length() < 0.001,

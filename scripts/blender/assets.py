@@ -37,6 +37,7 @@ import ilos_lantern
 import inn_cellar
 import markings
 import musket
+import old_relay
 import perimeter
 import pet_vellik
 import powers
@@ -2740,160 +2741,12 @@ def methane_ice():
     save_export('methane_ice')
 
 
-def damaged_conduit(rib, etched, floor):
-    # The torn end hangs from the last clamp, clear of the switch below.
-    for y, length in ((9.45, 1.50), (12.05, 1.50)):
-        box('Broken conduit', (11.02, y, 1.55), (0.16, length, 0.14), rib)
-    for y in (10.16, 11.34):
-        box('Conduit ferrule', (11.0, y, 1.55), (0.21, 0.10, 0.24), floor)
-    for level, drop in ((1.51, 0.34), (1.60, 0.19)):
-        end = Vector((10.93, 10.57, level - drop))
-        start = Vector((11.0, 10.20, level))
-        delta = end - start
-        wire = box('Torn feed', (start + end) / 2, (0.05, 0.05, delta.length), etched)
-        wire.rotation_mode = 'QUATERNION'
-        wire.rotation_quaternion = delta.to_track_quat('Z', 'Y')
-
-
-def old_relay():
+def build_old_relay():
     reset()
-    rock = material('Relay basalt', (0.092, 0.148, 0.19))
-    floor = material('Worn slate', (0.13, 0.22, 0.26), metal=0.2)
-    rib = material('Old relay alloy', (0.20, 0.31, 0.36), metal=0.52)
-    etched = material('Inlaid tracks', (0.13, 0.25, 0.30), metal=0.25)
-    amber = material('Maintenance amber', (1.0, 0.41, 0.10), 3.2)
-    cyan = material('Archive cyan', (0.15, 0.76, 0.86), 3.3)
-    ice = material('Blue cave crystal', (0.13, 0.31, 0.45), 0.16, 0.26)
-
-    # +Y is deeper into the relay. World placement subtracts this from Bevy Z.
-    collision = set()
-
-    def solid(name, pos, size, mat=rock):
-        obj = box(name, pos, size, mat)
-        collision.add(obj.name)
-        return obj
-
-    def shell(name, left, right, near, far):
-        width, length = right - left, far - near
-        x, y = (right + left) / 2, (far + near) / 2
-        solid(name + ' floor', (x, y, -0.25), (width, length, 0.5), floor)
-        solid(name + ' ceiling', (x, y, 4.95), (width, length, 0.5))
-        # Subtle panels along the seam keep the low-lit rooms legible.
-        for lane in [-1, 1]:
-            edge = x + lane * (width / 2 - 0.36)
-            box(name + ' floor trim', (edge, y, 0.008), (0.12, length - 0.14, 0.016), etched)
-
-    def length_wall(name, x, near, far):
-        solid(name, (x, (near + far) / 2, 2.35), (0.28, far - near, 4.7))
-
-    def end_wall(name, y, left, right):
-        solid(name, ((left + right) / 2, y, 2.35), (right - left, 0.28, 4.7))
-
-    shell('Vestibule', -2.6, 2.6, -2, 6)
-    length_wall('Vestibule west wall', -2.6, -2, 6)
-    length_wall('Vestibule east wall', 2.6, -2, 6)
-    end_wall('Vestibule entry wall', -2, -2.6, 2.6)
-
-    shell('Junction', -5.25, 5.25, 6, 15)
-    length_wall('Junction west wall', -5.25, 6, 15)
-    length_wall('Junction east bounds', 5.25, 6, 9)
-    length_wall('Junction east return', 5.25, 12.5, 15)
-    for side in [-1, 1]:
-        left, right = sorted((side * 2.6, side * 5.25))
-        end_wall('Junction entry shoulder', 6, left, right)
-        left, right = sorted((side * 2, side * 5.25))
-        end_wall('Junction gate shoulder', 15, left, right)
-
-    shell('Maintenance', 5.25, 11.25, 8, 14)
-    length_wall('Maintenance back wall', 11.25, 8, 14)
-    end_wall('Maintenance near wall', 8, 5.25, 11.25)
-    end_wall('Maintenance far wall', 14, 5.25, 11.25)
-    solid('Switch plinth', (10.45, 10.75, 0.48), (0.64, 0.82, 0.96), rib)
-    box('Switch housing inlay', (10.10, 10.75, 0.70), (0.055, 0.43, 0.19), amber)
-    box('Maintenance service conduit', (11.02, 10.75, 0.42), (0.16, 4.1, 0.14), rib)
-    damaged_conduit(rib, etched, floor)
-    for y in (9.3, 10.0, 11.5, 12.2):
-        box('Maintenance conduit clamp', (10.93, y, 1.55), (0.09, 0.12, 0.27), etched)
-    for x in (3.1, 4.4, 5.7, 7.0, 8.3, 9.6):
-        box('Maintenance guide light', (x, 12.01, 0.018), (0.54, 0.12, 0.035), amber)
-
-    shell('Gate passage', -2, 2, 15, 20)
-    length_wall('Gate passage west wall', -2, 15, 20)
-    length_wall('Gate passage east wall', 2, 15, 20)
-    for side in [-1, 1]:
-        box('Gate guide rail', (side * 1.92, 17.4, 2.35), (0.16, 0.48, 4.7), rib)
-        box('Gate guide light', (side * 1.80, 17.0, 2.2), (0.08, 0.15, 2.9), cyan)
-    box('Gate header', (0, 17.4, 4.48), (4.0, 0.52, 0.42), rib)
-
-    shell('Archive', -5.5, 5.5, 20, 30)
-    length_wall('Archive west wall', -5.5, 20, 30)
-    length_wall('Archive east wall', 5.5, 20, 30)
-    end_wall('Archive far wall', 30, -5.5, 5.5)
-    for side in [-1, 1]:
-        left, right = sorted((side * 2, side * 5.5))
-        end_wall('Archive entry shoulder', 20, left, right)
-        for y in (22.0, 25.0, 28.4):
-            solid('Archive data cabinet', (side * 4.75, y, 1.12), (0.92, 1.28, 2.24), rib)
-            for z in (1.28, 1.52, 1.76):
-                box('Archive status slit', (side * 4.26, y, z), (0.065, 0.62, 0.065), cyan)
-    solid('Survey log pedestal', (0, 27.30, 0.53), (1.36, 0.95, 1.06), rib)
-    console = (1.77, 23.55)
-    solid('Archive service console', (*console, 0.69), (1.26, 0.72, 1.38), rib)
-    box(
-        'Service console dark panel',
-        (console[0], console[1] - 0.366, 0.93),
-        (1.06, 0.04, 0.46),
-        etched,
-    )
-    for x in (1.42, 1.62, 1.82):
-        box('Service console indicator', (x, console[1] - 0.394, 1.02), (0.096, 0.02, 0.042), amber)
-    box('Archive conduit from east wall', (4.52, 26.45, 0.125), (1.8, 0.24, 0.24), rib)
-    crack = box('Dislodged conduit end', (3.61, 26.33, 0.083), (0.54, 0.26, 0.16), etched)
-    crack.rotation_euler.z = -0.44
-    box('Archive map backdrop', (0, 29.78, 2.65), (5.3, 0.21, 2.23), rib)
-    landmarks = [
-        (-1.95, 2.15),
-        (-1.25, 2.48),
-        (-0.52, 2.78),
-        (0.31, 2.58),
-        (1.05, 3.06),
-        (1.85, 3.30),
-    ]
-    for x, z in landmarks:
-        box('Survey route landmark', (x, 29.63, z), (0.18, 0.08, 0.18), cyan)
-    for (x, z), (next_x, next_z) in pairwise(landmarks):
-        path = box(
-            'Survey route trace',
-            ((x + next_x) / 2, 29.65, (z + next_z) / 2),
-            (math.hypot(next_x - x, next_z - z), 0.05, 0.035),
-            cyan,
-        )
-        path.rotation_euler.y = -math.atan2(next_z - z, next_x - x)
-
-    for x, y, tint in [
-        (-2.35, 3.8, cyan),
-        (2.35, 3.8, cyan),
-        (-5.0, 9.0, cyan),
-        (-5.0, 13.1, amber),
-        (10.99, 10.7, amber),
-        (-5.23, 23.6, cyan),
-        (5.23, 23.6, cyan),
-        (0, 29.6, cyan),
-    ]:
-        box('Relay lamp housing', (x, y, 3.52), (0.35, 0.58, 0.9), rib)
-        box('Relay lamp tube', (x, y - 0.16, 3.52), (0.38, 0.27, 0.69), tint)
-    for x, y, z, pitch in [
-        (-4.68, 7.5, 0.44, 0.2),
-        (-4.95, 8.15, 0.62, -0.30),
-        (4.75, 13.9, 0.45, -0.22),
-        (5.0, 13.55, 0.61, 0.18),
-    ]:
-        crystal = cone('Ice along wall', (x, y, z), 0.27, z * 1.9, ice)
-        crystal.rotation_euler.y = pitch
-
+    solids = old_relay.build()
     save_export('old_relay')
     for obj in list(bpy.context.scene.objects):
-        if obj.name not in collision:
+        if obj.name not in solids:
             bpy.data.objects.remove(obj, do_unlink=True)
     save_export('old_relay_collision')
 
@@ -3790,7 +3643,7 @@ ASSET_REGISTRY = (
     AssetEntry(
         '--relay',
         ('old_relay', 'old_relay_collision'),
-        old_relay,
+        build_old_relay,
         export_selector=True,
         export_order=13,
         rebuild_order=12,

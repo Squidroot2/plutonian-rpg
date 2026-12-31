@@ -21,15 +21,45 @@ use bevy::prelude::*;
 use plutonian_content::HATCH_INSPECT_REQUIREMENT;
 
 pub const HATCH: Vec3 = Vec3::new(-3.0, 0.0, 1.0);
-pub(crate) const GATE_LOCAL: Vec3 = Vec3::new(0.0, 1.85, -17.4);
-pub(crate) const SWITCH_LOCAL: Vec3 = Vec3::new(9.9, 0.0, -10.75);
-pub(crate) const LOG_LOCAL: Vec3 = Vec3::new(0.0, 0.0, -27.3);
+pub const UPPER_FLOOR_Y_LOCAL: f32 = 0.0;
+pub const LOWER_FLOOR_Y_LOCAL: f32 = -3.4;
+pub const GATE_LOCAL: Vec3 = Vec3::new(0.0, 0.05, -37.0);
+pub const SERVICE_GATE_LOCAL: Vec3 = Vec3::new(14.5, 0.05, -30.2);
+pub(crate) const SWITCH_LOCAL: Vec3 = Vec3::new(28.9, -1.8, -30.0);
+pub(crate) const LOG_LOCAL: Vec3 = Vec3::new(0.0, -1.2, -60.0);
 const GATE_OPEN_SECONDS: f32 = 0.6;
 const HATCH_GROUND_PROBE_HEIGHT: f32 = 3.0;
 const HATCH_GROUND_PROBE_RANGE: f32 = 6.0;
 pub const RELAY_LANDING_OFFSET: Vec3 = Vec3::new(0.0, 2.6, -2.65);
 pub const LANDING_CAMERA_PITCH: f32 = 0.22;
 const GATE_LIFT: f32 = 3.9;
+
+const RELAY_NOTES: [(&str, &str, NoticeId, Vec3); 4] = [
+    (
+        "Airlock duty slate",
+        "Read the airlock duty slate",
+        NoticeId::OldRelayAirlockSlate,
+        Vec3::new(-3.1, 0.95, -6.4),
+    ),
+    (
+        "Crew watch ledger",
+        "Read the crew watch ledger",
+        NoticeId::OldRelayWatchLedger,
+        Vec3::new(-16.1, -0.85, -23.3),
+    ),
+    (
+        "Substation maintenance log",
+        "Read the maintenance log",
+        NoticeId::OldRelayMaintenanceLog,
+        Vec3::new(20.2, -0.85, -33.8),
+    ),
+    (
+        "Archive calibration note",
+        "Read the calibration note",
+        NoticeId::OldRelayCalibrationNote,
+        Vec3::new(-10.4, -0.85, -59.0),
+    ),
+];
 
 /// The optional inspection on the sealed hatch: a qualified explorer can
 /// read the survey markings cut into its rim before using the hatch
@@ -196,6 +226,23 @@ impl ArchiveGate {
     }
 }
 
+/// Secondary shortcut gate blocking the North Service Return corridor until
+/// the maintenance switch lifts both Relay interlocks together.
+#[derive(Component)]
+pub struct ServiceGate {
+    closed: Vec3,
+}
+
+impl ServiceGate {
+    fn new(closed: Vec3) -> Self {
+        Self { closed }
+    }
+
+    fn height(&self, gate: GateState) -> f32 {
+        self.closed.y + gate.lift()
+    }
+}
+
 pub struct DungeonPlugin;
 impl Plugin for DungeonPlugin {
     fn build(&self, app: &mut App) {
@@ -328,31 +375,8 @@ fn spawn_relay_fixtures(
         ..default()
     });
 
-    let gate_size = Vec3::new(3.77, 3.7, 0.33);
-    let closed = crate::content::world_point(areas, AreaId::OldRelay, GATE_LOCAL);
-    let archive_gate = ArchiveGate::new(closed);
-    commands
-        .spawn((
-            SessionEntity,
-            Name::new("Archive gate"),
-            RigidBody::Kinematic,
-            CustomPositionIntegration,
-            Collider::cuboid(gate_size.x, gate_size.y, gate_size.z),
-            Mesh3d(meshes.add(Cuboid::from_size(gate_size))),
-            MeshMaterial3d(alloy.clone()),
-            Transform::from_translation(Vec3::new(closed.x, archive_gate.height(gate), closed.z)),
-            archive_gate,
-        ))
-        .with_children(|gate| {
-            let inset = meshes.add(Cuboid::new(0.10, 2.75, 0.06));
-            for x in [-1.25, -0.63, 0.0, 0.63, 1.25] {
-                gate.spawn((
-                    Mesh3d(inset.clone()),
-                    MeshMaterial3d(cyan.clone()),
-                    Transform::from_xyz(x, 0.0, 0.18),
-                ));
-            }
-        });
+    spawn_relay_gates(commands, meshes, areas, gate, &alloy, &cyan, &amber);
+    spawn_relay_notes(commands, areas);
 
     commands.spawn((
         SessionEntity,
@@ -379,6 +403,94 @@ fn spawn_relay_fixtures(
         ))
         .with_rotation(Quat::from_rotation_x(0.16)),
     ));
+}
+
+fn spawn_relay_gates(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    areas: &Areas,
+    gate: GateState,
+    alloy: &Handle<StandardMaterial>,
+    cyan: &Handle<StandardMaterial>,
+    amber: &Handle<StandardMaterial>,
+) {
+    let gate_size = Vec3::new(4.70, 3.7, 0.36);
+    let closed = crate::content::world_point(areas, AreaId::OldRelay, GATE_LOCAL);
+    let archive_gate = ArchiveGate::new(closed);
+    commands
+        .spawn((
+            SessionEntity,
+            Name::new("Archive gate"),
+            RigidBody::Kinematic,
+            CustomPositionIntegration,
+            Collider::cuboid(gate_size.x, gate_size.y, gate_size.z),
+            Mesh3d(meshes.add(Cuboid::from_size(gate_size))),
+            MeshMaterial3d(alloy.clone()),
+            Transform::from_translation(Vec3::new(closed.x, archive_gate.height(gate), closed.z)),
+            archive_gate,
+        ))
+        .with_children(|root| {
+            let inset = meshes.add(Cuboid::new(0.10, 2.75, 0.06));
+            for x in [-1.65, -0.825, 0.0, 0.825, 1.65] {
+                root.spawn((
+                    Mesh3d(inset.clone()),
+                    MeshMaterial3d(cyan.clone()),
+                    Transform::from_xyz(x, 0.0, 0.19),
+                ));
+            }
+        });
+
+    let service_size = Vec3::new(3.92, 3.7, 0.34);
+    let service_closed = crate::content::world_point(areas, AreaId::OldRelay, SERVICE_GATE_LOCAL);
+    let service_gate = ServiceGate::new(service_closed);
+    commands
+        .spawn((
+            SessionEntity,
+            Name::new("Service interlock gate"),
+            RigidBody::Kinematic,
+            CustomPositionIntegration,
+            Collider::cuboid(service_size.x, service_size.y, service_size.z),
+            Mesh3d(meshes.add(Cuboid::from_size(service_size))),
+            MeshMaterial3d(alloy.clone()),
+            Transform::from_translation(Vec3::new(
+                service_closed.x,
+                service_gate.height(gate),
+                service_closed.z,
+            ))
+            .with_rotation(Quat::from_rotation_y(std::f32::consts::FRAC_PI_2)),
+            service_gate,
+        ))
+        .with_children(|root| {
+            let inset = meshes.add(Cuboid::new(0.10, 2.75, 0.06));
+            for z in [-0.18, 0.18] {
+                for x in [-1.35, -0.45, 0.45, 1.35] {
+                    root.spawn((
+                        Mesh3d(inset.clone()),
+                        MeshMaterial3d(amber.clone()),
+                        Transform::from_xyz(x, 0.0, z),
+                    ));
+                }
+            }
+        });
+}
+
+fn spawn_relay_notes(commands: &mut Commands, areas: &Areas) {
+    for (name, label, notice, local) in RELAY_NOTES {
+        commands.spawn((
+            SessionEntity,
+            Name::new(name),
+            crate::interaction::ReadableNotice {
+                area: AreaId::OldRelay,
+                label,
+                notice,
+            },
+            Transform::from_translation(crate::content::world_point(
+                areas,
+                AreaId::OldRelay,
+                local,
+            )),
+        ));
+    }
 }
 
 fn ground_surface_targets(
@@ -469,7 +581,8 @@ fn use_target(
 fn raise_gate(
     time: Res<Time<Fixed>>,
     mut progress: ResMut<DungeonProgress>,
-    mut gate: Query<(&ArchiveGate, &mut Transform)>,
+    mut gate: Query<(&ArchiveGate, &mut Transform), Without<ServiceGate>>,
+    mut service_gate: Query<(&ServiceGate, &mut Transform), Without<ArchiveGate>>,
     mut quest: ResMut<QuestJournal>,
 ) {
     let GateState::Opening(elapsed) = progress.gate else {
@@ -486,6 +599,9 @@ fn raise_gate(
         GateState::Opening(elapsed)
     };
     transform.translation.y = anchor.height(progress.gate);
+    if let Ok((service_anchor, mut service_transform)) = service_gate.single_mut() {
+        service_transform.translation.y = service_anchor.height(progress.gate);
+    }
 }
 
 #[cfg(test)]
@@ -505,10 +621,21 @@ mod tests {
             AreaId::OldRelay,
             GATE_LOCAL,
         );
+        let service_closed = crate::content::world_point(
+            &crate::content::test_areas(),
+            AreaId::OldRelay,
+            SERVICE_GATE_LOCAL,
+        );
         let gate = world
             .spawn((
                 ArchiveGate::new(closed),
                 Transform::from_translation(closed),
+            ))
+            .id();
+        let service_gate = world
+            .spawn((
+                ServiceGate::new(service_closed),
+                Transform::from_translation(service_closed),
             ))
             .id();
         let mut progress = world.resource_mut::<DungeonProgress>();
@@ -528,7 +655,12 @@ mod tests {
             .get::<Transform>(gate)
             .expect("the gate fixture must have a transform")
             .translation;
+        let service_opened = world
+            .get::<Transform>(service_gate)
+            .expect("the service gate fixture must have a transform")
+            .translation;
         assert!((opened.y - closed.y - GATE_LIFT).abs() < 0.001);
+        assert!((service_opened.y - service_closed.y - GATE_LIFT).abs() < 0.001);
         let progress = world.resource::<DungeonProgress>();
         assert!(progress.gate_open());
         assert_eq!(progress.read_log(), Some(NoticeId::OldRelaySurveyLog));

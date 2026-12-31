@@ -287,7 +287,10 @@ fn relay_builds_independently_and_owns_detached_children_and_loose_pickups() {
         build_area(world, AreaId::OldRelay, LiveRestoreMode::Reentry).expect("Relay can rebuild");
     wait_for_area(&mut app, rebuilt);
     let world = app.world_mut();
-    let mut pickups = world.query::<(&Pickup, &PickupArea, &AreaMember)>();
+    let mut pickups = world.query_filtered::<
+        (&Pickup, &PickupArea, &AreaMember),
+        Without<crate::content::PlacedPickup>,
+    >();
     assert_eq!(
         pickups
             .iter(world)
@@ -432,7 +435,7 @@ fn first_entry_after_checkpoint_load_restores_absent_pickups() {
     spawn_loose_stack(world);
     capture_area_records(world, AreaId::OldRelay);
     let pickup = world
-        .query::<(Entity, &PickupArea)>()
+        .query_filtered::<(Entity, &PickupArea), Without<crate::content::PlacedPickup>>()
         .iter(world)
         .find_map(|(entity, area)| (area.0 == AreaId::OldRelay).then_some(entity))
         .expect("one Relay loose stack");
@@ -473,7 +476,8 @@ fn first_entry_after_checkpoint_load_restores_absent_pickups() {
     wait_for_transfer(&mut app, AreaId::OldRelay);
     let world = app.world_mut();
     let relay = instance(world, AreaId::OldRelay);
-    let mut pickups = world.query::<(&Pickup, &AreaMember)>();
+    let mut pickups =
+        world.query_filtered::<(&Pickup, &AreaMember), Without<crate::content::PlacedPickup>>();
     let (stack, _) = pickups
         .iter(world)
         .find(|(stack, owner)| stack.item == ItemKind::Battery && owner.0 == relay)
