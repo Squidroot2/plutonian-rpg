@@ -24,19 +24,10 @@ use crate::{
 
 const GRIP_HEIGHT: f32 = -0.05;
 pub const GRIP_SIDE: f32 = -0.40;
-pub const ATTACK_CLIP_FPS: f32 = 24.0;
-const SPEAR_IMPACT_FRAME: f32 = 6.0;
-const SPEAR_RECOVERY_FRAME: f32 = 16.0;
-const STAFF_IMPACT_FRAME: f32 = 8.0;
-const STAFF_RECOVERY_FRAME: f32 = 20.0;
-const SWORD_IMPACT_FRAME: f32 = 5.0;
-const SWORD_RECOVERY_FRAME: f32 = 12.0;
+use plutonian_asset_contracts::timing::fist_timing;
+pub use plutonian_asset_contracts::timing::{ATTACK_CLIP_FPS, weapon_timing};
 const SWORD_GRIP_OFFSET: f32 = 0.36;
 const SWORD_INWARD_SWEEP: f32 = 0.40;
-/// Punch timing follows the fist clip contract in
-/// `crates/plutonian-assets/src/asset_check/rig/fists.rs`: impact frame 5, recovery frame 12.
-const FIST_IMPACT_FRAME: f32 = 5.0;
-const FIST_RECOVERY_FRAME: f32 = 12.0;
 /// Base damage of one punch before Strength scaling.
 /// Fists are a fallback, so this stays at the smallest useful value.
 pub(crate) const FIST_BASE_DAMAGE: u16 = 1;
@@ -56,20 +47,6 @@ const MAX_REACH_MULTIPLIER: f64 = 2.0;
 /// starts. Keeps any combination of modifier groups bounded independently
 /// of catalog tuning.
 const MAX_MELEE_DAMAGE_MULTIPLIER: f64 = 2.0;
-
-/// Seconds from the start of a swing to its impact and to the end of its recovery.
-pub const fn weapon_timing(kind: WeaponKind) -> (f32, f32) {
-    let (impact, recovery) = match kind {
-        // Ranged weapons never swing: `WeaponAttack::begin` only starts
-        // melee forms, so these arms are unreachable in game.
-        WeaponKind::Spear | WeaponKind::Musket | WeaponKind::Pistol => {
-            (SPEAR_IMPACT_FRAME, SPEAR_RECOVERY_FRAME)
-        }
-        WeaponKind::Staff => (STAFF_IMPACT_FRAME, STAFF_RECOVERY_FRAME),
-        WeaponKind::Shortsword => (SWORD_IMPACT_FRAME, SWORD_RECOVERY_FRAME),
-    };
-    (impact / ATTACK_CLIP_FPS, recovery / ATTACK_CLIP_FPS)
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, VariantArray)]
 pub enum Hand {
@@ -118,10 +95,7 @@ impl SwingKind {
     pub fn timing(self) -> (f32, f32) {
         match self {
             Self::Weapon(weapon) => weapon_timing(weapon),
-            Self::Fist => (
-                FIST_IMPACT_FRAME / ATTACK_CLIP_FPS,
-                FIST_RECOVERY_FRAME / ATTACK_CLIP_FPS,
-            ),
+            Self::Fist => fist_timing(),
         }
     }
 }
