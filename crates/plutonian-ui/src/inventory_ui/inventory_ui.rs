@@ -61,6 +61,14 @@ pub(crate) enum InventoryOverlay {
     None,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum InventoryInput {
+    Page(MenuTab),
+    Popup,
+    DropQuantity,
+    Warning(EquipWarning),
+}
+
 #[derive(Resource, Default)]
 pub struct InventoryUiState {
     pub(super) selected: Option<InventoryRow>,
@@ -71,6 +79,8 @@ pub struct InventoryUiState {
     pub(super) warning: Option<EquipWarning>,
     editing: bool,
     replace: bool,
+    /// Blocks the layer exposed by an input transition until Last.
+    layer_transitioned: bool,
 }
 
 impl InventoryUiState {
@@ -88,6 +98,44 @@ impl InventoryUiState {
         } else {
             InventoryOverlay::None
         }
+    }
+
+    /// Whether `input` owns controls on the currently accepted page.
+    pub(crate) fn accepts_input(&self, menu: &PlayerMenu, input: InventoryInput) -> bool {
+        if self.layer_transitioned {
+            return false;
+        }
+        match input {
+            InventoryInput::Page(tab) => {
+                menu.accepts(tab) && self.active_overlay() == InventoryOverlay::None
+            }
+            InventoryInput::Popup => {
+                menu.accepts(MenuTab::Inventory)
+                    && self.active_overlay() == InventoryOverlay::ItemPopup
+            }
+            InventoryInput::DropQuantity => {
+                menu.accepts(MenuTab::Inventory)
+                    && self.active_overlay() == InventoryOverlay::DropQuantity
+            }
+            InventoryInput::Warning(warning) => {
+                menu.accepts(MenuTab::Inventory)
+                    && self.active_overlay() == InventoryOverlay::Warning(warning)
+            }
+        }
+    }
+
+    pub(crate) fn close_popup(&mut self) -> bool {
+        if self.popup.take().is_some() {
+            self.layer_transitioned = true;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Reopens input after every handler for the current update has run.
+    pub(crate) fn clear_layer_transition(&mut self) {
+        self.layer_transitioned = false;
     }
 
     pub(crate) fn clear_prompts(&mut self) {
@@ -117,6 +165,7 @@ impl InventoryUiState {
         self.drop_open = false;
         self.editing = false;
         self.replace = false;
+        self.layer_transitioned = true;
         true
     }
 
@@ -128,12 +177,10 @@ impl InventoryUiState {
         match self.active_overlay() {
             InventoryOverlay::Warning(_) => {
                 self.warning = None;
+                self.layer_transitioned = true;
                 true
             }
-            InventoryOverlay::ItemPopup => {
-                self.popup = None;
-                true
-            }
+            InventoryOverlay::ItemPopup => self.close_popup(),
             InventoryOverlay::DropQuantity => self.cancel_drop(),
             InventoryOverlay::None => false,
         }
@@ -155,6 +202,7 @@ impl InventoryUiState {
             self.quantity = "1".into();
             self.editing = self.uses_quantity_picker(inventory);
             self.replace = self.editing;
+            self.layer_transitioned = true;
         }
     }
 
@@ -287,6 +335,15 @@ impl InventoryAction {
             _ => MenuTab::Inventory,
         }
     }
+
+    fn input(self) -> InventoryInput {
+        match self {
+            Self::ConfirmDrop | Self::CancelDrop | Self::Minus | Self::Plus | Self::Quantity => {
+                InventoryInput::DropQuantity
+            }
+            _ => InventoryInput::Page(self.tab()),
+        }
+    }
 }
 
 #[derive(Component)]
@@ -350,10 +407,20 @@ impl Plugin for InventoryUiPlugin {
             )
             .add_systems(
                 Last,
-                (dismiss_prompt, sync_attribute_warnings)
+                (
+                    dismiss_prompt,
+                    sync_attribute_warnings,
+                    clear_layer_transition,
+                )
                     .chain()
                     .after(menu_ui::close),
             );
+    }
+}
+
+fn clear_layer_transition(mut ui: ResMut<InventoryUiState>) {
+    if ui.layer_transitioned {
+        ui.bypass_change_detection().clear_layer_transition();
     }
 }
 
@@ -854,9 +921,8 @@ fn close_strength_warning_click(
     mut ui: ResMut<InventoryUiState>,
 ) {
     if click.button == PointerButton::Primary
-        && menu.is_open()
         && buttons.contains(click.entity)
-        && ui.warning == Some(EquipWarning::Strength)
+        && ui.accepts_input(&menu, InventoryInput::Warning(EquipWarning::Strength))
     {
         ui.cancel_modal();
     }
@@ -869,9 +935,8 @@ fn close_marksmanship_warning_click(
     mut ui: ResMut<InventoryUiState>,
 ) {
     if click.button == PointerButton::Primary
-        && menu.is_open()
         && buttons.contains(click.entity)
-        && ui.warning == Some(EquipWarning::Marksmanship)
+        && ui.accepts_input(&menu, InventoryInput::Warning(EquipWarning::Marksmanship))
     {
         ui.cancel_modal();
     }
@@ -931,10 +996,7 @@ fn action(
     let Ok(&action) = actions.get(click.entity) else {
         return;
     };
-    if !menu.accepts(action.tab())
-        || click.button != PointerButton::Primary
-        || (action.tab() == MenuTab::Inventory && ui.popup_is_open())
-    {
+    if !ui.accepts_input(&menu, action.input()) || click.button != PointerButton::Primary {
         return;
     }
     match action {
@@ -1068,6 +1130,7 @@ impl EquipFeedback<'_, '_> {
     ) {
         if let Some(warning) = self.required_warning(items, item) {
             ui.warning = Some(warning);
+            ui.layer_transitioned = true;
         } else {
             commands.trigger(EquipRequest { key, slot: None });
         }
@@ -1103,9 +1166,7 @@ fn navigate_items(
     )>,
     rows: Query<(&ComputedNode, &UiGlobalTransform)>,
 ) {
-    if !menu.accepts(MenuTab::Inventory)
-        || ui.drop_is_open()
-        || ui.popup_is_open()
+    if !ui.accepts_input(&menu, InventoryInput::Page(MenuTab::Inventory))
         || keys.just_pressed(KeyCode::Escape)
         || bindings.just_pressed(Control::MenuAction, &keys)
         || bindings.just_pressed(Control::Drop, &keys)
@@ -1174,20 +1235,22 @@ pub(super) fn edit_quantity(
     bindings: Res<Keybinds>,
     mut commands: Commands,
 ) {
-    if !menu.accepts(MenuTab::Inventory)
-        || ui.popup_is_open()
-        || keys.just_pressed(KeyCode::Escape)
-        || (!ui.drop_is_open() && bindings.just_pressed(Control::MenuAction, &keys))
-    {
+    if keys.just_pressed(KeyCode::Escape) {
         events.clear();
         return;
     }
-    if bindings.just_pressed(Control::Drop, &keys) {
+    let page_accepts = ui.accepts_input(&menu, InventoryInput::Page(MenuTab::Inventory));
+    let quantity_accepts = ui.accepts_input(&menu, InventoryInput::DropQuantity);
+    if page_accepts && bindings.just_pressed(Control::Drop, &keys) {
         ui.open_drop(&items, &inventory);
         events.clear();
         return;
     }
-    if ui.drop_is_open() && ui.uses_quantity_picker(&inventory) {
+    if !quantity_accepts {
+        events.clear();
+        return;
+    }
+    if ui.uses_quantity_picker(&inventory) {
         if bindings.just_pressed(Control::MenuLeft, &keys) {
             ui.step(&items, &inventory, -1);
         }
@@ -1196,7 +1259,10 @@ pub(super) fn edit_quantity(
         }
     }
     for event in events.read() {
-        if event.state != ButtonState::Pressed || !ui.drop_is_open() {
+        if event.state != ButtonState::Pressed
+            || !ui.accepts_input(&menu, InventoryInput::DropQuantity)
+            || !ui.drop_is_open()
+        {
             continue;
         }
         let confirms = menu_action_confirms_drop(&bindings, event, ui.editing);
@@ -1282,7 +1348,7 @@ pub(super) fn reconcile_selection(
             .or_else(|| rows().find(|row| Some(row.item()) == item))
             .or_else(|| rows().next());
         if ui.selected != selected {
-            ui.popup = None;
+            ui.close_popup();
             ui.selected = selected;
         }
         if ui.drop_is_open() {

@@ -169,6 +169,21 @@ fn broken_modules_fail_the_whole_catalog_and_name_their_files() {
                 "gone",
             ],
         },
+        Fault {
+            name: "misspelled-condition-field",
+            catalog: QuestCatalog::PATH,
+            edits: &[(
+                QUEST_STORY,
+                Some(
+                    r#"[(id: "hunt", title: "t", summary: "s", completion: "c",
+                    completion_xp: 1, starts_when: [SessionStart], first_objective: "clear",
+                    objectives: [(id: "clear", title: "t", directions: "d",
+                        transitions: [(when: Defeated(placements: ["a", "b"], coutn: 1,
+                            window: Always), to: Complete)])])]"#,
+                ),
+            )],
+            expected: &["quests/waystone_road.quest.ron: ", "coutn"],
+        },
     ];
     for fault in faults {
         let temp = TempDataRoot::copy_shipped(&format!("composition-{}", fault.name));

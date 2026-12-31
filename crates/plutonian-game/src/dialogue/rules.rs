@@ -195,24 +195,23 @@ impl Condition {
     fn holds(&self, context: &DialogueContextRef<'_>) -> bool {
         let journal = context.journal;
         match self {
-            Self::Predicate(predicate) => predicate.holds(journal),
-            Self::QuestActive(quest) => QuestPredicate::QuestActive(*quest).holds(journal),
-            Self::QuestComplete(quest) => QuestPredicate::QuestCompleted(*quest).holds(journal),
+            Self::Predicate(predicate) => journal.holds(predicate),
+            Self::QuestActive(quest) => journal.holds(&QuestPredicate::QuestActive(*quest)),
+            Self::QuestComplete(quest) => journal.holds(&QuestPredicate::QuestCompleted(*quest)),
             Self::CanStart { quest, action } => journal.can_start(*quest, *action),
             Self::Expects(action) => journal.expects(*action),
             Self::CanStartOnFact { quest, fact } => journal.can_start_on_fact(*quest, *fact),
             Self::ExpectsFact(fact) => journal.expects_fact(*fact),
-            Self::Occurred(action) => QuestPredicate::Occurred(*action).holds(journal),
-            Self::Remembered(event) => QuestPredicate::Remembered(*event).holds(journal),
-            Self::HasFact(fact) => QuestPredicate::HasFact(*fact).holds(journal),
+            Self::Occurred(action) => journal.holds(&QuestPredicate::Occurred(*action)),
+            Self::Remembered(event) => journal.holds(&QuestPredicate::Remembered(*event)),
+            Self::HasFact(fact) => journal.holds(&QuestPredicate::HasFact(*fact)),
             Self::LocationDiscovered(location) => {
-                QuestPredicate::LocationDiscovered(*location).holds(journal)
+                journal.holds(&QuestPredicate::LocationDiscovered(*location))
             }
-            Self::Defeated { quest, objective } => QuestPredicate::Defeated {
+            Self::Defeated { quest, objective } => journal.holds(&QuestPredicate::Defeated {
                 quest: *quest,
                 objective: objective.clone(),
-            }
-            .holds(journal),
+            }),
             Self::BeaconPowered => journal.beacon_powered(),
             Self::HasItem { item, count } => context.inventory.count(*item) >= *count,
             Self::UniqueItemIssued(item) => journal.is_unique_item_issued(*item),

@@ -2,6 +2,7 @@
 
 mod catalogs;
 mod data_root;
+mod quests;
 mod skills;
 
 pub use catalogs::{
@@ -12,6 +13,7 @@ pub use catalogs::{
 pub use data_root::{
     TempDataRoot, append_entry, copy_tree, read_shipped, read_shipped_text, shipped_data_root,
 };
+pub use quests::{defeat_fixture_quest, graph_objective, graph_quest, graph_transition};
 pub use skills::{
     SkillBuilder, SkillsBuilder, test_conditional_modifier, test_modifier, test_requirement,
     test_skill_mut, test_skills,

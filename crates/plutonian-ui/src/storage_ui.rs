@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 
-use avian3d::prelude::SpatialQuery;
 use bevy::{
     ecs::schedule::ApplyDeferred, input::mouse::AccumulatedMouseScroll,
     picking::hover::PickingInteraction, prelude::*, ui::RelativeCursorPosition,
@@ -19,16 +18,15 @@ use plutonian_game::{
     GameState,
     content::Items,
     controls::{Control, Keybinds, binding_labels},
-    interaction::{ActiveChest, ActiveRack, INTERACT_HEIGHT, INTERACT_RANGE, unobstructed},
+    interaction::{ActiveChest, ActiveRack},
     inventory::format_weight_kg,
     inventory::{Inventory, InventoryKey, ItemKind},
-    player::{Player, PlayerRead},
+    player::PlayerRead,
     storage::{
         ChestId, ChestMove, ChestStorage, RackMove, StorageDestination, StorageError,
-        StorageTransfer, StorageTransferResolved, TransferAmount, WeaponRack, WeaponRackStorage,
-        resolve_active_destination,
+        StorageSystems, StorageTransfer, StorageTransferResolved, TransferAmount, WeaponRack,
+        WeaponRackStorage, resolve_active_destination,
     },
-    world::AreaId,
 };
 
 pub struct StorageUiPlugin;
@@ -232,7 +230,15 @@ impl Plugin for StorageUiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<StorageUiState>()
             .add_observer(show_storage_transfer_result)
-            .add_systems(OnEnter(GameState::Storage), (reset_selection, open).chain())
+            .add_systems(
+                OnEnter(GameState::Storage),
+                (reset_selection, open)
+                    .chain()
+                    .after(StorageSystems::ValidateAccess)
+                    .run_if(|next: Res<NextState<GameState>>| {
+                        matches!(*next, NextState::Unchanged)
+                    }),
+            )
             .add_systems(
                 Update,
                 (
@@ -330,42 +336,8 @@ fn reset_selection(
     ui.reconcile_selection(&chest_rows, &backpack_rows);
 }
 
-fn open(
-    active: Res<ActiveChest>,
-    active_rack: Res<ActiveRack>,
-    bindings: Res<Keybinds>,
-    players: Query<(Entity, &Player, &Transform)>,
-    chests: Query<(&ChestId, &Transform)>,
-    chest_markers: Query<&ChestId>,
-    racks: Query<&Transform, With<WeaponRack>>,
-    rack_markers: Query<(), With<WeaponRack>>,
-    spatial: SpatialQuery,
-    mut next: ResMut<NextState<GameState>>,
-    mut commands: Commands,
-) {
-    let in_reach = |entity: Entity, position: &Transform| {
-        let (player_entity, player, transform) = players.single().ok()?;
-        let origin = transform.translation + Vec3::Y * INTERACT_HEIGHT;
-        let delta = position.translation - origin;
-        let distance = delta.length();
-        (player.area == AreaId::NivalisBasin
-            && distance < INTERACT_RANGE
-            && unobstructed(&spatial, origin, delta, distance, player_entity, entity))
-        .then_some(())
-    };
-    let destination =
-        resolve_active_destination(active.0, active_rack.0, &chest_markers, &rack_markers).filter(
-            |destination| match *destination {
-                StorageDestination::Chest { entity, .. } => chests
-                    .get(entity)
-                    .is_ok_and(|(_, position)| in_reach(entity, position).is_some()),
-                StorageDestination::Rack { entity } => racks
-                    .get(entity)
-                    .is_ok_and(|position| in_reach(entity, position).is_some()),
-            },
-        );
-    let Some(destination) = destination else {
-        next.set(GameState::Playing);
+fn open(ui: Res<StorageUiState>, bindings: Res<Keybinds>, mut commands: Commands) {
+    let Some(destination) = ui.destination else {
         return;
     };
     commands
@@ -1138,6 +1110,7 @@ mod tests {
     }
 
     use plutonian_game::interaction::pointer_click;
+    use plutonian_game::interaction::{INTERACT_HEIGHT, INTERACT_RANGE};
     use plutonian_game::player::PlayerWorldExt as _;
     use plutonian_game::storage::{ChestId, ChestStorage};
 
@@ -1147,6 +1120,31 @@ mod tests {
         });
         plutonian_game::test_app::finish_app(&mut app, 3);
         app
+    }
+
+    #[test]
+    fn rejected_storage_entry_does_not_create_a_panel() {
+        let mut app = storage_test_app();
+        let chest = app
+            .world_mut()
+            .spawn((
+                ChestId::Lamp,
+                Transform::from_xyz(INTERACT_RANGE, INTERACT_HEIGHT, 0.0),
+            ))
+            .id();
+        app.world_mut().resource_mut::<ActiveChest>().0 = Some(chest);
+        app.world_mut()
+            .resource_mut::<NextState<GameState>>()
+            .set(GameState::Storage);
+        app.update();
+        app.update();
+
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::Playing
+        );
+        let world = app.world_mut();
+        assert!(world.query::<&StorageAction>().iter(world).next().is_none());
     }
 
     #[test]

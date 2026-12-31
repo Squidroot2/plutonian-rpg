@@ -1,6 +1,7 @@
 pub use plutonian_content::ChestId;
 use std::collections::BTreeMap;
 
+use avian3d::prelude::SpatialQuery;
 use bevy::{gltf::Gltf, prelude::*};
 use strum::VariantArray;
 
@@ -8,13 +9,18 @@ use super::transfer::{transfer_chest, transfer_rack};
 use crate::GameState;
 use crate::{
     content::Items,
-    interaction::{ActiveChest, ActiveRack},
+    interaction::{ActiveChest, ActiveRack, INTERACT_HEIGHT, INTERACT_RANGE, unobstructed},
     inventory::{Inventory, ItemKind},
     loading::{GameAssets, PendingScene, scene_ready},
-    player::PlayerWrite,
+    player::{Player, PlayerWrite},
     storage::{StorageDestination, StorageTransfer, StorageTransferResolved},
-    world::{SessionEntity, SpawnAreaContent, WorldLayout},
+    world::{AreaId, SessionEntity, SpawnAreaContent, WorldLayout},
 };
+
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum StorageSystems {
+    ValidateAccess,
+}
 
 pub struct StoragePlugin;
 
@@ -24,7 +30,10 @@ impl Plugin for StoragePlugin {
             .init_resource::<WeaponRackStorage>()
             .add_observer(spawn_chests)
             .add_observer(apply_storage_transfer)
-            .add_systems(OnEnter(GameState::Storage), validate_storage_destination)
+            .add_systems(
+                OnEnter(GameState::Storage),
+                validate_storage_destination.in_set(StorageSystems::ValidateAccess),
+            )
             .add_systems(OnExit(GameState::Storage), clear_storage_destination)
             .add_systems(Update, sync_rack_display);
     }
@@ -50,14 +59,55 @@ pub fn resolve_active_destination(
     }
 }
 
+fn resolve_accessible_destination(
+    active_chest: Option<Entity>,
+    active_rack: Option<Entity>,
+    chests: &Query<&ChestId>,
+    racks: &Query<(), With<WeaponRack>>,
+    destinations: &Query<&Transform, Or<(With<ChestId>, With<WeaponRack>)>>,
+    players: &Query<(Entity, &Player, &Transform)>,
+    spatial: &SpatialQuery,
+) -> Option<StorageDestination> {
+    let destination = resolve_active_destination(active_chest, active_rack, chests, racks)?;
+    let Ok((player_entity, player, player_transform)) = players.single() else {
+        return None;
+    };
+    if player.area != AreaId::NivalisBasin {
+        return None;
+    }
+    let entity = match destination {
+        StorageDestination::Chest { entity, .. } | StorageDestination::Rack { entity } => entity,
+    };
+    let position = destinations.get(entity).ok()?;
+    let origin = player_transform.translation + Vec3::Y * INTERACT_HEIGHT;
+    let delta = position.translation - origin;
+    let distance = delta.length();
+    (distance < INTERACT_RANGE
+        && unobstructed(spatial, origin, delta, distance, player_entity, entity))
+    .then_some(destination)
+}
+
 fn validate_storage_destination(
     active_chest: Res<ActiveChest>,
     active_rack: Res<ActiveRack>,
     chests: Query<&ChestId>,
     racks: Query<(), With<WeaponRack>>,
+    destinations: Query<&Transform, Or<(With<ChestId>, With<WeaponRack>)>>,
+    players: Query<(Entity, &Player, &Transform)>,
+    spatial: SpatialQuery,
     mut next: ResMut<NextState<GameState>>,
 ) {
-    if resolve_active_destination(active_chest.0, active_rack.0, &chests, &racks).is_none() {
+    if resolve_accessible_destination(
+        active_chest.0,
+        active_rack.0,
+        &chests,
+        &racks,
+        &destinations,
+        &players,
+        &spatial,
+    )
+    .is_none()
+    {
         next.set(GameState::Playing);
     }
 }
@@ -78,6 +128,9 @@ fn apply_storage_transfer(
     active_rack: Res<ActiveRack>,
     chests: Query<&ChestId>,
     racks: Query<(), With<WeaponRack>>,
+    destinations: Query<&Transform, Or<(With<ChestId>, With<WeaponRack>)>>,
+    players: Query<(Entity, &Player, &Transform)>,
+    spatial: SpatialQuery,
     items: Res<Items>,
     mut chests_storage: ResMut<ChestStorage>,
     mut rack_storage: ResMut<WeaponRackStorage>,
@@ -87,9 +140,15 @@ fn apply_storage_transfer(
     if *state.get() != GameState::Storage || !matches!(*next, NextState::Unchanged) {
         return;
     }
-    let Some(destination) =
-        resolve_active_destination(active_chest.0, active_rack.0, &chests, &racks)
-    else {
+    let Some(destination) = resolve_accessible_destination(
+        active_chest.0,
+        active_rack.0,
+        &chests,
+        &racks,
+        &destinations,
+        &players,
+        &spatial,
+    ) else {
         next.set(GameState::Playing);
         return;
     };
@@ -335,13 +394,15 @@ fn spawn_chests(event: On<SpawnAreaContent>, layout: Res<WorldLayout>, mut comma
 mod tests {
     use super::*;
     use crate::content::test_items;
+    use avian3d::prelude::{Collider, RigidBody};
 
     use crate::{
         GameState,
-        interaction::{InteractionTarget, Nearby},
+        interaction::{INTERACT_RANGE, InteractionTarget, Nearby},
         inventory::InventoryKey,
-        player::PlayerWorldExt as _,
+        player::{Player, PlayerWorldExt as _},
         storage::{ChestMove, RackMove, StorageError, TransferAmount},
+        world::AreaId,
     };
 
     #[derive(Resource, Default)]
@@ -422,6 +483,96 @@ mod tests {
             assert!(backpack.add(ItemKind::FieldSpear, 1, items));
         }
         (app, lamp, gear, rack)
+    }
+
+    #[derive(Clone, Copy)]
+    enum TestDestination {
+        Chest,
+        Rack,
+    }
+
+    impl TestDestination {
+        fn entity(self, chest: Entity, rack: Entity) -> Entity {
+            match self {
+                Self::Chest => chest,
+                Self::Rack => rack,
+            }
+        }
+
+        fn interaction(self) -> InteractionTarget {
+            match self {
+                Self::Chest => InteractionTarget::Chest(ChestId::Lamp),
+                Self::Rack => InteractionTarget::WeaponRack,
+            }
+        }
+
+        fn set_active(self, app: &mut App, entity: Entity) {
+            app.world_mut().resource_mut::<ActiveChest>().0 =
+                matches!(self, Self::Chest).then_some(entity);
+            app.world_mut().resource_mut::<ActiveRack>().0 =
+                matches!(self, Self::Rack).then_some(entity);
+        }
+
+        fn deposit(self, app: &App, entity: Entity) -> StorageTransfer {
+            match self {
+                Self::Chest => chest_deposit(
+                    entity,
+                    ChestId::Lamp,
+                    ItemKind::Battery,
+                    item_key(app, ItemKind::Battery),
+                ),
+                Self::Rack => StorageTransfer::Rack {
+                    entity,
+                    operation: RackMove::Deposit {
+                        key: item_key(app, ItemKind::FieldSpear),
+                        item: ItemKind::FieldSpear,
+                    },
+                },
+            }
+        }
+    }
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum AccessFailure {
+        WrongArea,
+        RangeBoundary,
+        Blocked,
+    }
+
+    fn make_inaccessible(app: &mut App, entity: Entity, failure: AccessFailure) -> Option<Entity> {
+        let player_entity = app.world().player_entity();
+        let world = app.world_mut();
+        world.actor_data_mut::<Player>().area = AreaId::NivalisBasin;
+        world
+            .get_mut::<Transform>(player_entity)
+            .expect("player transform")
+            .translation = Vec3::ZERO;
+        let position = match failure {
+            AccessFailure::WrongArea | AccessFailure::Blocked => {
+                Vec3::new(0.0, INTERACT_HEIGHT, -2.0)
+            }
+            AccessFailure::RangeBoundary => Vec3::new(INTERACT_RANGE, INTERACT_HEIGHT, 0.0),
+        };
+        world
+            .get_mut::<Transform>(entity)
+            .expect("destination transform")
+            .translation = position;
+        match failure {
+            AccessFailure::WrongArea => {
+                world.actor_data_mut::<Player>().area = AreaId::ClaraAbbey;
+                None
+            }
+            AccessFailure::RangeBoundary => None,
+            AccessFailure::Blocked => Some(
+                world
+                    .spawn((
+                        RigidBody::Static,
+                        Collider::cuboid(1.0, 1.0, 0.2),
+                        Transform::from_xyz(0.0, INTERACT_HEIGHT, -1.0),
+                    ))
+                    .id(),
+            ),
+        }
     }
 
     fn item_key(app: &App, item: ItemKind) -> InventoryKey {
@@ -661,6 +812,143 @@ mod tests {
         );
         assert!(app.world().resource::<ActiveChest>().0.is_none());
         assert!(app.world().resource::<ActiveRack>().0.is_none());
+    }
+
+    #[test]
+    fn storage_entry_rejects_inaccessible_chests_and_racks() {
+        for (destination, failure) in [
+            (TestDestination::Chest, AccessFailure::WrongArea),
+            (TestDestination::Rack, AccessFailure::RangeBoundary),
+            (TestDestination::Chest, AccessFailure::Blocked),
+        ] {
+            let (mut app, chest, _, rack) = storage_fixture();
+            let entity = destination.entity(chest, rack);
+            let blocker = make_inaccessible(&mut app, entity, failure);
+            destination.set_active(&mut app, entity);
+            if blocker.is_some() {
+                crate::interaction::test_support::settle(&mut app);
+            }
+            app.world_mut()
+                .resource_mut::<NextState<GameState>>()
+                .set(GameState::Storage);
+            crate::interaction::test_support::settle(&mut app);
+
+            assert_eq!(
+                *app.world().resource::<State<GameState>>().get(),
+                GameState::Playing
+            );
+            assert!(app.world().resource::<ActiveChest>().0.is_none());
+            assert!(app.world().resource::<ActiveRack>().0.is_none());
+            assert_eq!(resolved_count(&app), 0);
+        }
+    }
+
+    #[test]
+    fn storage_transfers_require_live_access_and_reopen_after_access_returns() {
+        for (destination, failure) in [
+            (TestDestination::Rack, AccessFailure::WrongArea),
+            (TestDestination::Chest, AccessFailure::RangeBoundary),
+            (TestDestination::Rack, AccessFailure::Blocked),
+        ] {
+            let (mut app, chest, _, rack) = storage_fixture();
+            let entity = destination.entity(chest, rack);
+            if matches!(destination, TestDestination::Rack) {
+                assert!(
+                    app.world_mut()
+                        .resource_mut::<WeaponRackStorage>()
+                        .deposit(ItemKind::MethaneMusket, true)
+                );
+            }
+            open_target(&mut app, entity, destination.interaction());
+            let blocker = make_inaccessible(&mut app, entity, failure);
+            if blocker.is_some() {
+                crate::interaction::test_support::settle(&mut app);
+            }
+            let transfer_request = destination.deposit(&app, entity);
+            let prior_resolved = resolved_count(&app);
+            request(&mut app, transfer_request);
+
+            assert!(matches!(
+                app.world().resource::<NextState<GameState>>(),
+                NextState::Pending(GameState::Playing)
+            ));
+            assert_eq!(resolved_count(&app), prior_resolved);
+            assert_eq!(
+                app.world()
+                    .actor_data::<Inventory>()
+                    .count(match destination {
+                        TestDestination::Chest => ItemKind::Battery,
+                        TestDestination::Rack => ItemKind::FieldSpear,
+                    }),
+                1
+            );
+            match destination {
+                TestDestination::Chest => assert_eq!(
+                    app.world()
+                        .resource::<ChestStorage>()
+                        .get(ChestId::Lamp)
+                        .count(ItemKind::Battery),
+                    0
+                ),
+                TestDestination::Rack => {
+                    let storage = app.world().resource::<WeaponRackStorage>();
+                    assert_eq!(storage.get(0), Some((ItemKind::MethaneMusket, true)));
+                    assert_eq!(storage.get(1), None);
+                }
+            }
+            exit_storage(&mut app);
+
+            if failure == AccessFailure::Blocked {
+                let blocker = blocker.expect("blocked case creates a collider");
+                app.world_mut().despawn(blocker);
+                app.world_mut().actor_data_mut::<Player>().area = AreaId::NivalisBasin;
+                crate::interaction::test_support::settle(&mut app);
+                for other in [chest, rack].into_iter().filter(|other| *other != entity) {
+                    app.world_mut()
+                        .get_mut::<Transform>(other)
+                        .expect("other destination transform")
+                        .translation = Vec3::splat(100.0);
+                }
+                open_target(&mut app, entity, destination.interaction());
+                let prior_resolved = resolved_count(&app);
+                let transfer_request = destination.deposit(&app, entity);
+                request(&mut app, transfer_request);
+                assert_eq!(resolved_count(&app), prior_resolved + 1);
+                match destination {
+                    TestDestination::Chest => {
+                        assert_eq!(
+                            app.world()
+                                .actor_data::<Inventory>()
+                                .count(ItemKind::Battery),
+                            0
+                        );
+                        assert_eq!(
+                            app.world()
+                                .resource::<ChestStorage>()
+                                .get(ChestId::Lamp)
+                                .count(ItemKind::Battery),
+                            1
+                        );
+                    }
+                    TestDestination::Rack => {
+                        assert_eq!(
+                            app.world()
+                                .actor_data::<Inventory>()
+                                .count(ItemKind::FieldSpear),
+                            0
+                        );
+                        assert_eq!(
+                            app.world().resource::<WeaponRackStorage>().get(0),
+                            Some((ItemKind::MethaneMusket, true))
+                        );
+                        assert_eq!(
+                            app.world().resource::<WeaponRackStorage>().get(1),
+                            Some((ItemKind::FieldSpear, false))
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]
