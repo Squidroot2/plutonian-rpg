@@ -10,7 +10,6 @@ use super::{
 
 #[cfg(test)]
 pub(crate) use super::shops::build_merchant;
-pub use crate::world_rules::{WorldBehavior, WorldRuleId, WorldRules};
 use crate::{
     GameState,
     dialogue::DialogueCatalog,
@@ -32,7 +31,6 @@ pub use npcs::npc_loadout;
 pub(crate) use npcs::{npc_hit_behaviors, npc_merchant};
 pub use placements::{CollectedPickups, PlacedPickup};
 pub(crate) use placements::{clear_sleep_mask, renew_encounters, starter_stock};
-pub(crate) use plutonian_content::catalog_id;
 use plutonian_content::parse_ron;
 pub use plutonian_content::{
     ActorCapability, ActorKind, ActorRanks, AreaBackdropDefinition, AreaDefinition, AreaId,
@@ -73,6 +71,7 @@ pub(crate) use plutonian_content::{
     MIN_MODIFIER_PERCENT, ModifierGroupDefinition, weapon_attack_kind,
 };
 pub(crate) use plutonian_content::{RangedDetails, WeaponStats};
+pub use plutonian_content::{WorldBehavior, WorldRuleId, WorldRules};
 use std::{io, marker::PhantomData, time::Instant};
 
 /// Maximum time allowed for the gameplay catalogs to finish loading during boot.

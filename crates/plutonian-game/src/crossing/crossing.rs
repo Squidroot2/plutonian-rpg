@@ -20,12 +20,12 @@ pub(crate) use caravan::{spawn_npc_placements, tovan_merchant};
 
 use crate::{
     GameState,
+    content::WorldRules,
     dialogue::NoticeId,
     interaction::ReadableNotice,
     loading::{GameAssets, PendingScene, scene_ready, spawn_static_scenes},
     quest::QuestJournal,
     world::{AreaId, SessionEntity, SpawnAreaContent},
-    world_rules::WorldRules,
 };
 use avian3d::prelude::*;
 use bevy::{gltf::Gltf, prelude::*};
@@ -272,7 +272,7 @@ pub(crate) fn sync_auditor_door(
         return;
     }
     let desired = match rules.auditor_door_rule() {
-        Some(rule) if rule.holds(&journal) => auditor_door_open(),
+        Some(rule) if journal.holds(rule.when()) => auditor_door_open(),
         _ => auditor_door_closed(),
     };
     for mut door in &mut doors {

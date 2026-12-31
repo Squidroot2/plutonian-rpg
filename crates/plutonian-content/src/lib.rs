@@ -50,6 +50,7 @@ mod skills;
 mod statuses;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
+mod world_rules;
 
 pub use appearance::{
     AppearanceChoices, AppearancePiece, BARE_MARKING_FIT, BodyBuild, GROWTH_FACET_MATERIAL,
@@ -155,6 +156,8 @@ pub use statuses::{
     StatusReapplicationPolicy, StatusRecipient, StatusStrength, StatusTriggerEvent, StatusUnit,
     Statuses, weapon_attack_kind,
 };
+
+pub use world_rules::{WorldBehavior, WorldRuleDefinition, WorldRuleId, WorldRules};
 
 /// What [`catalog_id!`] expands to; not part of the API.
 #[doc(hidden)]

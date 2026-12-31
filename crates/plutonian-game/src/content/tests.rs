@@ -110,8 +110,10 @@ fn each_catalog_selection_reads_and_checks_only_its_stages() {
         .expect("dialogue catalog removes");
     std::fs::write(save_temp.path().join("quests/catalog.quest.ron"), "(")
         .expect("corrupt quest catalog writes");
+    std::fs::write(save_temp.path().join("world/catalog.world.ron"), "(")
+        .expect("corrupt world rule catalog writes");
     load_catalogs(save_temp.path(), CatalogSelection::SAVE)
-        .expect("save catalog loading ignores missing dialogue and invalid quests");
+        .expect("save catalog loading ignores missing dialogue, invalid quests and world rules");
     let fixture_error = load_catalogs(save_temp.path(), CatalogSelection::FIXTURE)
         .err()
         .expect("fixture creation reads quests")
@@ -157,10 +159,11 @@ fn each_catalog_selection_reads_and_checks_only_its_stages() {
         "dialogue/catalog.dialogue.ron",
         "skills/catalog.skill.ron",
         "statuses/catalog.status.ron",
-        "world/catalog.world.ron",
     ] {
         std::fs::remove_file(sim_temp.path().join(unread)).expect("unread catalog removes");
     }
+    std::fs::write(sim_temp.path().join("world/catalog.world.ron"), "(")
+        .expect("corrupt world rule catalog writes");
     let sim_catalogs = load_catalogs(sim_temp.path(), CatalogSelection::SIM)
         .expect("sim catalog loading ignores dialogue, skills, statuses and world rules");
     assert!(sim_catalogs.world_rules.is_none());
