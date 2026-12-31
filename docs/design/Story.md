@@ -197,10 +197,12 @@ and the broader significance of the Relay remain unresolved in Nivalis Basin,
 carried by an established rhythm:
 walk the ice, return, and debrief the auditor on what walked with you.
 
-The sequence through the inn debrief is currently authored in the
+The main quest through Clara Abbey, including the missing Fellow's branching lead
+and the auditor's debrief, is currently authored in the
 [quest catalog](../../data/quests/catalog.quest.ron) and
 [dialogue catalog](../../data/dialogue/catalog.dialogue.ron),
-while the monastery chapter, the order's side questline, the methane mine,
-and the Trapper's camp / Clan snare site chapter are planned next
+alongside the order's Novice lessons.
+The lead beyond the abbey awaits the methane mine chapter;
+the mine and the Trapper's camp / Clan snare site chapter are planned
 (the ridge it takes place on can already be explored);
 see [Quests](quests.md) for runtime behavior.
