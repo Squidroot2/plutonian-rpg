@@ -118,11 +118,11 @@
                         (
                             id: "relay_switch",
                             when: [Expects(OpenedArchiveGate)],
-                            text: "Go north from the entry vestibule to the junction and follow the amber lamps east. The maintenance switch on the plinth opens the archive gate.",
+                            text: "Descend the ramp to the concourse and follow the amber conduits east through the lower generator vault. The maintenance switch on the control deck opens both the archive gate and the service return.",
                         ),
                         (
                             id: "relay_survey_log",
-                            text: "Follow the blue lamps north from the junction and go through the raised gate. The first survey log is on a pedestal in front of the wall map.",
+                            text: "Return west through the service corridor to the concourse, then go north through the raised archive gate. The first survey log rests on the central dais in front of the wall map.",
                         ),
                     ]),
                 ),
@@ -707,6 +707,22 @@
             text: "SURVEY LOG / THE FIRST WATCH\n\nBefore there was a Nivalis, there was this room. We put the first lamps on the ice so the survey crews could find their way back in the long dark.\n\nThe beacon above us still sends the same signal. Its first meaning was simple. There is shelter here.",
         ),
         (
+            id: old_relay_airlock_slate,
+            text: "AIRLOCK DUTY SLATE\n\nFollow the amber floor main east through the conduit run and generator vault to reach the control deck interlock. Both the archive gate and the north service return stay sealed until the switch resets.\n\nCrew quarters lie west off the concourse. Log any shifting along the north bulkhead — the shelf ice has been pressing hard against the bracing.",
+        ),
+        (
+            id: old_relay_watch_ledger,
+            text: "CREW WATCH LEDGER\n\nShift log, first survey teams:\n\nCarried three lamps out past the ridge marker. Watch sighted four returning along the horizon before the outer cairn, three when the hatch closed.\n\nNo fourth crew signed the slate. Recount on the next crossing.",
+        ),
+        (
+            id: old_relay_maintenance_log,
+            text: "SUBSTATION MAINTENANCE LOG\n\nThe control deck breaker drives both the archive gate and the north service return interlock together so a technician can step straight back to the concourse.\n\nNote: the last tremor sheared the east conduit run down in the generator vault. Keep the main lines clear until replacement couplings arrive from Gelida.",
+        ),
+        (
+            id: old_relay_calibration_note,
+            text: "ARCHIVE CALIBRATION NOTE\n\nRepeated return echo logged past the southern Flats margin. Distance holds steady between pings regardless of sweep speed.\n\nSeparately, pale fungal threads have pushed through the cracked east geothermal conduit. Leave the samples sealed until the next crew rotates in.",
+        ),
+        (
             id: old_relay_hatch_markings,
             text: "HATCH MARKINGS\n\nSurvey ticks are cut into the rim, brightest where the beacon light strikes them. The seal was keyed to the crossing light, not to any lock in the iron.",
         ),
@@ -716,7 +732,7 @@
         ),
         (
             id: old_relay_archive_gate_open,
-            text: "The archive gate is open.",
+            text: "The archive gate and service interlock are open.",
         ),
         (
             id: passage_obstructed,

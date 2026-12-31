@@ -1303,10 +1303,12 @@ fn assert_pickup_on_area_ground(
     const FLOOR_TOLERANCE_M: f32 = 1.0;
 
     if area == AreaId::OldRelay {
-        let floor = crate::content::world_point(areas, AreaId::OldRelay, Vec3::ZERO).y;
+        let origin = crate::content::world_point(areas, AreaId::OldRelay, Vec3::ZERO);
         assert!(
-            (floor - FLOOR_TOLERANCE_M..=floor + FLOOR_TOLERANCE_M).contains(&position.y),
-            "{id} must rest on the Old Relay floor: grounded height {}",
+            (origin.y + crate::dungeon::LOWER_FLOOR_Y_LOCAL - FLOOR_TOLERANCE_M
+                ..=origin.y + crate::dungeon::UPPER_FLOOR_Y_LOCAL + FLOOR_TOLERANCE_M)
+                .contains(&position.y),
+            "{id} must rest on an Old Relay floor: grounded height {}",
             position.y
         );
     } else if area == AreaId::WormNest {

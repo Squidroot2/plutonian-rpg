@@ -73,7 +73,8 @@ Encounter layouts live in `data/world/catalog.placement.ron` and reinforce each 
 
 - **Nivalis Basin and trail:** ice worms shelter toward the escarpments so the marked waystone road stays safe,
   while a dense pack behind a western ridge guards a high-risk scout cache.
-- **Old Relay:** mixes a worm, a roach, and an optional archive Hushcap beside a conduit.
+- **Old Relay:** spreads roaches, worms, and two Hushcaps
+  across the concourse, lower generator vault, west ice breach, and archive conduit.
 - **Hushcap Caverns:** pairs rooted Hushcaps with worms and roaches across three chambers
   with rock formations for ranged cover.
 - **Listening Flats cave:** houses a disposable colony of ceiling-roosting Sawjaws

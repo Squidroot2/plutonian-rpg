@@ -88,17 +88,17 @@
             (
                 id: "open_gate",
                 title: "Open the archive gate",
-                directions: "If you're in Nivalis Basin, reenter through the round hatch northwest of the beacon tower. From the vestibule, head north to the junction and follow the amber floor lights east. The maintenance switch is on the plinth against the far wall.",
+                directions: "If you're in Nivalis Basin, reenter through the round hatch northwest of the beacon tower. Descend the ramp to the concourse and follow the amber conduits east through the conduit corridor and lower generator vault. Climb back up to the control deck overlooking the turbines and pull the maintenance switch on the plinth.",
                 transitions: [(when: Action(OpenedArchiveGate), to: Objective("read_log"))],
             ),
             (
                 id: "read_log",
                 title: "Read the archive survey log",
-                directions: "Return west to the junction, then head north through the raised gate between the blue lights. The survey log is on the central pedestal in front of the wall map. If you're in Nivalis Basin, reenter through the round hatch northwest of the beacon tower.",
+                directions: "Take the unlocked north service return west from the control deck back to the concourse, then head north through the raised archive gate between the blue lights. Climb the ramp onto the central survey dais in front of the wall map to read the survey log. If you're in Nivalis Basin, reenter through the round hatch northwest of the beacon tower.",
                 transitions: [(when: Action(ReadSurveyLog), to: Complete)],
             ),
         ],
-        completion: "The first survey log records how the beacon once guided survey crews to shelter. Head south through the archive gate and junction to the round hatch in the entry vestibule, then tell Nemi you saw a mushroom creature in the archive.",
+        completion: "The first survey log records how the beacon once guided survey crews to shelter. Head south through the archive gate, concourse, and ramp to the round hatch in the entry vestibule, then tell Nemi you saw a mushroom creature in the archive.",
     ),
     (
         id: "rest_before_the_relay",

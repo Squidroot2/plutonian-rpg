@@ -12,25 +12,53 @@ use bevy::{
     app::AppExit, ecs::system::SystemParam, prelude::*, render::view::screenshot::Screenshot,
 };
 
-const SHOTS: [(&str, Vec3, Vec3, f32, f32); 3] = [
+const SHOTS: [(&str, Vec3, Vec3, f32, f32); 7] = [
     (
         "relay-vestibule.png",
-        Vec3::new(0.0, 2.0, -2.5),
-        Vec3::new(0.0, 1.5, -14.0),
+        Vec3::new(0.0, 1.5, -4.5),
+        Vec3::new(0.0, -0.4, -22.0),
         0.16,
         3.5,
     ),
     (
+        "relay-concourse.png",
+        Vec3::new(0.0, -0.4, -17.5),
+        Vec3::new(0.0, 1.0, -35.0),
+        0.16,
+        3.6,
+    ),
+    (
+        "relay-quarters.png",
+        Vec3::new(-13.0, -0.4, -22.5),
+        Vec3::new(-21.0, -0.8, -23.0),
+        0.16,
+        3.4,
+    ),
+    (
+        "relay-breach.png",
+        Vec3::new(-18.5, -0.4, -31.5),
+        Vec3::new(-22.5, -0.5, -43.5),
+        0.16,
+        3.6,
+    ),
+    (
+        "relay-generator.png",
+        Vec3::new(31.5, -2.0, -19.5),
+        Vec3::new(37.5, -0.5, -32.0),
+        0.16,
+        3.6,
+    ),
+    (
         "relay-maintenance.png",
-        Vec3::new(3.5, 2.0, -10.5),
-        Vec3::new(9.8, 1.2, -10.75),
+        Vec3::new(24.8, -0.4, -30.0),
+        Vec3::new(33.0, -1.4, -30.0),
         0.16,
         3.4,
     ),
     (
         "relay-archive.png",
-        Vec3::new(0.0, 2.0, -21.0),
-        Vec3::new(0.0, 1.5, -27.5),
+        Vec3::new(0.0, -0.4, -44.0),
+        Vec3::new(0.0, 1.2, -63.0),
         0.16,
         3.6,
     ),

@@ -31,5 +31,11 @@
         (id: "clara_outer_shelf", label: "THE OUTER SHELF", area: "clara_abbey", bounds: Box(min: (-80.0, 683.0), max: (-35.0, 810.0))),
         (id: "trapper_approach", label: "THE BROKEN APPROACH", area: "trapper_ridge", bounds: Box(min: (-60.0, 420.0), max: (82.0, 492.0))),
         (id: "snare_basin", label: "THE SNARE BASIN", area: "trapper_ridge", bounds: Box(min: (110.0, 490.0), max: (175.0, 565.0))),
+        (id: "relay_archive", label: "RELAY ARCHIVE", area: "old_relay", bounds: Box(min: (-12.0, -74.0), max: (12.0, -49.0))),
+        (id: "relay_generator", label: "GENERATOR VAULT", area: "old_relay", bounds: Box(min: (29.5, -47.0), max: (43.0, -24.5))),
+        (id: "relay_maintenance", label: "MAINTENANCE WING", area: "old_relay", bounds: Box(min: (11.0, -47.0), max: (30.0, -25.5))),
+        (id: "relay_ice_breach", label: "WEST ICE BREACH", area: "old_relay", bounds: Box(min: (-29.0, -55.0), max: (-12.0, -37.0))),
+        (id: "relay_crew_quarters", label: "SURVEY QUARTERS", area: "old_relay", bounds: Box(min: (-26.0, -37.0), max: (-11.0, -24.5))),
+        (id: "relay_concourse", label: "RELAY CONCOURSE", area: "old_relay", bounds: Box(min: (-11.5, -49.0), max: (11.5, -22.5))),
     ],
 )

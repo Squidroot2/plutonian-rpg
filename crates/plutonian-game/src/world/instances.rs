@@ -414,6 +414,12 @@ mod tests {
             .add_observer(spawn_area_point_lights);
 
         let area = AreaId::OldRelay;
+        let expected = app
+            .world()
+            .resource::<crate::content::Areas>()
+            .expect(area)
+            .point_lights
+            .len();
         let first_instance = app
             .world_mut()
             .spawn((AreaInstance::for_test(area), AreaMembers::default()))
@@ -426,7 +432,7 @@ mod tests {
         });
         app.world_mut().flush();
         app.world_mut().remove_resource::<BuildingArea>();
-        assert_eq!(owned_light_count(app.world_mut(), first_instance), 7);
+        assert_eq!(owned_light_count(app.world_mut(), first_instance), expected);
 
         remove_area(app.world_mut(), first_instance);
         assert_eq!(point_light_count(app.world_mut()), 0);
@@ -443,8 +449,11 @@ mod tests {
         });
         app.world_mut().flush();
         app.world_mut().remove_resource::<BuildingArea>();
-        assert_eq!(owned_light_count(app.world_mut(), restored_instance), 7);
-        assert_eq!(point_light_count(app.world_mut()), 7);
+        assert_eq!(
+            owned_light_count(app.world_mut(), restored_instance),
+            expected
+        );
+        assert_eq!(point_light_count(app.world_mut()), expected);
     }
 
     fn owned_light_count(world: &mut World, instance: Entity) -> usize {
