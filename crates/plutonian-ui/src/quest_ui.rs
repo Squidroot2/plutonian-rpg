@@ -1,12 +1,14 @@
 use crate::{
     menu_ui::{
-        BUTTON, MENU_IDLE_BORDER, MENU_SELECTED_BORDER, SELECTED, button, column, menu_direction,
-        scroll_pane, scroll_range_y, scroll_row_into_view, sync_rows,
+        BUTTON, MENU_IDLE_BORDER, MENU_SELECTED_BORDER, PendingReveal, SELECTED, button, column,
+        menu_direction, reveal_row, scroll_pane, scroll_range_y, sync_rows,
     },
     text_style,
 };
 use bevy::{
+    input::mouse::AccumulatedMouseScroll,
     prelude::*,
+    ui::RelativeCursorPosition,
     ui::{UiGlobalTransform, UiSystems},
 };
 use plutonian_game::{
@@ -156,7 +158,10 @@ impl Plugin for QuestUiPlugin {
                     .after(ExperienceUpdates)
                     .run_if(|menu: Res<PlayerMenu>| menu.is_on(MenuTab::Quest)),
             )
-            .add_systems(PostUpdate, clamp_details_scroll.after(UiSystems::Layout));
+            .add_systems(
+                PostUpdate,
+                (follow_selection, clamp_details_scroll).after(UiSystems::Layout),
+            );
     }
 }
 
@@ -194,6 +199,7 @@ pub(crate) fn spawn(page: &mut ChildSpawnerCommands) {
             panes
                 .spawn((
                     QuestList::default(),
+                    PendingReveal::<QuestId>(None),
                     scroll_pane(MenuTab::Quest, percent(32)),
                 ))
                 .with_child((
@@ -254,6 +260,8 @@ fn cycle_subtab(
 }
 
 /// Reconcile the ordered quest IDs before input navigation reads the list.
+/// Entering the list, or replacing a departed selection,
+/// asks [`follow_selection`] to show the selected row.
 fn refresh_membership(
     mut commands: Commands,
     menu: Res<PlayerMenu>,
@@ -261,19 +269,23 @@ fn refresh_membership(
     subtab: Res<QuestSubtab>,
     session: Res<QuestSessionGeneration>,
     mut selection: ResMut<QuestSelection>,
-    mut lists: Query<(Entity, &mut QuestList, &Children)>,
+    mut lists: Query<(
+        Entity,
+        &mut QuestList,
+        &Children,
+        &mut PendingReveal<QuestId>,
+    )>,
     empty_messages: Query<(), With<QuestEmptyMessage>>,
     mut empty_nodes: Query<&mut Node, With<QuestEmptyMessage>>,
 ) {
-    let Ok((entity, mut list, children)) = lists.single_mut() else {
+    let Ok((entity, mut list, children, mut reveal)) = lists.single_mut() else {
         return;
     };
     let opened = menu.is_changed() && menu.is_on(MenuTab::Quest);
-    let membership_changed = opened
-        || list.subtab != Some(*subtab)
-        || list.journal_revision != Some(journal.revision())
-        || list.session_generation != Some(session.0)
-        || journal.is_changed();
+    let entered =
+        opened || list.subtab != Some(*subtab) || list.session_generation != Some(session.0);
+    let membership_changed =
+        entered || list.journal_revision != Some(journal.revision()) || journal.is_changed();
     if !membership_changed {
         return;
     }
@@ -287,8 +299,12 @@ fn refresh_membership(
         .0
         .filter(|id| desired.contains(id))
         .or_else(|| desired.first().copied());
-    if selection.0 != next_selection {
+    let replaced = selection.0 != next_selection;
+    if replaced {
         selection.0 = next_selection;
+    }
+    if entered || replaced {
+        reveal.0 = next_selection;
     }
 
     let fixed_children: Vec<_> = children
@@ -327,13 +343,7 @@ fn navigate(
     subtab: Res<QuestSubtab>,
     mut selection: ResMut<QuestSelection>,
     mut journal: ResMut<QuestJournal>,
-    rows: Query<(&QuestRow, &ComputedNode, &UiGlobalTransform), Without<QuestList>>,
-    mut list: Query<(
-        &QuestList,
-        &ComputedNode,
-        &UiGlobalTransform,
-        &mut ScrollPosition,
-    )>,
+    mut list: Query<(&QuestList, &mut PendingReveal<QuestId>)>,
 ) {
     if !menu.accepts(MenuTab::Quest) {
         return;
@@ -343,7 +353,7 @@ fn navigate(
     if direction == 0 && !action {
         return;
     }
-    let Ok((list, list_node, list_transform, mut position)) = list.single_mut() else {
+    let Ok((list, mut reveal)) = list.single_mut() else {
         return;
     };
     if list.rows.is_empty() {
@@ -362,9 +372,7 @@ fn navigate(
         if selection.0 != Some(next_id) {
             selection.0 = Some(next_id);
         }
-        if let Some((_, node, transform)) = rows.iter().find(|(row, _, _)| row.id == next_id) {
-            scroll_row_into_view(list_node, list_transform, &mut position, node, transform);
-        }
+        reveal.0 = Some(next_id);
     }
     if action
         && *subtab == QuestSubtab::Active
@@ -602,6 +610,56 @@ fn spawn_quest_details(
     }
 }
 
+/// Keep the list inside its current range,
+/// then serve its pending reveal from this frame's layout.
+/// A closed menu, a wheel gesture over the list,
+/// or a selection that moved on drops the request.
+fn follow_selection(
+    menu: Res<PlayerMenu>,
+    wheel: Res<AccumulatedMouseScroll>,
+    selection: Res<QuestSelection>,
+    mut lists: Query<(
+        &QuestList,
+        &ComputedNode,
+        &UiGlobalTransform,
+        &RelativeCursorPosition,
+        &mut ScrollPosition,
+        &mut PendingReveal<QuestId>,
+    )>,
+    nodes: Query<(&ComputedNode, &UiGlobalTransform)>,
+) {
+    let Ok((list, pane, pane_transform, cursor, mut position, mut reveal)) = lists.single_mut()
+    else {
+        return;
+    };
+    let accepting = menu.accepts(MenuTab::Quest);
+    if reveal.0.is_some() && (!accepting || (wheel.delta.y != 0.0 && cursor.cursor_over())) {
+        reveal.0 = None;
+    }
+    if !accepting || pane.size().y <= 0.0 {
+        return;
+    }
+    let clamped = position.0.y.min(scroll_range_y(pane));
+    if clamped != position.0.y {
+        position.0.y = clamped;
+    }
+    let Some(id) = reveal.0 else {
+        return;
+    };
+    let row = (selection.0 == Some(id))
+        .then(|| list.rows.iter().find(|(quest, _)| *quest == id))
+        .flatten();
+    let Some((_, handle)) = row else {
+        reveal.0 = None;
+        return;
+    };
+    if let Ok((node, transform)) = nodes.get(handle.root)
+        && reveal_row(pane, pane_transform, &mut position, node, transform)
+    {
+        reveal.0 = None;
+    }
+}
+
 /// Keep the stored offset within a detail body that became shorter.
 /// Bevy clamps only the drawn position.
 fn clamp_details_scroll(
@@ -772,6 +830,7 @@ fn select_subtab(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::menu_ui::test_layout::{add_ui_layout, assert_in_view};
     use plutonian_game::{
         interaction::pointer_click,
         player::{Player, PlayerWorldExt as _},
@@ -827,8 +886,14 @@ mod tests {
     }
 
     fn quest_log_app(journal: QuestJournal) -> App {
+        quest_log_app_with(|_| {}, journal)
+    }
+
+    fn quest_log_app_with(add_plugins: fn(&mut App), journal: QuestJournal) -> App {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins);
+        app.init_resource::<AccumulatedMouseScroll>();
+        add_plugins(&mut app);
         app.init_resource::<ButtonInput<KeyCode>>();
         app.init_resource::<Keybinds>();
         app.add_plugins(QuestUiPlugin);
@@ -1477,5 +1542,152 @@ mod tests {
         press(&mut app, KeyCode::KeyE);
         assert!(!journal_is_tracked(&app, LAST_LIGHT));
         assert!(toggles(&mut app).is_empty());
+    }
+
+    fn add_layout_plugins(app: &mut App) {
+        app.add_plugins((
+            bevy::asset::AssetPlugin::default(),
+            bevy::transform::TransformPlugin,
+            bevy::input::InputPlugin,
+        ));
+        app.init_asset::<Mesh>()
+            .init_asset::<bevy::mesh::skinning::SkinnedMeshInverseBindposes>();
+        add_ui_layout(app);
+    }
+
+    fn pane_entity<M: Component>(app: &mut App) -> Entity {
+        let world = app.world_mut();
+        world
+            .query_filtered::<Entity, With<M>>()
+            .single(world)
+            .expect("one pane")
+    }
+
+    fn offset<M: Component>(app: &mut App) -> f32 {
+        let pane = pane_entity::<M>(app);
+        app.world()
+            .get::<ScrollPosition>(pane)
+            .expect("pane scrolls")
+            .0
+            .y
+    }
+
+    fn set_offset<M: Component>(app: &mut App, y: f32) {
+        let pane = pane_entity::<M>(app);
+        app.world_mut()
+            .get_mut::<ScrollPosition>(pane)
+            .expect("pane scrolls")
+            .0
+            .y = y;
+        app.update();
+    }
+
+    /// Run only the game schedules, so that picking and input
+    /// cannot overwrite the keys, wheel, and pointer a test sets.
+    fn run_game_frame(app: &mut App) {
+        app.world_mut().run_schedule(Update);
+        app.world_mut().run_schedule(PostUpdate);
+    }
+
+    fn tap(app: &mut App, key: KeyCode) {
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(key);
+        run_game_frame(app);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+        // Draw the offset written after that frame's layout.
+        app.update();
+    }
+
+    fn assert_selection_in_view(app: &mut App) {
+        let selected = selection(app).expect("a quest is selected");
+        let world = app.world_mut();
+        let row = world
+            .query::<(Entity, &QuestRow)>()
+            .iter(world)
+            .find(|(_, row)| row.id == selected)
+            .map(|(entity, _)| entity)
+            .expect("the selected quest has a row");
+        let pane = pane_entity::<QuestList>(app);
+        assert_in_view(app, pane, row);
+    }
+
+    #[test]
+    fn selection_is_revealed_without_overriding_manual_scrolling() {
+        let mut app = quest_log_app_with(add_layout_plugins, four_active_journal());
+        for pane in [
+            pane_entity::<QuestList>(&mut app),
+            pane_entity::<QuestDetails>(&mut app),
+        ] {
+            app.world_mut()
+                .get_mut::<Node>(pane)
+                .expect("pane node")
+                .max_height = px(80);
+        }
+        app.update();
+
+        // Down through every row and around, then up around the other end.
+        for _ in 0..rows(&mut app).len() {
+            tap(&mut app, KeyCode::ArrowDown);
+            assert_selection_in_view(&mut app);
+        }
+        tap(&mut app, KeyCode::ArrowUp);
+        assert_selection_in_view(&mut app);
+        let bottom = offset::<QuestList>(&mut app);
+        assert!(bottom > 0.0, "the fixture overflows its pane");
+
+        // Tracking changes keep both manual offsets.
+        set_offset::<QuestList>(&mut app, 0.0);
+        set_offset::<QuestDetails>(&mut app, 20.0);
+        tap(&mut app, KeyCode::KeyE);
+        assert_eq!(offset::<QuestList>(&mut app), 0.0);
+        assert_eq!(offset::<QuestDetails>(&mut app), 20.0);
+
+        // The wheel beats a reveal requested in the same frame.
+        let list = pane_entity::<QuestList>(&mut app);
+        app.world_mut()
+            .get_mut::<RelativeCursorPosition>(list)
+            .expect("pane tracks the pointer")
+            .cursor_over = true;
+        app.world_mut()
+            .resource_mut::<AccumulatedMouseScroll>()
+            .delta = Vec2::new(0.0, -1.0);
+        tap(&mut app, KeyCode::ArrowUp);
+        app.world_mut()
+            .resource_mut::<AccumulatedMouseScroll>()
+            .delta = Vec2::ZERO;
+        app.update();
+        assert_eq!(offset::<QuestList>(&mut app), 0.0);
+
+        // Returning from another subtab shows the new selection.
+        set_offset::<QuestList>(&mut app, bottom);
+        click_subtab(&mut app, QuestSubtab::Completed);
+        click_subtab(&mut app, QuestSubtab::Active);
+        app.update();
+        assert_selection_in_view(&mut app);
+
+        // Completing the selected quest shows its replacement.
+        assert_eq!(selection(&app), Some(OLD_RELAY));
+        set_offset::<QuestList>(&mut app, bottom);
+        for action in [
+            QuestAction::EnteredRelay,
+            QuestAction::OpenedArchiveGate,
+            QuestAction::ReadSurveyLog,
+        ] {
+            app.world_mut()
+                .resource_mut::<QuestJournal>()
+                .record(action);
+        }
+        app.update();
+        app.update();
+        assert_ne!(selection(&app), Some(OLD_RELAY));
+        assert_selection_in_view(&mut app);
+        assert!(
+            details_texts(&mut app)
+                .iter()
+                .any(|text| text == "Rest Before the Relay")
+        );
     }
 }
