@@ -305,7 +305,7 @@ impl DialogueCatalog {
     /// an unvalidated catalog with no match also decides available.
     pub fn inn_bed_refusal(&self, journal: &QuestJournal) -> Option<NoticeId> {
         for refusal in &self.bed_refusals {
-            if refusal.when.as_ref().is_none_or(|when| when.holds(journal)) {
+            if refusal.when.as_ref().is_none_or(|when| journal.holds(when)) {
                 return match refusal.outcome {
                     BedRefusalOutcome::Refuse(notice) => Some(notice),
                     BedRefusalOutcome::Available => None,

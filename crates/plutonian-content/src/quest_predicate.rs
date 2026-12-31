@@ -1,15 +1,16 @@
+//! Read-only rules over quest state and remembered history.
+//! Gameplay evaluates them against its live journal.
+
 use crate::{
-    content::{LocationId, Locations, NpcId, Npcs},
-    quest::{
-        FactCatalog, FactId, QuestAction, QuestCatalog, QuestEvent, QuestId, QuestJournal,
-        QuestStatus,
-    },
+    FactCatalog, FactId, LocationId, Locations, NpcId, Npcs, QuestAction, QuestCatalog, QuestEvent,
+    QuestId,
 };
 use serde::Deserialize;
 
 /// Read-only rules over quest state and remembered history.
 /// World rules can use these without a speaker, inventory, or live trigger.
 #[derive(Clone, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub enum QuestPredicate {
     QuestActive(QuestId),
     #[serde(alias = "QuestComplete")]
@@ -41,25 +42,7 @@ pub enum QuestPredicate {
 }
 
 impl QuestPredicate {
-    pub fn holds(&self, journal: &QuestJournal) -> bool {
-        match self {
-            Self::QuestActive(id) => journal.status(*id) == Some(QuestStatus::Active),
-            Self::QuestCompleted(id) => journal.is_complete(*id),
-            Self::QuestFailed(id) => journal.status(*id) == Some(QuestStatus::Failed),
-            Self::QuestUnstarted(id) => journal.status(*id).is_none(),
-            Self::Occurred(action) => journal.has_occurred(*action),
-            Self::Remembered(event) => journal.remembers(*event),
-            Self::HasFact(fact) => journal.has_fact(*fact),
-            Self::NpcDead(npc) => journal.is_npc_dead(*npc),
-            Self::LocationDiscovered(location) => journal.is_location_discovered(*location),
-            Self::Defeated { quest, objective } => journal.defeat_satisfied(*quest, objective),
-            Self::Not(predicate) => !predicate.holds(journal),
-            Self::Any(predicates) => predicates.iter().any(|predicate| predicate.holds(journal)),
-            Self::All(predicates) => predicates.iter().all(|predicate| predicate.holds(journal)),
-        }
-    }
-
-    pub(super) fn is_history_leaf(&self) -> bool {
+    pub(crate) fn is_history_leaf(&self) -> bool {
         matches!(
             self,
             Self::Occurred(_)
@@ -91,11 +74,11 @@ impl QuestPredicate {
         self.validate_history(npcs, facts, locations)
     }
 
-    pub(super) fn validate_shape(&self) -> Result<(), String> {
+    pub fn validate_shape(&self) -> Result<(), String> {
         self.check_leaves(&|_| Ok(()))
     }
 
-    pub(super) fn validate_quests(
+    pub(crate) fn validate_quests(
         &self,
         valid_quest: &impl Fn(QuestId) -> bool,
     ) -> Result<(), String> {
@@ -115,7 +98,7 @@ impl QuestPredicate {
         })
     }
 
-    pub(super) fn validate_history(
+    pub(crate) fn validate_history(
         &self,
         npcs: &Npcs,
         facts: &FactCatalog,
@@ -163,5 +146,20 @@ impl QuestPredicate {
             }
             leaf => check(leaf),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn named_variants_reject_unknown_fields() {
+        let error = ron::from_str::<QuestPredicate>(
+            r#"Defeated(quest: "hunt", objective: "clear", objetive: "typo")"#,
+        )
+        .err()
+        .expect("a misspelled field must not be ignored");
+        assert!(error.to_string().contains("objetive"), "{error}");
     }
 }

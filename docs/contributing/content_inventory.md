@@ -3,7 +3,7 @@
 [Authoring content](content_authoring.md) covers what the catalogs express today.
 This inventory lists the story-specific code that remains
 and whether each piece should move into data.
-The quest actions are variants of `QuestAction` in [`quest.rs`](../../crates/plutonian-game/src/quest.rs),
+The quest actions are variants of `QuestAction` in [`quest_events.rs`](../../crates/plutonian-content/src/quest_events.rs),
 which saves store by position.
 Removing one changes the save format.
 

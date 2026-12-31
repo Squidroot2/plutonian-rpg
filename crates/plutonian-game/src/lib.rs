@@ -52,8 +52,6 @@ mod pool;
 pub mod powers;
 pub mod practice_dummy;
 pub mod quest;
-mod quest_history;
-mod quest_predicate;
 pub mod ranged;
 pub mod roach;
 /// Runtime declarations shared with workspace tools.

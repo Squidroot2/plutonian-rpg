@@ -23,6 +23,7 @@ mod defense_groups;
 mod diagnostic;
 mod encounter;
 mod enemies;
+mod facts;
 mod guard_post;
 mod id;
 mod items;
@@ -37,6 +38,9 @@ mod npcs;
 mod pickup;
 mod placements;
 mod powers;
+mod quest_events;
+mod quest_predicate;
+mod quests;
 mod recipes;
 mod shops;
 mod skills;
@@ -82,6 +86,7 @@ pub use enemies::{
     CLAN_CASTER_POWERS, ClanCasterConfig, ClanHunterConfig, Enemies, EnemyArchetype, EnemyBehavior,
     EnemyDefinition,
 };
+pub use facts::{FactCatalog, FactId, SPOKE_TO_AUDITOR, TALKED_TO_NEMI};
 pub use guard_post::GuardPost;
 pub use id::ContentId;
 pub use items::{
@@ -110,6 +115,20 @@ pub use placements::{
     SawjawChamber,
 };
 pub use powers::{PowerDefinition, PowerTargeting, Powers};
+pub use quest_events::{QuestAction, QuestEvent};
+pub use quest_predicate::QuestPredicate;
+pub use quests::{
+    AUDITOR_MEETING, CONTAIN_THE_HUSHCAPS, CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE, CarryGoal,
+    Condition, DefeatRequirement, DefeatWindow, Destination, FIND_YOUR_FOOTING, INN_DEBRIEF,
+    INN_INFESTATION, INN_INFESTATION_CELLAR_OBJECTIVE, INN_INFESTATION_STOREROOM_OBJECTIVE,
+    Interrupt, LAST_LIGHT, OLD_RELAY, Objective, QuestCatalog, QuestDefinition, QuestId,
+    RELIGHT_BEACON, REST_BEFORE_THE_RELAY, REST_BEFORE_THE_RELAY_OBJECTIVE, Transition, WORM_NEST,
+};
+#[cfg(any(test, feature = "test-support"))]
+pub use quests::{
+    GREET_THE_CARAVAN, LEARN_TO_COOK, SECOND_LIGHT, TOVANS_CRAFTING, TOVANS_MYCELIUM,
+    WAYSTONE_REPAIR,
+};
 pub use recipes::{Recipe, RecipeStack, RecipeStation, Recipes};
 pub use shops::{ShopDefinition, ShopId, Shops};
 pub use skills::{
