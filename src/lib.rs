@@ -14,9 +14,9 @@ pub(crate) use plutonian_game::{
     GameState, allied, appearance, attributes, audio_mix, blocking, camera, clan, clara_abbey,
     combat, combat_audio, combat_feedback, consumables, content, crafting, crossing, dialogue,
     dungeon, enemy, equipment, experience, footing_drill, guard, hostility, inn_cellar,
-    interaction, inventory, lantern, level, loading, music, navigation, nemi, npc_flight,
-    npc_route, paths, player, powers, practice_dummy, quest, ranged, save, simulation_level,
-    skills, statuses, storage, trading, trapper_ridge, weapon, world, world_rules, worm, worm_nest,
+    interaction, inventory, lantern, loading, music, navigation, nemi, npc_flight, npc_route,
+    paths, player, powers, practice_dummy, quest, ranged, save, simulation_level, skills, statuses,
+    storage, trading, trapper_ridge, weapon, world, world_rules, worm, worm_nest,
 };
 #[cfg(any(test, feature = "smoke"))]
 pub(crate) use plutonian_game::{
@@ -32,7 +32,7 @@ mod headless;
 mod headless_harness;
 #[cfg(any(test, feature = "headless"))]
 pub mod navmesh;
-#[cfg(any(test, feature = "headless", feature = "smoke"))]
+#[cfg(any(test, feature = "population", feature = "smoke"))]
 mod population;
 #[cfg(test)]
 mod route_probe;
@@ -43,6 +43,9 @@ pub mod runtime;
 pub mod shots;
 /// Deterministic, headless balance tables built from the shipped catalogs:
 /// combat, starting-background survivability, and experience/progression.
+#[cfg(any(test, feature = "smoke", feature = "sim"))]
+pub(crate) use plutonian_game::level;
+#[cfg(any(test, feature = "sim"))]
 pub mod sim;
 #[cfg(feature = "smoke")]
 mod smoke;
@@ -53,7 +56,7 @@ use bevy::{asset::io::AssetSourceBuilder, prelude::*, render::RenderPlugin};
 pub(crate) use plutonian_ui as ui;
 
 /// Run the `plutonian-population` command line.
-#[cfg(feature = "headless")]
+#[cfg(feature = "population")]
 pub fn population_cli(args: impl IntoIterator<Item = String>) -> std::process::ExitCode {
     population::run_cli(args)
 }

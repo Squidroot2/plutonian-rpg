@@ -16,4 +16,4 @@ avian3d = "0.8"
 plutonian-rpg = { path = "../.." }
 
 [dev-dependencies]
-plutonian-rpg = { path = "../..", features = ["headless"] }
+plutonian-game = { path = "../../crates/plutonian-game" }

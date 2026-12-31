@@ -448,7 +448,7 @@ fn apply_node_rotations(
 mod tests {
     use super::*;
     use crate::art_preview::recipe;
-    use plutonian_rpg::runtime::headless;
+    use plutonian_game::test_app;
 
     #[test]
     fn interior_mount_loads_only_the_recipe_model_at_the_identity() {
@@ -460,7 +460,7 @@ mod tests {
         for name in ["gallery-north", "gallery-south"] {
             let (model, shot, _) =
                 recipe::select([path, name].map(Into::into)).expect("checked-in interior shot");
-            let mut app = headless::app();
+            let mut app = test_app::app();
             let anchor = ground::stage(&mut app, &shot.mount);
             assert!(anchor.is_none(), "an interior shot stages no floor anchor");
             let queue = LoadQueue::new(app.world().resource::<AssetServer>(), &model, shot, anchor)
@@ -495,7 +495,7 @@ mod tests {
         let expected_rotations = expected.node_rotations.clone();
         let (model, shot, _) =
             recipe::select([path, "contact"].map(Into::into)).expect("checked-in petting shot");
-        let mut app = headless::app();
+        let mut app = test_app::app();
         let anchor = ground::stage(&mut app, &shot.mount);
         assert!(anchor.is_none(), "an actor shot stages no floor anchor");
         let queue = LoadQueue::new(app.world().resource::<AssetServer>(), &model, shot, anchor)
@@ -543,7 +543,7 @@ mod tests {
 
     #[test]
     fn companion_node_rotation_leans_the_named_node_after_scene_ready() {
-        let mut app = headless::app();
+        let mut app = test_app::app();
         app.init_asset::<StandardMaterial>();
         app.finish();
         app.cleanup();
@@ -551,7 +551,7 @@ mod tests {
             .world()
             .resource::<AssetServer>()
             .load("models/vellik.glb");
-        headless::step_until(&mut app, 10_000, |world| {
+        test_app::step_until(&mut app, 10_000, |world| {
             world
                 .resource::<AssetServer>()
                 .is_loaded_with_dependencies(&vellik)
@@ -571,7 +571,7 @@ mod tests {
                 .expect("vellik scene can be spawned")
             });
         app.world_mut().flush();
-        headless::step_until(&mut app, 20, |world| {
+        test_app::step_until(&mut app, 20, |world| {
             world.get::<PendingScene>(root).is_none()
         });
         app.update();
@@ -639,12 +639,12 @@ mod tests {
             overlay: None,
         };
 
-        let mut app = headless::app();
+        let mut app = test_app::app();
         app.init_asset::<StandardMaterial>();
         app.finish();
         app.cleanup();
         let character: Handle<Gltf> = app.world().resource::<AssetServer>().load(CHARACTER_MODEL);
-        headless::step_until(&mut app, 10_000, |world| {
+        test_app::step_until(&mut app, 10_000, |world| {
             world
                 .resource::<AssetServer>()
                 .is_loaded_with_dependencies(&character)
@@ -666,7 +666,7 @@ mod tests {
                 })
             });
         app.world_mut().flush();
-        headless::step_until(&mut app, 20, |world| {
+        test_app::step_until(&mut app, 20, |world| {
             roots
                 .iter()
                 .all(|root| world.get::<PendingScene>(*root).is_none())
