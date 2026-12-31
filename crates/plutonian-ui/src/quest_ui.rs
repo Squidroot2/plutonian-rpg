@@ -436,7 +436,7 @@ fn sync(
         }
     }
     if journal_changed && let Ok(list) = list.single() {
-        sync_tracking_toggles(&list, &journal, &mut toggles, &mut marks);
+        sync_tracking_toggles(list, &journal, &mut toggles, &mut marks);
     }
     let selection_changed = *previous != selection.0;
     if selection_changed {
