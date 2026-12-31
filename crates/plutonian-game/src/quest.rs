@@ -1,14 +1,22 @@
-pub use crate::quest_history::{FactCatalog, FactId, QuestEvent};
-pub use crate::quest_predicate::QuestPredicate;
+pub use plutonian_content::{
+    AUDITOR_MEETING, CONTAIN_THE_HUSHCAPS, CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE,
+    DefeatRequirement, DefeatWindow, FIND_YOUR_FOOTING, FactCatalog, FactId, INN_DEBRIEF,
+    INN_INFESTATION, INN_INFESTATION_CELLAR_OBJECTIVE, INN_INFESTATION_STOREROOM_OBJECTIVE,
+    LAST_LIGHT, OLD_RELAY, Objective, QuestAction, QuestCatalog, QuestDefinition, QuestEvent,
+    QuestId, QuestPredicate, RELIGHT_BEACON, REST_BEFORE_THE_RELAY,
+    REST_BEFORE_THE_RELAY_OBJECTIVE, SPOKE_TO_AUDITOR, TALKED_TO_NEMI, WORM_NEST,
+};
+#[cfg(any(test, feature = "test-support"))]
+pub use plutonian_content::{
+    GREET_THE_CARAVAN, LEARN_TO_COOK, SECOND_LIGHT, TOVANS_CRAFTING, TOVANS_MYCELIUM,
+    WAYSTONE_REPAIR,
+};
 
 use crate::{
     GameState,
     combat::{ActorDefeated, CombatSystems, ConfirmedHit, Dead, Health},
-    content::composition::{ModularCatalog, SourcePath, register_modular},
-    content::{
-        ContentId, ItemKind, Items, LocationId, Locations, NpcId, Npcs, Placements, Powers,
-        catalog_id,
-    },
+    content::composition::register_modular,
+    content::{ContentId, ItemKind, LocationId, NpcId, Npcs, Placements},
     crafting::Crafted,
     dialogue::{Dialogue, DialogueCatalog, NoticeId},
     guard::OUTPOST_GROUP,
@@ -19,7 +27,7 @@ use crate::{
     world::{SessionEntity, WorldLayout},
 };
 use bevy::prelude::*;
-use serde::Deserialize;
+use plutonian_content::{Condition, Destination, Transition};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub struct QuestPlugin;
@@ -30,890 +38,8 @@ pub struct QuestPlugin;
 #[derive(Resource, Clone, Copy, PartialEq, Eq)]
 pub struct AutoTrackNewQuests(pub bool);
 
-catalog_id!(
-    /// A quest's identity. Membership comes from the quest catalog;
-    /// the constants below are only the quests Rust mechanics single out.
-    QuestId
-);
-
-pub const LAST_LIGHT: QuestId = QuestId::new("last_light");
-pub const OLD_RELAY: QuestId = QuestId::new("old_relay");
-pub const RELIGHT_BEACON: QuestId = QuestId::new("relight_beacon");
-pub const CONTAIN_THE_HUSHCAPS: QuestId = QuestId::new("contain_the_hushcaps");
-/// The *Contain the Hushcaps* objective whose authored defeat requirement
-/// opens the southwest crossing gate.
-pub const CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE: &str = "defeat_hushcaps";
-#[cfg(any(test, feature = "test-support"))]
-pub const TOVANS_MYCELIUM: QuestId = QuestId::new("tovans_mycelium");
-#[cfg(any(test, feature = "test-support"))]
-pub const TOVANS_CRAFTING: QuestId = QuestId::new("tovans_crafting");
-#[cfg(any(test, feature = "test-support"))]
-pub const LEARN_TO_COOK: QuestId = QuestId::new("learn_to_cook");
-pub const WORM_NEST: QuestId = QuestId::new("worm_nest");
-#[cfg(any(test, feature = "test-support"))]
-pub const SECOND_LIGHT: QuestId = QuestId::new("second_light");
-pub const REST_BEFORE_THE_RELAY: QuestId = QuestId::new("rest_before_the_relay");
-pub const REST_BEFORE_THE_RELAY_OBJECTIVE: &str = "sleep_at_cot";
-pub const AUDITOR_MEETING: QuestId = QuestId::new("auditor_meeting");
-pub const INN_DEBRIEF: QuestId = QuestId::new("inn_debrief");
-#[cfg(any(test, feature = "test-support"))]
-pub const GREET_THE_CARAVAN: QuestId = QuestId::new("greet_the_caravan");
-pub const INN_INFESTATION: QuestId = QuestId::new("inn_infestation");
-/// The inn hunt's first objective: defeat the storeroom roach placement.
-pub const INN_INFESTATION_STOREROOM_OBJECTIVE: &str = "clear_storeroom";
-/// The inn hunt's second objective: defeat every cellar roach placement.
-pub const INN_INFESTATION_CELLAR_OBJECTIVE: &str = "clear_cellar";
-pub const FIND_YOUR_FOOTING: QuestId = QuestId::new("find_your_footing");
-#[cfg(any(test, feature = "test-support"))]
-pub const WAYSTONE_REPAIR: QuestId = QuestId::new("waystone_repair");
-
 #[cfg(any(test, feature = "test-support"))]
 pub const MYCELIUM_GOAL: u32 = 5;
-/// The player has spoken with Nemi about the beacon (or taken his
-/// drill referral). A dialogue milestone recorded as a fact:
-/// pending (`expects_fact`) and recorded (`has_fact`) stay
-/// distinct questions for the Nemi greeting and core notices.
-pub const TALKED_TO_NEMI: FactId = FactId::new("talked_to_nemi");
-/// The player gave the auditor at the overlook their account.
-/// Recorded as a fact; the conversation camera reads its pending
-/// expectation to keep the arrival shot scripted.
-pub const SPOKE_TO_AUDITOR: FactId = FactId::new("spoke_to_auditor");
-
-/// Require the dialogue-milestone facts the bespoke Rust readers
-/// depend on. Authored references can stay internally consistent
-/// under a rename while these readers silently stop matching, so
-/// catalog validation names the affected hooks instead.
-pub(crate) fn validate_milestone_facts(facts: &FactCatalog) -> Result<(), String> {
-    facts.require(TALKED_TO_NEMI).map_err(|error| {
-        format!(
-            "{}: {error} required by the Nemi opening greeting and beacon-core notices",
-            FactCatalog::PATH
-        )
-    })?;
-    facts.require(SPOKE_TO_AUDITOR).map_err(|error| {
-        format!(
-            "{}: {error} required by the auditor arrival camera shot",
-            FactCatalog::PATH
-        )
-    })?;
-    Ok(())
-}
-#[derive(
-    Clone,
-    Copy,
-    Debug,
-    Deserialize,
-    serde::Serialize,
-    PartialEq,
-    Eq,
-    PartialOrd,
-    Ord,
-    bitcode::Encode,
-    bitcode::Decode,
-    schemars::JsonSchema,
-)]
-pub enum QuestAction {
-    // Save files use these discriminants. Append new actions and verify their packing.
-    RecoveredCore,
-    AttackedNemi,
-    InstalledCore,
-    InspectedSealedHatch,
-    EnteredRelay,
-    OpenedArchiveGate,
-    ReadSurveyLog,
-    ReturnedThroughRelayHatch,
-    CaravanArrived,
-    EnteredWormNest,
-    SightedBroodmother,
-    DefeatedBroodmother,
-    RestedAtBed,
-    AuditorAtInn,
-    RanToBeacon,
-    SprintedToDummy,
-    DodgedBesideDummy,
-    ReachedTrainingGround,
-    JumpedNarrowFissure,
-    SprintJumpedWideFissure,
-    LitRoadWaystones,
-}
-
-/// When a confirmed defeat of a named encounter placement qualifies
-/// for an authored [`Condition::Defeated`] requirement.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
-pub enum DefeatWindow {
-    /// Defeats count whenever they happen, even before the quest starts.
-    /// A restored session reconciles these from the surviving encounter
-    /// records, so clearing a place early still counts after a reload.
-    Always,
-    /// Defeats count once the quest has started, in any of its objectives,
-    /// but defeats before the quest starts never count.
-    FromQuestStart,
-    /// Defeats count only while the objective is the current one.
-    /// Entering the objective starts the count over.
-    CurrentObjective,
-}
-
-/// An authored requirement to defeat distinct named encounter placements.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DefeatRequirement {
-    pub placements: Vec<ContentId>,
-    /// Distinct placements that must be defeated; every named placement
-    /// when the authored condition omits `count`.
-    pub threshold: u32,
-    pub window: DefeatWindow,
-}
-
-#[derive(Clone, Deserialize, PartialEq, Eq)]
-enum Condition {
-    SessionStart,
-    Action(QuestAction),
-    Occurred(QuestAction),
-    Event(QuestEvent),
-    Remembered(QuestEvent),
-    HasFact(FactId),
-    LocationDiscovered(LocationId),
-    QuestCompleted(QuestId),
-    QuestFailed(QuestId),
-    Predicate(QuestPredicate),
-    /// A fresh consumption of this edible item, recorded only after
-    /// eating succeeds. Like `Crafted`, it counts only while its
-    /// objective is current and is never remembered or replayed.
-    Ate(ItemKind),
-    /// Studying a manual for this Power succeeded while this objective
-    /// was current. Never remembered; early credit uses a dialogue fact.
-    LearnedPower(ContentId),
-    /// The player completed casting this Power while this objective
-    /// was current. Never remembered.
-    CastPower(ContentId),
-    Crafted {
-        item: ItemKind,
-        quantity: u32,
-    },
-    Defeated {
-        placements: Vec<ContentId>,
-        /// Distinct placements that must be defeated. Zero, the default,
-        /// requires every named placement.
-        #[serde(default)]
-        count: u32,
-        window: DefeatWindow,
-    },
-}
-
-impl Condition {
-    fn is_persistent(&self) -> bool {
-        matches!(self, Self::Predicate(_) | Self::Defeated { .. })
-            || self.legacy_predicate().is_some()
-    }
-
-    /// Whether this condition is settled history a quest may credit early:
-    /// a remembered form, or a defeat requirement whose window lets it be
-    /// satisfied before its objective becomes current.
-    fn is_history_leaf(&self) -> bool {
-        match self {
-            Self::Defeated { window, .. } => *window != DefeatWindow::CurrentObjective,
-            _ => self
-                .with_predicate(QuestPredicate::is_history_leaf)
-                .unwrap_or(false),
-        }
-    }
-
-    fn with_predicate<T>(&self, use_predicate: impl FnOnce(&QuestPredicate) -> T) -> Option<T> {
-        match self {
-            Self::Predicate(predicate) => Some(use_predicate(predicate)),
-            legacy => legacy.legacy_predicate().as_ref().map(use_predicate),
-        }
-    }
-
-    /// Whether this condition is exactly `HasFact(fact)`, however it was written.
-    fn is_fact(&self, fact: FactId) -> bool {
-        self.with_predicate(|predicate| *predicate == QuestPredicate::HasFact(fact))
-            .unwrap_or(false)
-    }
-
-    fn legacy_predicate(&self) -> Option<QuestPredicate> {
-        Some(match *self {
-            Self::Occurred(action) => QuestPredicate::Occurred(action),
-            Self::Remembered(event) => QuestPredicate::Remembered(event),
-            Self::HasFact(fact) => QuestPredicate::HasFact(fact),
-            Self::LocationDiscovered(location) => QuestPredicate::LocationDiscovered(location),
-            Self::QuestCompleted(id) => QuestPredicate::QuestCompleted(id),
-            Self::QuestFailed(id) => QuestPredicate::QuestFailed(id),
-            _ => return None,
-        })
-    }
-}
-
-#[derive(Clone, Deserialize)]
-enum Destination {
-    Objective(String),
-    Complete,
-    Fail(String),
-}
-
-#[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Transition {
-    when: Condition,
-    to: Destination,
-    #[serde(default = "credit_objective")]
-    credit: bool,
-    #[serde(default)]
-    credit_early: bool,
-}
-
-fn credit_objective() -> bool {
-    true
-}
-
-#[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Interrupt {
-    on: QuestAction,
-    reason: String,
-}
-
-#[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Objective {
-    id: String,
-    pub title: String,
-    pub directions: String,
-    /// The backpack count the journal shows while this objective is active.
-    #[serde(default)]
-    carry_goal: Option<CarryGoal>,
-    transitions: Vec<Transition>,
-}
-
-/// Items an objective asks the player to hold.
-/// It only drives the journal's counter: the transition decides what advances.
-#[derive(Clone, Copy, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct CarryGoal {
-    item: ItemKind,
-    quantity: u32,
-}
-
-impl Objective {
-    pub fn carry_goal(&self) -> Option<(ItemKind, u32)> {
-        self.carry_goal.map(|goal| (goal.item, goal.quantity))
-    }
-
-    pub fn craft_goal(&self) -> Option<(ItemKind, u32)> {
-        self.craft_transition()
-            .map(|(item, quantity, _)| (item, quantity))
-    }
-
-    fn craft_transition(&self) -> Option<(ItemKind, u32, &Transition)> {
-        self.transitions
-            .iter()
-            .find_map(|transition| match transition.when {
-                Condition::Crafted { item, quantity } => Some((item, quantity, transition)),
-                _ => None,
-            })
-    }
-
-    /// The distinct defeats this objective asks for, when it has a defeat goal.
-    pub fn defeat_goal(&self) -> Option<u32> {
-        self.defeat_requirement()
-            .map(|requirement| requirement.threshold)
-    }
-
-    /// The authored defeat requirement, borrowed from the catalog.
-    /// Validation allows at most one per objective.
-    pub(crate) fn defeat_requirement_ref(&self) -> Option<(&[ContentId], u32, DefeatWindow)> {
-        self.transitions.iter().find_map(|transition| {
-            if let Condition::Defeated {
-                placements,
-                count,
-                window,
-            } = &transition.when
-            {
-                Some((
-                    placements.as_slice(),
-                    if *count == 0 {
-                        u32::try_from(placements.len()).expect("named placements fit in u32")
-                    } else {
-                        *count
-                    },
-                    *window,
-                ))
-            } else {
-                None
-            }
-        })
-    }
-
-    /// The authored defeat requirement, when this objective has one.
-    pub(crate) fn defeat_requirement(&self) -> Option<DefeatRequirement> {
-        self.defeat_requirement_ref()
-            .map(|(placements, threshold, window)| DefeatRequirement {
-                placements: placements.to_vec(),
-                threshold,
-                window,
-            })
-    }
-}
-
-#[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct QuestDefinition {
-    pub id: QuestId,
-    pub title: String,
-    pub summary: String,
-    pub completion: String,
-    pub completion_xp: u32,
-    #[serde(default)]
-    outpost_only: bool,
-    #[serde(default)]
-    requires_beacon: bool,
-    #[serde(default)]
-    depends_on: Vec<NpcId>,
-    #[serde(default)]
-    critical: bool,
-    /// Opt-in guard-hostility policy: while the shared guard alarm
-    /// stands the quest cannot start, and raising the alarm fails
-    /// an active quest with this authored reason. Quests without
-    /// the declaration are unaffected either way.
-    #[serde(default)]
-    guard_hostility: Option<String>,
-    starts_when: Vec<Condition>,
-    first_objective: String,
-    #[serde(default)]
-    interrupts: Vec<Interrupt>,
-    pub objectives: Vec<Objective>,
-    #[serde(skip)]
-    source: SourcePath,
-}
-
-impl QuestDefinition {
-    fn depends_on_npc(&self, npc: NpcId) -> bool {
-        self.depends_on.contains(&npc)
-    }
-
-    fn has_dead_dependency(&self, dead_npcs: &BTreeSet<NpcId>) -> bool {
-        self.depends_on.iter().any(|npc| dead_npcs.contains(npc))
-    }
-
-    fn objective_index(&self, id: &str) -> Option<usize> {
-        self.objectives
-            .iter()
-            .position(|objective| objective.id == id)
-    }
-
-    /// Every condition the definition reads, with the field that holds it.
-    fn conditions(&self) -> impl Iterator<Item = (String, &Condition)> {
-        self.starts_when
-            .iter()
-            .map(|condition| ("starts_when".to_owned(), condition))
-            .chain(self.objectives.iter().flat_map(|objective| {
-                objective.transitions.iter().map(|transition| {
-                    (
-                        format!("objectives.{}.transitions.when", objective.id),
-                        &transition.when,
-                    )
-                })
-            }))
-    }
-
-    /// An objective may carry one defeat goal over distinct named
-    /// placements, with a count from one to the number of placements.
-    fn validate_defeat_goals(&self, objective: &Objective) -> Result<(), String> {
-        let mut defeat_goals = objective.transitions.iter().filter_map(|transition| {
-            if let Condition::Defeated {
-                placements, count, ..
-            } = &transition.when
-            {
-                Some((placements, count))
-            } else {
-                None
-            }
-        });
-        if let Some((placements, count)) = defeat_goals.next() {
-            let named: BTreeSet<_> = placements.iter().collect();
-            let impossible =
-                u32::try_from(placements.len()).is_ok_and(|available| *count > available);
-            if placements.is_empty()
-                || named.len() != placements.len()
-                || impossible
-                || defeat_goals.next().is_some()
-            {
-                return Err(format!(
-                    "Quest {} objective {} field transitions.when can have only one \
-                     defeat goal, naming distinct placements with a count between \
-                     1 and the number of placements",
-                    self.id, objective.id
-                ));
-            }
-        }
-        Ok(())
-    }
-
-    fn validate(&self, ids: &BTreeSet<QuestId>) -> Result<(), String> {
-        if self.completion_xp == 0 {
-            return Err(format!("Quest {} needs positive completion_xp", self.id));
-        }
-        if self.starts_when.is_empty() || self.objectives.is_empty() {
-            return Err(format!(
-                "Quest {} needs an activation rule and objectives",
-                self.id
-            ));
-        }
-        for condition in &self.starts_when {
-            let disallowed = match condition {
-                Condition::Crafted { .. } => Some("Crafted"),
-                Condition::Ate(_) => Some("Ate"),
-                Condition::LearnedPower(_) => Some("LearnedPower"),
-                Condition::CastPower(_) => Some("CastPower"),
-                Condition::Defeated { .. } => Some("Defeated"),
-                _ => None,
-            };
-            if let Some(name) = disallowed {
-                return Err(format!(
-                    "Quest {} uses {name} as an activation rule",
-                    self.id
-                ));
-            }
-        }
-        let mut objectives = BTreeSet::new();
-        for objective in &self.objectives {
-            if objective.id.trim().is_empty() || !objectives.insert(objective.id.as_str()) {
-                return Err(format!(
-                    "Quest {} has a blank or duplicate objective ID: {}",
-                    self.id, objective.id
-                ));
-            }
-            if objective.transitions.is_empty() {
-                return Err(format!(
-                    "Quest {} objective {} needs a transition",
-                    self.id, objective.id
-                ));
-            }
-            if objective.carry_goal.is_some_and(|goal| goal.quantity == 0) {
-                return Err(format!(
-                    "Quest {} objective {} field carry_goal needs a positive quantity",
-                    self.id, objective.id
-                ));
-            }
-            let mut craft_goals = objective.transitions.iter().filter_map(|transition| {
-                if let Condition::Crafted { quantity, .. } = transition.when {
-                    Some(quantity)
-                } else {
-                    None
-                }
-            });
-            if craft_goals.next().is_some_and(|quantity| quantity == 0)
-                || craft_goals.next().is_some()
-            {
-                return Err(format!(
-                    "Quest {} objective {} can have only one craft goal, with positive quantity",
-                    self.id, objective.id
-                ));
-            }
-            self.validate_defeat_goals(objective)?;
-        }
-        let validate_target = |id: &str| {
-            if objectives.contains(id) {
-                Ok(())
-            } else {
-                Err(format!("Quest {} has an unknown objective: {id}", self.id))
-            }
-        };
-        validate_target(&self.first_objective)?;
-        for transition in self
-            .objectives
-            .iter()
-            .flat_map(|objective| &objective.transitions)
-        {
-            if let Destination::Objective(id) = &transition.to {
-                validate_target(id)?;
-            }
-            if transition.when == Condition::SessionStart {
-                return Err(format!(
-                    "Quest {} uses SessionStart as a transition",
-                    self.id
-                ));
-            }
-            if transition.credit_early
-                && (!transition.when.is_history_leaf()
-                    || !transition.credit
-                    || matches!(transition.to, Destination::Fail(_)))
-            {
-                return Err(format!(
-                    "Quest {} uses credit_early on a transition that does not credit a history condition",
-                    self.id
-                ));
-            }
-        }
-        for (field, condition) in self.conditions() {
-            if let Some(result) = condition.with_predicate(|predicate| {
-                predicate.validate_quests(&|id| ids.contains(&id) && id != self.id)
-            }) {
-                result.map_err(|error| format!("Quest {} field {field} {error}", self.id))?;
-            }
-        }
-
-        // Persistent transitions are evaluated repeatedly, so each must eventually
-        // stop or reach an objective that requires a fresh action.
-        let mut unverified: BTreeSet<_> = self
-            .objectives
-            .iter()
-            .map(|objective| objective.id.as_str())
-            .collect();
-        while !unverified.is_empty() {
-            let before = unverified.len();
-            let ready: Vec<_> = self.objectives.iter().filter(|objective| {
-                unverified.contains(objective.id.as_str()) &&
-                    objective.transitions.iter().filter(|transition| transition.when.is_persistent())
-                    .all(|transition| !matches!(&transition.to, Destination::Objective(id) if unverified.contains(id.as_str())))
-            }).map(|objective| objective.id.as_str()).collect();
-            for id in ready {
-                unverified.remove(id);
-            }
-            if unverified.len() == before {
-                return Err(format!(
-                    "Quest {} has a cycle of persistent transitions",
-                    self.id
-                ));
-            }
-        }
-
-        if self
-            .guard_hostility
-            .as_ref()
-            .is_some_and(|reason| reason.trim().is_empty())
-        {
-            return Err(format!(
-                "Quest {} field guard_hostility has a blank failure reason",
-                self.id
-            ));
-        }
-        self.validate_objective_graph()?;
-        Ok(())
-    }
-
-    fn validate_objective_graph(&self) -> Result<(), String> {
-        // Structural reachability over the objective graph. Conditions are
-        // treated as potentially true; predicate satisfiability and external
-        // event producers are out of scope for this check.
-        let mut forward: Vec<Vec<usize>> = vec![Vec::new(); self.objectives.len()];
-        let mut backward: Vec<Vec<usize>> = vec![Vec::new(); self.objectives.len()];
-        for (index, objective) in self.objectives.iter().enumerate() {
-            for transition in &objective.transitions {
-                if let Destination::Objective(target) = &transition.to {
-                    let target = self
-                        .objective_index(target)
-                        .expect("validated transition target");
-                    forward[index].push(target);
-                    backward[target].push(index);
-                }
-            }
-        }
-        let mut entered = BTreeSet::new();
-        let mut stack = vec![
-            self.objective_index(&self.first_objective)
-                .expect("validated first objective"),
-        ];
-        while let Some(index) = stack.pop() {
-            if entered.insert(index) {
-                stack.extend(forward[index].iter().copied());
-            }
-        }
-        // An objective that can be credited early needs no activation path:
-        // settling marks it completed before it becomes active.
-        let disconnected: BTreeSet<&str> = self
-            .objectives
-            .iter()
-            .enumerate()
-            .filter(|(index, objective)| {
-                !entered.contains(index)
-                    && !objective
-                        .transitions
-                        .iter()
-                        .any(|transition| transition.credit_early)
-            })
-            .map(|(_, objective)| objective.id.as_str())
-            .collect();
-        if !disconnected.is_empty() {
-            return Err(format!(
-                "Quest {} has disconnected objectives with no activation or credit path: {}",
-                self.id,
-                disconnected.iter().copied().collect::<Vec<_>>().join(", ")
-            ));
-        }
-        // Interrupts, a depended-on NPC's death, and a declared
-        // guard-hostility policy fail the quest from any active
-        // objective, so such quests always have a legal exit.
-        let universally_exitable = !self.interrupts.is_empty()
-            || !self.depends_on.is_empty()
-            || self.guard_hostility.is_some();
-        if !universally_exitable {
-            let mut can_exit = BTreeSet::new();
-            let mut stack: Vec<usize> = self
-                .objectives
-                .iter()
-                .enumerate()
-                .filter(|(_, objective)| {
-                    objective.transitions.iter().any(|transition| {
-                        matches!(transition.to, Destination::Complete | Destination::Fail(_))
-                    })
-                })
-                .map(|(index, _)| index)
-                .collect();
-            while let Some(index) = stack.pop() {
-                if can_exit.insert(index) {
-                    stack.extend(backward[index].iter().copied());
-                }
-            }
-            let trapped: BTreeSet<&str> = entered
-                .iter()
-                .filter(|index| !can_exit.contains(index))
-                .map(|&index| self.objectives[index].id.as_str())
-                .collect();
-            if !trapped.is_empty() {
-                return Err(format!(
-                    "Quest {} has objectives with no possible exit to completion or failure: {}",
-                    self.id,
-                    trapped.iter().copied().collect::<Vec<_>>().join(", ")
-                ));
-            }
-        }
-        Ok(())
-    }
-}
-
-#[derive(Asset, TypePath, Resource, Clone, Default, Deserialize)]
-#[serde(transparent)]
-pub struct QuestCatalog(Vec<QuestDefinition>);
-
-impl QuestCatalog {
-    pub(crate) const PATH: &str = "quests/catalog.quest.ron";
-
-    /// Check every ID that quests borrow from another catalog.
-    pub(crate) fn validate_references(
-        &self,
-        npcs: &Npcs,
-        facts: &FactCatalog,
-        items: &Items,
-        placements: &Placements,
-        locations: &Locations,
-        powers: &Powers,
-    ) -> Result<(), String> {
-        let encounter_ids: BTreeSet<ContentId> =
-            placements.encounters().map(|entry| entry.id).collect();
-        for quest in &self.0 {
-            for objective in &quest.objectives {
-                if let Some(requirement) = objective.defeat_requirement()
-                    && let Some(placement) = requirement
-                        .placements
-                        .iter()
-                        .find(|placement| !encounter_ids.contains(placement))
-                {
-                    return Err(format!(
-                        "{}: Quest {} field objectives.{}.transitions.when names unknown \
-                         encounter placement {placement}",
-                        quest.source, quest.id, objective.id
-                    ));
-                }
-                let goals = [
-                    ("carry_goal", objective.carry_goal()),
-                    ("transitions.when", objective.craft_goal()),
-                ];
-                for (field, goal) in goals {
-                    let Some((item, _)) = goal else {
-                        continue;
-                    };
-                    items.require(item).map_err(|error| {
-                        format!(
-                            "{}: Quest {} field objectives.{}.{field}: {error}",
-                            quest.source, quest.id, objective.id
-                        )
-                    })?;
-                }
-            }
-            if let Some(npc) = quest.depends_on.iter().find(|&&npc| !npcs.contains(npc)) {
-                return Err(format!(
-                    "{}: Quest {} field depends_on names unknown NPC {npc}",
-                    quest.source, quest.id
-                ));
-            }
-            for (field, condition) in quest.conditions() {
-                let result = match *condition {
-                    Condition::Event(event) => event.validate(npcs),
-                    Condition::Ate(item) => items.require(item).and_then(|_| {
-                        if items[item].food_effects().is_some() {
-                            Ok(())
-                        } else {
-                            Err(format!("names {item}, which cannot be eaten"))
-                        }
-                    }),
-                    Condition::LearnedPower(power) | Condition::CastPower(power) => {
-                        powers.get(power).map(|_| ())
-                    }
-                    _ => condition
-                        .with_predicate(|predicate| {
-                            predicate.validate(self, npcs, facts, locations)
-                        })
-                        .unwrap_or(Ok(())),
-                };
-                result.map_err(|error| {
-                    format!(
-                        "{}: Quest {} field {field}: {error}",
-                        quest.source, quest.id
-                    )
-                })?;
-            }
-        }
-        // The dialogue-milestone facts bespoke Rust readers depend
-        // on must be declared because those readers reference them
-        // whether or not any authored quest condition does, so a
-        // consistent rename would otherwise pass reference
-        // validation while silently detaching the readers.
-        validate_milestone_facts(facts)?;
-        Ok(())
-    }
-
-    fn get(&self, id: QuestId) -> Option<&QuestDefinition> {
-        self.0.iter().find(|quest| quest.id == id)
-    }
-
-    /// The authored defeat requirement of one quest objective, borrowed
-    /// from the catalog so per-tick readers never clone the placement list.
-    pub(crate) fn defeat_requirement_ref(
-        &self,
-        quest: QuestId,
-        objective: &str,
-    ) -> Option<(&[ContentId], u32, DefeatWindow)> {
-        self.get(quest).and_then(|quest| {
-            quest
-                .objectives
-                .iter()
-                .find(|entry| entry.id == objective)
-                .and_then(Objective::defeat_requirement_ref)
-        })
-    }
-
-    /// The authored defeat requirement of one quest objective, when it has one.
-    pub fn defeat_requirement(&self, quest: QuestId, objective: &str) -> Option<DefeatRequirement> {
-        self.defeat_requirement_ref(quest, objective)
-            .map(|(placements, threshold, window)| DefeatRequirement {
-                placements: placements.to_vec(),
-                threshold,
-                window,
-            })
-    }
-
-    pub fn contains(&self, id: QuestId) -> bool {
-        self.get(id).is_some()
-    }
-
-    /// Whether recording `action` can activate the quest.
-    pub(crate) fn starts_on(&self, id: QuestId, action: QuestAction) -> bool {
-        self.0
-            .iter()
-            .any(|quest| quest.id == id && quest.starts_when.contains(&Condition::Action(action)))
-    }
-
-    /// Whether recording `fact` can activate the quest.
-    pub(crate) fn starts_on_fact(&self, id: QuestId, fact: FactId) -> bool {
-        self.get(id)
-            .is_some_and(|quest| quest.starts_when.iter().any(|rule| rule.is_fact(fact)))
-    }
-
-    /// Whether any quest objective advances once `fact` is recorded.
-    pub(crate) fn awaits_fact(&self, fact: FactId) -> bool {
-        self.0
-            .iter()
-            .flat_map(|quest| &quest.objectives)
-            .flat_map(|objective| &objective.transitions)
-            .any(|transition| transition.when.is_fact(fact))
-    }
-
-    /// Whether any quest objective advances on `action`.
-    pub(crate) fn awaits(&self, action: QuestAction) -> bool {
-        self.0
-            .iter()
-            .flat_map(|quest| &quest.objectives)
-            .flat_map(|objective| &objective.transitions)
-            .any(|transition| transition.when == Condition::Action(action))
-    }
-
-    pub fn completion_xp(&self, id: QuestId) -> Option<u32> {
-        self.get(id).map(|quest| quest.completion_xp)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn authored_order(&self) -> Vec<String> {
-        self.0
-            .iter()
-            .map(|quest| quest.id.key().to_owned())
-            .collect()
-    }
-
-    /// The data-root-relative file that authored the quest.
-    pub fn source_of(&self, id: QuestId) -> Option<&str> {
-        self.0
-            .iter()
-            .find(|quest| quest.id == id)
-            .map(|quest| quest.source.as_str())
-    }
-
-    pub(crate) fn validate(&self) -> Result<(), String> {
-        let mut sources = BTreeMap::new();
-        for quest in &self.0 {
-            if let Some(first) = sources.insert(quest.id, &quest.source) {
-                return Err(format!(
-                    "Duplicate quest ID {} in {first} and {}",
-                    quest.id, quest.source
-                ));
-            }
-        }
-        let ids: BTreeSet<QuestId> = sources.into_keys().collect();
-        for required in [
-            LAST_LIGHT,
-            OLD_RELAY,
-            RELIGHT_BEACON,
-            CONTAIN_THE_HUSHCAPS,
-            WORM_NEST,
-            REST_BEFORE_THE_RELAY,
-            AUDITOR_MEETING,
-            INN_INFESTATION,
-            FIND_YOUR_FOOTING,
-        ] {
-            if !ids.contains(&required) {
-                return Err(format!(
-                    "{}: The quest catalog is missing {required}",
-                    Self::PATH
-                ));
-            }
-        }
-        for quest in &self.0 {
-            quest
-                .validate(&ids)
-                .map_err(|error| format!("{}: {error}", quest.source))?;
-        }
-        Ok(())
-    }
-}
-
-impl ModularCatalog for QuestCatalog {
-    const PATH: &'static str = Self::PATH;
-    const EXTENSION: &'static str = "quest.ron";
-
-    fn set_source(&mut self, source: &SourcePath) {
-        for quest in &mut self.0 {
-            quest.source = source.clone();
-        }
-    }
-
-    fn append(&mut self, later: Self) {
-        self.0.extend(later.0);
-    }
-
-    fn validate_assembled(&self) -> Result<(), String> {
-        self.validate()
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum QuestOutcome {
     Active(usize),
@@ -1028,6 +154,22 @@ impl QuestProgress {
         self.crafted = 0;
         self.outcome = QuestOutcome::Failed(reason.into());
     }
+}
+
+fn saved_event(event: QuestEvent) -> QuestEvent<String> {
+    match event {
+        QuestEvent::Greeted(npc) => QuestEvent::Greeted(npc.key().to_owned()),
+    }
+}
+
+fn resolve_event(saved: &QuestEvent<String>, npcs: &Npcs) -> Result<QuestEvent, String> {
+    let event = match saved {
+        QuestEvent::Greeted(key) => QuestEvent::Greeted(
+            NpcId::parse(key).map_err(|error| format!("Greeted NPC {key:?}: {error}"))?,
+        ),
+    };
+    event.validate(npcs)?;
+    Ok(event)
 }
 
 /// Starting revision for a fresh or restored journal.
@@ -1176,7 +318,7 @@ impl SavedJournal {
         let remembered = self
             .remembered
             .iter()
-            .map(|event| event.resolve(npcs))
+            .map(|event| resolve_event(event, npcs))
             .collect::<Result<_, _>>()
             .map_err(|error| format!("Saved quest event: {error}"))?;
         let known_facts = self
@@ -1199,7 +341,6 @@ impl SavedJournal {
         let mut progress = BTreeMap::new();
         for (id, saved) in &self.progress {
             let quest = catalog
-                .0
                 .iter()
                 .find(|quest| quest.id.key() == id)
                 .ok_or_else(|| format!("Unknown saved quest {id}"))?;
@@ -1238,7 +379,6 @@ impl SavedJournal {
         let mut defeat_credit: DefeatCredit = BTreeMap::new();
         for (quest_key, objectives) in &self.defeat_credit {
             let quest = catalog
-                .0
                 .iter()
                 .find(|quest| quest.id.key() == quest_key)
                 .ok_or_else(|| format!("Unknown saved quest {quest_key}"))?;
@@ -1421,7 +561,7 @@ impl QuestJournal {
             remembered: self
                 .remembered
                 .iter()
-                .map(|event| event.to_saved())
+                .map(|&event| saved_event(event))
                 .collect(),
             facts: self
                 .facts
@@ -1454,7 +594,6 @@ impl QuestJournal {
         let mut resolved = Vec::new();
         for key in tracked {
             let id = catalog
-                .0
                 .iter()
                 .find(|quest| quest.id.key() == key)
                 .ok_or_else(|| format!("Unknown tracked quest {key}"))?
@@ -1523,7 +662,7 @@ impl QuestJournal {
     }
 
     pub fn entries(&self) -> impl Iterator<Item = (&QuestDefinition, &QuestProgress)> {
-        self.catalog.0.iter().filter_map(|quest| {
+        self.catalog.iter().filter_map(|quest| {
             self.progress
                 .get(&quest.id)
                 .map(|progress| (quest, progress))
@@ -1600,7 +739,7 @@ impl QuestJournal {
     /// by window and quest state. Terminal quests qualify for nothing.
     fn eligible_defeat_requirements(&self, placement: ContentId) -> Vec<(QuestId, String)> {
         let mut eligible = Vec::new();
-        for quest in &self.catalog.0 {
+        for quest in self.catalog.iter() {
             if quest.outpost_only && self.layout != WorldLayout::Campaign {
                 continue;
             }
@@ -1691,7 +830,7 @@ impl QuestJournal {
     /// never gain retroactive credit from records alone.
     pub(crate) fn sync_defeat_history(&mut self, defeated: &BTreeSet<ContentId>) {
         let mut changed = false;
-        for quest in &self.catalog.0 {
+        for quest in self.catalog.iter() {
             if quest.outpost_only && self.layout != WorldLayout::Campaign {
                 continue;
             }
@@ -1765,6 +904,28 @@ impl QuestJournal {
         }
     }
 
+    /// Evaluate an authored read-only predicate against live quest state
+    /// and remembered history.
+    pub fn holds(&self, predicate: &QuestPredicate) -> bool {
+        match predicate {
+            QuestPredicate::QuestActive(id) => self.status(*id) == Some(QuestStatus::Active),
+            QuestPredicate::QuestCompleted(id) => self.is_complete(*id),
+            QuestPredicate::QuestFailed(id) => self.status(*id) == Some(QuestStatus::Failed),
+            QuestPredicate::QuestUnstarted(id) => self.status(*id).is_none(),
+            QuestPredicate::Occurred(action) => self.has_occurred(*action),
+            QuestPredicate::Remembered(event) => self.remembers(*event),
+            QuestPredicate::HasFact(fact) => self.has_fact(*fact),
+            QuestPredicate::NpcDead(npc) => self.is_npc_dead(*npc),
+            QuestPredicate::LocationDiscovered(location) => self.is_location_discovered(*location),
+            QuestPredicate::Defeated { quest, objective } => {
+                self.defeat_satisfied(*quest, objective)
+            }
+            QuestPredicate::Not(predicate) => !self.holds(predicate),
+            QuestPredicate::Any(predicates) => predicates.iter().any(|entry| self.holds(entry)),
+            QuestPredicate::All(predicates) => predicates.iter().all(|entry| self.holds(entry)),
+        }
+    }
+
     pub fn expects(&self, action: QuestAction) -> bool {
         self.expects_condition(Condition::Action(action))
     }
@@ -1799,7 +960,7 @@ impl QuestJournal {
 
     fn could_start(&self, id: QuestId, triggers: impl Fn(&Condition) -> bool) -> bool {
         !self.progress.contains_key(&id)
-            && self.catalog.0.iter().any(|quest| {
+            && self.catalog.iter().any(|quest| {
                 quest.id == id
                     && (!quest.outpost_only || self.layout == WorldLayout::Campaign)
                     && self.meets_start_prerequisites(quest)
@@ -2001,7 +1162,6 @@ impl QuestJournal {
         if self.auto_track {
             let new_active: Vec<QuestId> = self
                 .catalog
-                .0
                 .iter()
                 .filter(|quest| {
                     !started_before.contains(&quest.id)
@@ -2048,7 +1208,7 @@ impl QuestJournal {
         }
         let reason = format!("{name} died.");
         let mut doom = false;
-        for quest in &self.catalog.0 {
+        for quest in self.catalog.iter() {
             if !quest.depends_on_npc(npc) {
                 continue;
             }
@@ -2130,7 +1290,7 @@ impl QuestJournal {
     /// are failed in place.
     fn fail_active_declared_quests(&mut self) -> bool {
         let mut failed = false;
-        for quest in &self.catalog.0 {
+        for quest in self.catalog.iter() {
             let Some(reason) = quest.guard_hostility.as_deref() else {
                 continue;
             };
@@ -2265,7 +1425,7 @@ impl QuestJournal {
 
     fn apply_trigger(&mut self, condition: Condition, mut changed: bool) {
         let mut entered = Vec::new();
-        for quest in &self.catalog.0 {
+        for quest in self.catalog.iter() {
             let Some(progress) = self.progress.get_mut(&quest.id) else {
                 continue;
             };
@@ -2315,7 +1475,7 @@ impl QuestJournal {
         let mut advanced = false;
         let mut changed = false;
         let mut entered = Vec::new();
-        for quest in &self.catalog.0 {
+        for quest in self.catalog.iter() {
             let Some(progress) = self.progress.get_mut(&quest.id) else {
                 continue;
             };
@@ -2359,7 +1519,7 @@ impl QuestJournal {
 
     fn persistent(&self, condition: &Condition) -> bool {
         condition
-            .with_predicate(|predicate| predicate.holds(self))
+            .with_predicate(|predicate| self.holds(predicate))
             .unwrap_or(false)
     }
 
@@ -2375,7 +1535,7 @@ impl QuestJournal {
             let mut starts = Vec::new();
             let mut credits = Vec::new();
             let mut advances = Vec::new();
-            for quest in &self.catalog.0 {
+            for quest in self.catalog.iter() {
                 if quest.outpost_only && self.layout != WorldLayout::Campaign {
                     continue;
                 }
@@ -2813,72 +1973,10 @@ fn effects(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn quest_actions_use_the_current_save_encoding() {
-        use QuestAction::*;
-        let current = vec![
-            RecoveredCore,
-            AttackedNemi,
-            InstalledCore,
-            InspectedSealedHatch,
-            EnteredRelay,
-            OpenedArchiveGate,
-            ReadSurveyLog,
-            ReturnedThroughRelayHatch,
-            CaravanArrived,
-            EnteredWormNest,
-            SightedBroodmother,
-            DefeatedBroodmother,
-            RestedAtBed,
-            AuditorAtInn,
-            RanToBeacon,
-            SprintedToDummy,
-            DodgedBesideDummy,
-            ReachedTrainingGround,
-            JumpedNarrowFissure,
-            SprintJumpedWideFissure,
-            LitRoadWaystones,
-        ];
-        // With more than 16 variants, bitcode stores one byte per action.
-        let encoded = [
-            21, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
-        ];
-        assert_eq!(bitcode::encode(&current), encoded);
-        assert_eq!(
-            bitcode::decode::<Vec<QuestAction>>(&encoded).expect("current actions decode"),
-            current
-        );
-    }
-
-    /// A consistent rename of either milestone across the authored
-    /// catalogs leaves every authored reference valid, but the
-    /// Rust readers would silently stop matching: validation must
-    /// fail, naming the affected hooks.
-    #[test]
-    fn milestone_facts_are_required_by_their_readers() {
-        let renamed: FactCatalog = ron::from_str(
-            r#"[(id: "talked_at_nemi", description: "Renamed."), (id: "spoke_with_auditor", description: "Renamed.")] "#,
-        )
-        .expect("fixture facts parse");
-        let error = validate_milestone_facts(&renamed).expect_err("renamed milestones must fail");
-        assert!(
-            error.contains("talked_to_nemi") && error.contains("Nemi opening greeting"),
-            "{error}"
-        );
-
-        let only_nemi: FactCatalog =
-            ron::from_str(r#"[(id: "talked_to_nemi", description: "Kept.")] "#)
-                .expect("fixture facts parse");
-        let error =
-            validate_milestone_facts(&only_nemi).expect_err("a missing milestone must fail");
-        assert!(
-            error.contains("spoke_to_auditor") && error.contains("camera shot"),
-            "{error}"
-        );
-
-        validate_milestone_facts(&test_facts()).expect("shipped facts declare both milestones");
-    }
+    use plutonian_content::{
+        ModularCatalog, SourcePath,
+        test_support::{defeat_fixture_quest, graph_objective, graph_quest, graph_transition},
+    };
 
     #[test]
     fn a_completed_relay_exit_opens_the_cave_quest_once_for_friendly_players() {
@@ -3167,7 +2265,7 @@ mod tests {
         facts.validate_assembled().expect("fixture facts validate");
         let npcs = crate::content::test_npcs();
         let mut catalog = test_journal().catalog;
-        catalog.0.push(quest);
+        catalog.quests_mut().push(quest);
         catalog.validate().expect("fixture quest validates");
         catalog
             .validate_references(
@@ -3192,13 +2290,13 @@ mod tests {
         ];
         let assert_state = |journal: &QuestJournal, expected| {
             for (index, predicate) in states.iter().enumerate() {
-                assert_eq!(predicate.holds(journal), index == expected);
+                assert_eq!(journal.holds(predicate), index == expected);
             }
         };
         assert_state(&journal, 0);
         let remembered = QuestPredicate::Remembered(greeting);
-        assert!(!remembered.holds(&journal));
-        assert!(QuestPredicate::QuestActive(LAST_LIGHT).holds(&journal));
+        assert!(!journal.holds(&remembered));
+        assert!(journal.holds(&QuestPredicate::QuestActive(LAST_LIGHT)));
         for invalid in [
             "All([Not(HasItem(item: \"battery\", count: 1))])",
             "Any([Event(Greeted(\"ilo\"))])",
@@ -3229,7 +2327,7 @@ mod tests {
             &facts,
         )
         .expect("authored history restores");
-        assert!(remembered.holds(&journal));
+        assert!(journal.holds(&remembered));
         assert!(journal.has_fact(fact));
         assert_state(&journal, 1);
         let mut failed = journal.clone();
@@ -3511,27 +2609,33 @@ mod tests {
         assert_eq!(inn_defeats(&reconciled), 2);
     }
 
-    fn defeat_fixture_quest(id: &str, starts_when: &str, objectives: &str) -> QuestDefinition {
-        ron::from_str(&format!(
-            r#"(
-            id: "{id}",
-            title: "Fixture hunt",
-            summary: "Defeat the named placements.",
-            completion: "Done.",
-            completion_xp: 10,
-            starts_when: [{starts_when}],
-            first_objective: "prep",
-            objectives: [{objectives}],
-        )"#
-        ))
-        .expect("fixture quest parses")
-    }
-
     fn fixture_journal(quests: Vec<QuestDefinition>) -> QuestJournal {
         let mut catalog = test_journal().catalog;
-        catalog.0.extend(quests);
+        catalog.quests_mut().extend(quests);
         catalog.validate().expect("fixture catalog validates");
         QuestJournal::new_with_auto_track(catalog, WorldLayout::Campaign, true)
+    }
+
+    #[test]
+    fn a_defeat_count_accepts_fewer_targets_and_omitting_it_requires_all() {
+        let hunt = |id: &str, count: &str| {
+            defeat_fixture_quest(
+                id,
+                "SessionStart",
+                &format!(
+                    r#"(id: "prep", title: "Prep", directions: "Go.",
+                        transitions: [(when: Defeated(placements: ["place_a", "place_b"],
+                            {count} window: Always), to: Complete)])"#
+                ),
+            )
+        };
+        let mut journal =
+            fixture_journal(vec![hunt("any_one", "count: 1,"), hunt("every_one", "")]);
+        journal.record_defeat(ContentId::new("place_a"));
+        assert!(journal.is_complete(QuestId::new("any_one")));
+        assert!(!journal.is_complete(QuestId::new("every_one")));
+        journal.record_defeat(ContentId::new("place_b"));
+        assert!(journal.is_complete(QuestId::new("every_one")));
     }
 
     /// A quest waiting on a death predicate settles at the death
@@ -3585,7 +2689,7 @@ mod tests {
         discovered_first.sync_discovered_locations([ContentId::new("inn")]);
         let saved = discovered_first.snapshot();
         let mut catalog = test_journal().catalog;
-        catalog.0.push(quest.clone());
+        catalog.quests_mut().push(quest.clone());
         catalog.validate().expect("fixture catalog validates");
         let mut journal = restore_test_journal_from(catalog.clone(), WorldLayout::Campaign, &saved)
             .expect("snapshot restores into the extended catalog");
@@ -3660,65 +2764,6 @@ mod tests {
         assert_eq!(journal.take_completion_xp(), 10);
         journal.record_consumption(ItemKind::BraisedWorm);
         assert_eq!(journal.take_completion_xp(), 0);
-    }
-
-    #[test]
-    fn location_and_food_references_fail_validation_by_name() {
-        let cases: Vec<(&str, QuestDefinition, &[&str])> = vec![
-            (
-                "unknown location",
-                defeat_fixture_quest(
-                    "bad_location",
-                    r#"LocationDiscovered("nowhere")"#,
-                    r#"(id: "prep", title: "Prep", directions: "Go.",
-                        transitions: [(when: Action(RanToBeacon), to: Complete)])"#,
-                ),
-                &["bad_location", "nowhere"],
-            ),
-            (
-                "unknown item",
-                defeat_fixture_quest(
-                    "bad_item",
-                    "SessionStart",
-                    r#"(id: "prep", title: "Prep", directions: "Go.",
-                        transitions: [(when: Ate("missing_item"), to: Complete)])"#,
-                ),
-                &["bad_item", "missing_item"],
-            ),
-            (
-                "inedible item",
-                defeat_fixture_quest(
-                    "inedible_item",
-                    "SessionStart",
-                    r#"(id: "prep", title: "Prep", directions: "Go.",
-                        transitions: [(when: Ate("battery"), to: Complete)])"#,
-                ),
-                &["inedible_item", "battery", "cannot be eaten"],
-            ),
-        ];
-        for (label, quest, needles) in cases {
-            let id = quest.id;
-            let mut catalog = test_journal().catalog;
-            catalog.0.push(quest);
-            catalog.validate().expect("fixture catalog shape validates");
-            let error = catalog
-                .validate_references(
-                    &crate::content::test_npcs(),
-                    &crate::content::composition::shipped(),
-                    crate::content::test_items(),
-                    crate::content::test_placements(),
-                    crate::content::test_locations(),
-                    crate::content::test_powers(),
-                )
-                .expect_err("a dangling location or food reference must fail validation");
-            assert_eq!(catalog.0.last().expect("fixture quest").id, id);
-            for needle in needles {
-                assert!(
-                    error.contains(needle),
-                    "{label}: expected {needle:?} in: {error}"
-                );
-            }
-        }
     }
 
     #[test]
@@ -3884,115 +2929,7 @@ mod tests {
     }
 
     #[test]
-    fn defeat_requirement_validation_rejects_impossible_authoring() {
-        let valid_objectives = r#"(id: "prep", title: "Prep", directions: "Go.",
-            transitions: [(when: Defeated(placements: ["place_a", "place_b"], count: 1, window: Always), to: Complete)])"#;
-        let cases: [(&str, String, String, &str); 6] = [
-            (
-                "valid",
-                "Action(RecoveredCore)".to_owned(),
-                valid_objectives.to_owned(),
-                "",
-            ),
-            (
-                "empty",
-                "Action(RecoveredCore)".to_owned(),
-                valid_objectives.replace(r#"["place_a", "place_b"], count: 1"#, "[]"),
-                "transitions.when",
-            ),
-            (
-                "duplicate",
-                "Action(RecoveredCore)".to_owned(),
-                valid_objectives.replace(r#"["place_a", "place_b"]"#, r#"["place_a", "place_a"]"#),
-                "transitions.when",
-            ),
-            (
-                "impossible",
-                "Action(RecoveredCore)".to_owned(),
-                valid_objectives.replace("count: 1", "count: 3"),
-                "transitions.when",
-            ),
-            (
-                "twice",
-                "Action(RecoveredCore)".to_owned(),
-                valid_objectives.replace(
-                    "to: Complete)]",
-                    r#"to: Objective("prep")),
-                    (when: Defeated(placements: ["place_b"], window: Always), to: Complete)]"#,
-                ),
-                "transitions.when",
-            ),
-            (
-                "fresh_credit",
-                "Action(RecoveredCore)".to_owned(),
-                valid_objectives
-                    .replace("window: Always", "window: CurrentObjective")
-                    .replace("to: Complete)]", "to: Complete, credit_early: true)]"),
-                "credit_early",
-            ),
-        ];
-        for (name, starts_when, objectives, needle) in &cases {
-            let quest = defeat_fixture_quest(name, starts_when, objectives);
-            let result = quest.validate(&BTreeSet::from([quest.id]));
-            if needle.is_empty() {
-                result.unwrap_or_else(|error| panic!("{name} must validate: {error}"));
-            } else {
-                let error = result.expect_err(&format!("{name} must be rejected"));
-                assert!(error.contains(quest.id.key()), "{name}: {error}");
-                assert!(error.contains(needle), "{name}: {error}");
-            }
-        }
-
-        let quest = defeat_fixture_quest(
-            "starts_on_defeat",
-            r#"Defeated(placements: ["place_a"], window: Always)"#,
-            valid_objectives,
-        );
-        let error = quest
-            .validate(&BTreeSet::from([quest.id]))
-            .expect_err("a defeat requirement cannot start its own quest");
-        assert!(error.contains("starts_on_defeat"), "{error}");
-    }
-
-    #[test]
-    fn defeat_references_and_saved_credit_reject_unknown_placements() {
-        let mut catalog = test_journal().catalog;
-        let contain = catalog
-            .0
-            .iter_mut()
-            .find(|quest| quest.id == CONTAIN_THE_HUSHCAPS)
-            .expect("shipped contain quest");
-        for transition in contain
-            .objectives
-            .iter_mut()
-            .find(|objective| objective.id == CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE)
-            .expect("defeat objective")
-            .transitions
-            .iter_mut()
-        {
-            if let Condition::Defeated { placements, .. } = &mut transition.when {
-                placements[0] = ContentId::new("nowhere_hushcap");
-            }
-        }
-        let error = catalog
-            .validate_references(
-                &crate::content::test_npcs(),
-                &crate::content::composition::shipped(),
-                crate::content::test_items(),
-                crate::content::test_placements(),
-                crate::content::test_locations(),
-                crate::content::test_powers(),
-            )
-            .expect_err("an unknown named placement must fail validation");
-        for needle in [
-            "contain_the_hushcaps",
-            "defeat_hushcaps",
-            "transitions.when",
-            "nowhere_hushcap",
-        ] {
-            assert!(error.contains(needle), "expected {needle:?} in: {error}");
-        }
-
+    fn saved_defeat_credit_rejects_unknown_placements() {
         let journal = test_journal();
         let mut saved = journal.snapshot();
         saved
@@ -4007,42 +2944,6 @@ mod tests {
                 .map(|_| ())
                 .expect_err("saved credit for an unnamed placement must be rejected");
         assert!(error.contains("nowhere_hushcap"), "{error}");
-    }
-
-    #[test]
-    fn predicate_defeat_references_require_a_defeat_objective() {
-        for objective in ["typo_objective", "report_hushcaps"] {
-            let mut catalog = test_journal().catalog;
-            let quest = catalog
-                .0
-                .iter_mut()
-                .find(|quest| quest.id == LAST_LIGHT)
-                .expect("shipped first quest");
-            quest.objectives[0].transitions[0].when =
-                Condition::Predicate(QuestPredicate::Defeated {
-                    quest: CONTAIN_THE_HUSHCAPS,
-                    objective: objective.to_owned(),
-                });
-            let error = catalog
-                .validate_references(
-                    &crate::content::test_npcs(),
-                    &crate::content::composition::shipped(),
-                    crate::content::test_items(),
-                    crate::content::test_placements(),
-                    crate::content::test_locations(),
-                    crate::content::test_powers(),
-                )
-                .expect_err("a Defeated predicate must name a defeat objective");
-            for needle in [
-                "last_light",
-                "objectives.meet_nemi.transitions.when",
-                "contain_the_hushcaps",
-                objective,
-                "without a defeat requirement",
-            ] {
-                assert!(error.contains(needle), "expected {needle:?} in: {error}");
-            }
-        }
     }
 
     const FOOTING_STEPS: [QuestAction; 6] = [
@@ -4450,8 +3351,8 @@ mod tests {
         journal.record(QuestAction::RecoveredCore);
         let mut saved = journal.snapshot();
         let mut catalog = journal.catalog;
-        catalog.0.reverse();
-        for quest in &mut catalog.0 {
+        catalog.quests_mut().reverse();
+        for quest in catalog.quests_mut() {
             quest.objectives.reverse();
         }
         let mut restored =
@@ -4467,63 +3368,6 @@ mod tests {
             .expect("Last Light saved")
             .outcome = SavedOutcome::Active("removed_objective".into());
         assert!(restore_test_journal_from(catalog, WorldLayout::Campaign, &saved).is_err());
-    }
-
-    #[test]
-    fn catalog_validates_shipped_definitions_and_rejects_invalid_ones() {
-        let shipped = test_journal().catalog;
-        shipped.validate().expect("valid shipped catalog");
-
-        let mut catalog = shipped.clone();
-        catalog.0[1]
-            .starts_when
-            .push(Condition::QuestCompleted(QuestId::new("missing")));
-        let error = catalog.validate().expect_err("unknown ID");
-        for needle in [catalog.0[1].id.key(), "starts_when", "missing"] {
-            assert!(error.contains(needle), "{needle}: {error}");
-        }
-
-        let mut catalog = shipped.clone();
-        catalog.0[0].completion_xp = 0;
-        assert!(
-            catalog
-                .validate()
-                .expect_err("quests must have a positive XP reward")
-                .contains("completion_xp")
-        );
-
-        let mut catalog = shipped.clone();
-        catalog.0.push(catalog.0[0].clone());
-        assert!(
-            catalog
-                .validate()
-                .expect_err("duplicate ID")
-                .contains(catalog.0[0].id.key())
-        );
-        catalog.0.pop();
-        catalog.0[0].objectives.clear();
-        assert!(
-            catalog
-                .validate()
-                .expect_err("empty objectives")
-                .contains("objectives")
-        );
-
-        let mut catalog = shipped;
-        catalog.0[0].depends_on.push(NpcId::new("nonexistent_npc"));
-        let error = catalog
-            .validate_references(
-                &crate::content::test_npcs(),
-                &crate::content::composition::shipped(),
-                crate::content::test_items(),
-                crate::content::test_placements(),
-                crate::content::test_locations(),
-                crate::content::test_powers(),
-            )
-            .expect_err("unknown NPC dependency must fail validation");
-        for needle in [catalog.0[0].id.key(), "depends_on", "nonexistent_npc"] {
-            assert!(error.contains(needle), "{needle}: {error}");
-        }
     }
 
     #[test]
@@ -4565,7 +3409,7 @@ mod tests {
     fn a_completion_that_settles_a_dependent_quest_awards_both_rewards() {
         let mut catalog = test_journal().catalog;
         let relay = catalog
-            .0
+            .quests_mut()
             .iter_mut()
             .find(|quest| quest.id == OLD_RELAY)
             .expect("Old Relay");
@@ -4797,22 +3641,17 @@ mod tests {
     }
 
     #[test]
-    fn objective_edges_can_branch_to_different_outcomes_and_validate_targets() {
+    fn objective_edges_can_branch_to_different_outcomes() {
         let mut catalog = test_journal().catalog;
         let transition = Transition {
             when: Condition::Action(QuestAction::InspectedSealedHatch),
-            to: Destination::Objective("missing".into()),
+            to: Destination::Fail("Example outcome".into()),
             credit: false,
             credit_early: false,
         };
-        catalog.0[0].objectives[0].transitions.push(transition);
-        assert!(
-            catalog
-                .validate()
-                .expect_err("missing objective")
-                .contains("missing")
-        );
-        catalog.0[0].objectives[0].transitions[1].to = Destination::Fail("Example outcome".into());
+        catalog.quests_mut()[0].objectives[0]
+            .transitions
+            .push(transition);
         catalog.validate().expect("valid branch");
         let mut journal = QuestJournal::new_with_auto_track(catalog, WorldLayout::Campaign, true);
         journal.record(QuestAction::InspectedSealedHatch);
@@ -4824,102 +3663,9 @@ mod tests {
         assert!(progress.completed.is_empty());
     }
 
-    #[test]
-    fn early_credit_requires_a_crediting_occurred_transition() {
-        let mut catalog = test_journal().catalog;
-        catalog.0[0].objectives[1].transitions[0].credit_early = true;
-        assert!(
-            catalog
-                .validate()
-                .expect_err("early credit requires an occurred transition")
-                .contains("credit_early")
-        );
-
-        catalog.0[0].objectives[1].transitions[0].credit_early = false;
-        catalog.0[0].objectives[1].transitions[1].credit = false;
-        assert!(
-            catalog
-                .validate()
-                .expect_err("early credit requires a transition that grants credit")
-                .contains("credit_early")
-        );
-
-        catalog.0[0].objectives[1].transitions[1].credit = true;
-        catalog.0[0].objectives[1].transitions[1].to = Destination::Fail("Example outcome".into());
-        assert!(
-            catalog
-                .validate()
-                .expect_err("a failure transition cannot grant early credit")
-                .contains("credit_early")
-        );
-    }
-
-    fn graph_transition(when: Condition, to: Destination) -> Transition {
-        Transition {
-            when,
-            to,
-            credit: true,
-            credit_early: false,
-        }
-    }
-
-    fn graph_objective(id: &str, transitions: Vec<Transition>) -> Objective {
-        Objective {
-            id: id.into(),
-            title: "Step".into(),
-            directions: "Directions".into(),
-            carry_goal: None,
-            transitions,
-        }
-    }
-
-    fn graph_quest(first: &str, objectives: Vec<Objective>) -> QuestDefinition {
-        QuestDefinition {
-            source: SourcePath::default(),
-            id: QuestId::new("graph_fixture"),
-            title: "Graph Fixture".into(),
-            summary: "Summary".into(),
-            completion: "Done".into(),
-            completion_xp: 10,
-            outpost_only: false,
-            requires_beacon: false,
-            depends_on: Vec::new(),
-            critical: false,
-            guard_hostility: None,
-            starts_when: vec![Condition::SessionStart],
-            first_objective: first.into(),
-            interrupts: Vec::new(),
-            objectives,
-        }
-    }
-
-    /// A quest whose objectives only loop, with no terminal transition.
-    fn graph_loop_quest() -> QuestDefinition {
-        graph_quest(
-            "step",
-            vec![
-                graph_objective(
-                    "step",
-                    vec![graph_transition(
-                        Condition::HasFact(TALKED_TO_NEMI),
-                        Destination::Objective("loop".into()),
-                    )],
-                ),
-                graph_objective(
-                    "loop",
-                    vec![graph_transition(
-                        Condition::Action(QuestAction::RecoveredCore),
-                        Destination::Objective("loop".into()),
-                    )],
-                ),
-            ],
-        )
-    }
-
     fn quest_in(journal: &QuestJournal, id: QuestId) -> &QuestDefinition {
         journal
             .catalog
-            .0
             .iter()
             .find(|quest| quest.id == id)
             .expect("fixture quest")
@@ -4930,213 +3676,6 @@ mod tests {
             QuestOutcome::Active(index) => quest_in(journal, id).objectives[*index].id.as_str(),
             outcome => panic!("fixture quest should be active, got {outcome:?}"),
         }
-    }
-
-    fn graph_error(quest: &QuestDefinition) -> String {
-        quest
-            .validate(&BTreeSet::from([quest.id]))
-            .expect_err("structurally invalid quest")
-    }
-
-    #[test]
-    fn disconnected_objectives_and_entered_traps_are_rejected_structurally() {
-        // An isolated objective has no activation or credit path.
-        let quest = graph_quest(
-            "step",
-            vec![
-                graph_objective(
-                    "step",
-                    vec![graph_transition(
-                        Condition::HasFact(TALKED_TO_NEMI),
-                        Destination::Complete,
-                    )],
-                ),
-                graph_objective(
-                    "orphan",
-                    vec![graph_transition(
-                        Condition::Action(QuestAction::RecoveredCore),
-                        Destination::Complete,
-                    )],
-                ),
-            ],
-        );
-        let error = graph_error(&quest);
-        assert!(error.contains("graph_fixture"), "{error}");
-        assert!(error.contains("orphan"), "{error}");
-        assert!(error.contains("disconnected"), "{error}");
-        assert!(error.contains("no activation or credit"), "{error}");
-        assert!(!error.contains("no possible exit"), "{error}");
-
-        // A disconnected pair is named together, still as missing entry.
-        let quest = graph_quest(
-            "step",
-            vec![
-                graph_objective(
-                    "step",
-                    vec![graph_transition(
-                        Condition::HasFact(TALKED_TO_NEMI),
-                        Destination::Complete,
-                    )],
-                ),
-                graph_objective(
-                    "pair_a",
-                    vec![graph_transition(
-                        Condition::Action(QuestAction::RecoveredCore),
-                        Destination::Objective("pair_b".into()),
-                    )],
-                ),
-                graph_objective(
-                    "pair_b",
-                    vec![graph_transition(
-                        Condition::Action(QuestAction::InstalledCore),
-                        Destination::Objective("pair_a".into()),
-                    )],
-                ),
-            ],
-        );
-        let error = graph_error(&quest);
-        assert!(
-            error.contains("pair_a") && error.contains("pair_b"),
-            "{error}"
-        );
-        assert!(error.contains("disconnected"), "{error}");
-        assert!(!error.contains("no possible exit"), "{error}");
-
-        // An entered fresh-action loop with no terminal or interrupt exit is
-        // a trap: the diagnostic says missing exit, not missing entry.
-        let quest = graph_quest(
-            "step",
-            vec![
-                graph_objective(
-                    "step",
-                    vec![graph_transition(
-                        Condition::HasFact(TALKED_TO_NEMI),
-                        Destination::Objective("loop_a".into()),
-                    )],
-                ),
-                graph_objective(
-                    "loop_a",
-                    vec![graph_transition(
-                        Condition::Action(QuestAction::RecoveredCore),
-                        Destination::Objective("loop_b".into()),
-                    )],
-                ),
-                graph_objective(
-                    "loop_b",
-                    vec![graph_transition(
-                        Condition::Action(QuestAction::InstalledCore),
-                        Destination::Objective("loop_a".into()),
-                    )],
-                ),
-            ],
-        );
-        let error = graph_error(&quest);
-        assert!(
-            error.contains("loop_a") && error.contains("loop_b"),
-            "{error}"
-        );
-        assert!(error.contains("no possible exit"), "{error}");
-        assert!(!error.contains("disconnected"), "{error}");
-    }
-
-    #[test]
-    fn branching_looping_and_universally_exitable_quests_keep_legal_exits() {
-        // Failure and completion branches both count as exits.
-        let quest = graph_quest(
-            "step",
-            vec![
-                graph_objective(
-                    "step",
-                    vec![
-                        graph_transition(
-                            Condition::HasFact(TALKED_TO_NEMI),
-                            Destination::Objective("mid".into()),
-                        ),
-                        graph_transition(
-                            Condition::Action(QuestAction::InspectedSealedHatch),
-                            Destination::Fail("Gave up".into()),
-                        ),
-                    ],
-                ),
-                graph_objective(
-                    "mid",
-                    vec![
-                        graph_transition(
-                            Condition::Action(QuestAction::RecoveredCore),
-                            Destination::Complete,
-                        ),
-                        graph_transition(
-                            Condition::Action(QuestAction::EnteredRelay),
-                            Destination::Fail("Spoiled".into()),
-                        ),
-                    ],
-                ),
-            ],
-        );
-        quest
-            .validate(&BTreeSet::from([quest.id]))
-            .expect("branching failure and completion validate");
-
-        // A fresh-event loop with an event exit is not a trap.
-        let quest = graph_quest(
-            "step",
-            vec![
-                graph_objective(
-                    "step",
-                    vec![graph_transition(
-                        Condition::HasFact(TALKED_TO_NEMI),
-                        Destination::Objective("loop".into()),
-                    )],
-                ),
-                graph_objective(
-                    "loop",
-                    vec![
-                        graph_transition(
-                            Condition::Action(QuestAction::RecoveredCore),
-                            Destination::Objective("step".into()),
-                        ),
-                        graph_transition(
-                            Condition::Event(QuestEvent::Greeted(NpcId::Nemi)),
-                            Destination::Objective("finish".into()),
-                        ),
-                    ],
-                ),
-                graph_objective(
-                    "finish",
-                    vec![graph_transition(
-                        Condition::Action(QuestAction::InstalledCore),
-                        Destination::Complete,
-                    )],
-                ),
-            ],
-        );
-        quest
-            .validate(&BTreeSet::from([quest.id]))
-            .expect("loop with a fresh-event exit validates");
-
-        // A quest-level interrupt is an exit from every objective.
-        let mut quest = graph_loop_quest();
-        quest.interrupts = vec![Interrupt {
-            on: QuestAction::AttackedNemi,
-            reason: "Attacked Nemi".into(),
-        }];
-        quest
-            .validate(&BTreeSet::from([quest.id]))
-            .expect("an interrupt exit keeps the loop legal");
-
-        // So is a depended-on NPC's death.
-        let mut quest = graph_loop_quest();
-        quest.depends_on = vec![NpcId::Tovan];
-        quest
-            .validate(&BTreeSet::from([quest.id]))
-            .expect("a depended-on NPC's death keeps the loop legal");
-
-        // And raised guard hostility, for quests declaring it.
-        let mut quest = graph_loop_quest();
-        quest.guard_hostility = Some("The guards turned hostile.".into());
-        quest
-            .validate(&BTreeSet::from([quest.id]))
-            .expect("guard hostility keeps the declared loop legal");
     }
 
     #[test]
@@ -5178,14 +3717,10 @@ mod tests {
             ],
         );
         quest.id = id;
-        quest
-            .validate(&BTreeSet::from([id]))
-            .expect("early-credit fixture validates structurally");
-
-        // The same analysis agrees with gameplay: settling credits the
+        // Structural analysis agrees with gameplay: settling credits the
         // future objective before activation, then advances through it.
         let mut catalog = test_journal().catalog;
-        catalog.0.push(quest);
+        catalog.quests_mut().push(quest);
         catalog.validate().expect("fixture catalog validates");
         let mut journal = QuestJournal::new_with_auto_track(catalog, WorldLayout::Campaign, true);
         journal.record(QuestAction::RecoveredCore);
@@ -5251,7 +3786,7 @@ mod tests {
             item: ItemKind::MethanePouch,
             quantity: 2,
         };
-        catalog.0.push(quest);
+        catalog.quests_mut().push(quest);
         catalog.validate().expect("valid crafting quest");
 
         let mut journal =
@@ -5275,7 +3810,7 @@ mod tests {
     #[test]
     fn critical_active_quest_fails_and_triggers_doom_when_depended_npc_dies() {
         let mut catalog = test_journal().catalog;
-        catalog.0.push(quest_with_dependency(
+        catalog.quests_mut().push(quest_with_dependency(
             QuestId::new("tovan_critical"),
             vec![Condition::SessionStart],
             true,
@@ -5299,7 +3834,7 @@ mod tests {
     #[test]
     fn critical_untaken_quest_triggers_doom_without_journal_entry_when_depended_npc_dies() {
         let mut catalog = test_journal().catalog;
-        catalog.0.push(quest_with_dependency(
+        catalog.quests_mut().push(quest_with_dependency(
             QuestId::new("tovan_critical"),
             vec![Condition::HasFact(TALKED_TO_NEMI)],
             true,
@@ -5321,7 +3856,7 @@ mod tests {
     #[test]
     fn shared_death_path_fails_quest_and_shows_doom_notice() {
         let mut catalog = test_journal().catalog;
-        catalog.0.push(quest_with_dependency(
+        catalog.quests_mut().push(quest_with_dependency(
             QuestId::new("tovan_critical"),
             vec![Condition::SessionStart],
             true,
@@ -5519,7 +4054,7 @@ mod tests {
             item: ItemKind::MethanePouch,
             quantity: 2,
         };
-        catalog.0.push(quest);
+        catalog.quests_mut().push(quest);
         catalog.validate().expect("valid crafting quest");
         let mut journal = QuestJournal::new_with_auto_track(catalog, WorldLayout::Campaign, true);
         let initial = journal.revision();
@@ -5656,7 +4191,7 @@ mod tests {
 
     fn journal_with_tracking_quests(extra: Vec<QuestDefinition>, auto_track: bool) -> QuestJournal {
         let mut catalog = test_journal().catalog;
-        catalog.0.extend(extra);
+        catalog.quests_mut().extend(extra);
         catalog.validate().expect("valid tracking test catalog");
         QuestJournal::new_with_auto_track(catalog, WorldLayout::Campaign, auto_track)
     }
@@ -6331,7 +4866,7 @@ mod tests {
         assert!(saved.tracked.len() > 1, "the fixture tracks several quests");
 
         let mut catalog = journal.catalog.clone();
-        catalog.0.reverse();
+        catalog.quests_mut().reverse();
         let mut reordered = restore_test_journal_from(catalog, WorldLayout::Campaign, &saved)
             .expect("saved keys resolve in any order");
         assert_eq!(reordered.tracked_quests(), journal.tracked_quests());

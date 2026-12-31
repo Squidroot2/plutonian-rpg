@@ -109,7 +109,7 @@ impl WorldRuleDefinition {
     /// Whether this rule's condition currently holds. Feature reconcilers
     /// read their own rule through this; the catalog stays read-only.
     pub(crate) fn holds(&self, journal: &QuestJournal) -> bool {
-        self.when.holds(journal)
+        journal.holds(&self.when)
     }
 }
 
@@ -445,14 +445,14 @@ mod tests {
         journal.record_fact(FactId::new("accepted_waystone_repair"));
         journal.record(QuestAction::LitRoadWaystones);
         assert!(
-            !ilo.when.holds(&journal),
+            !journal.holds(&ilo.when),
             "lighting the last waystone satisfies its objective before the report completes the quest"
         );
-        assert!(!door.when.holds(&journal));
+        assert!(!journal.holds(&door.when));
         journal.record_fact(FactId::new("reported_waystone_repair"));
-        assert!(ilo.when.holds(&journal), "the report activates the rounds");
+        assert!(journal.holds(&ilo.when), "the report activates the rounds");
         journal.record(QuestAction::AuditorAtInn);
-        assert!(door.when.holds(&journal));
+        assert!(journal.holds(&door.when));
     }
 
     #[test]

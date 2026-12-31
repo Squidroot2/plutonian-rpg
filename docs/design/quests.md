@@ -66,6 +66,8 @@ automatically tracks newly started quests that remain active after settling.
 Shipped quest definitions and completion XP values live in the modules that
 [`data/quests/catalog.quest.ron`](../../data/quests/catalog.quest.ron) lists
 (see [content authoring](content-authoring.md#one-catalog-view-for-the-game-and-tools)).
-Journal state, validation, tracking cap, and action definitions live in
+Quest definitions and their validation live in
+[`crates/plutonian-content/src/quests.rs`](../../crates/plutonian-content/src/quests.rs).
+Journal state, settlement, saves and the tracking cap live in
 [`crates/plutonian-game/src/quest.rs`](../../crates/plutonian-game/src/quest.rs),
 with dialogue-driven actions authored in [dialogue.md](dialogue.md).
