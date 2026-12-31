@@ -8,11 +8,14 @@
 //! chosen scale: the camera frames the tallest height instead of fitting
 //! each one, so heights compare.
 use super::{
-    NameEntry,
+    NameEntry, TitleCover,
     creation::{self, CharacterCreation},
     profession::ProfessionPicker,
 };
-use crate::model_stage::{self, StageView};
+use crate::{
+    menu_input::MenuOwner,
+    model_stage::{self, StageView},
+};
 use bevy::{
     app::{HierarchyPropagatePlugin, Propagate},
     asset::{LoadState, RecursiveDependencyLoadState},
@@ -390,7 +393,15 @@ fn show_status(
 pub(super) fn drag_turn(
     drag: On<PointerDrag>,
     mut turntables: Query<&mut Transform, With<CreationTurntable>>,
+    creation: Res<CharacterCreation>,
+    entry: Res<NameEntry>,
+    profession: Res<ProfessionPicker>,
+    cover: TitleCover,
+    next: Res<NextState<GameState>>,
 ) {
+    if cover.owner(&next, (&entry, &creation, &profession)) != MenuOwner::Creation {
+        return;
+    }
     for mut transform in &mut turntables {
         transform.rotate_y(drag.delta.x * DRAG_RAD_PER_PX);
     }

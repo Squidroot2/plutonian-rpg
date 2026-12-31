@@ -756,6 +756,9 @@ pub(crate) fn pause(
             MenuOwner::Dialogue
             | MenuOwner::Blocked
             | MenuOwner::Title
+            | MenuOwner::NameEntry
+            | MenuOwner::Creation
+            | MenuOwner::Profession
             | MenuOwner::PauseMenu
             | MenuOwner::PauseConfirm
             | MenuOwner::SavePicker

@@ -5,11 +5,12 @@ use super::{
     profession::{ProfessionAction, ProfessionPicker},
 };
 use crate::settings::SettingsMenu;
-use bevy::{asset::AssetPlugin, prelude::*, state::app::StatesPlugin};
+use bevy::{app::AppExit, asset::AssetPlugin, prelude::*, state::app::StatesPlugin};
 use plutonian_game::content::ContentId;
 use plutonian_game::{
     GameState,
     content::{AppearanceChoices, SurfaceRole, test_items},
+    controls::{Binding, Control, KeybindSlot, Keybinds},
     inventory::{Inventory, ItemKind},
     player::PlayerWorldExt as _,
     player::{NewAppearance, PlayerAppearance},
@@ -674,8 +675,21 @@ fn backing_out_from_profession_keeps_each_step_until_the_title_resets_them() {
     send_text(&mut app, KeyCode::Enter, bevy::input::keyboard::Key::Enter);
     assert!(app.world().resource::<ProfessionPicker>().is_open());
 
-    // Profession → name: the typed name is still there.
-    tap(&mut app, KeyCode::Escape);
+    // Profession → name: the typed name is still there,
+    // and the held Escape does not also leave the prompt it opened.
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::Escape);
+    app.update();
+    send_text(
+        &mut app,
+        KeyCode::Escape,
+        bevy::input::keyboard::Key::Escape,
+    );
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .reset_all();
+    app.update();
     let entry = app.world().resource::<NameEntry>();
     assert!(entry.is_open() && entry.text() == "Rowan");
     // Name → appearance: the look is still there, and so is the name.
@@ -742,11 +756,49 @@ fn find<C: Component + PartialEq>(app: &mut App, wanted: &C) -> Entity {
         .expect("the control exists")
 }
 
+/// The title buttons stay under the new-game screens; a click that still
+/// reaches one must not restart, open a sibling, or quit.
+fn assert_covered_title_buttons_do_nothing(app: &mut App) {
+    let name_open = app.world().resource::<NameEntry>().is_open();
+    for action in [MenuAction::Start, MenuAction::Settings, MenuAction::Quit] {
+        let button = find(app, &action);
+        click(app, button);
+    }
+    assert_eq!(app.world().resource::<NameEntry>().is_open(), name_open);
+    assert!(!creation(app).is_open());
+    assert!(!app.world().resource::<SettingsMenu>().is_open());
+    assert!(app.world().resource::<Messages<AppExit>>().is_empty());
+}
+
 #[test]
 fn a_new_game_completes_with_the_mouse_apart_from_typing_the_name() {
     let mut app = new_game_app();
+    // A letter bound to Menu Action must still type into the name.
+    app.world_mut()
+        .resource_mut::<Keybinds>()
+        .assign(
+            Control::MenuAction,
+            KeybindSlot::Primary,
+            Binding::Key(KeyCode::KeyR),
+        )
+        .expect("unused menu key");
     let start = find(&mut app, &MenuAction::Start);
+    // Settings and the save picker each cover the title, then give it back.
+    app.world_mut().resource_mut::<SettingsMenu>().open();
     click(&mut app, start);
+    assert!(!creation(&app).is_open());
+    app.insert_resource(SettingsMenu::default());
+    app.world_mut().resource_mut::<SavePicker>().open();
+    click(&mut app, start);
+    assert!(!creation(&app).is_open());
+    app.insert_resource(SavePicker::default());
+    click(&mut app, start);
+    assert!(creation(&app).is_open(), "the title is usable again");
+    // A covered screen ignores its own controls too.
+    app.world_mut().resource_mut::<SettingsMenu>().open();
+    click_action(&mut app, CreationAction::Step(Row::Height, 1));
+    assert_eq!(creation(&app).draft(), &AppearanceChoices::default());
+    app.insert_resource(SettingsMenu::default());
     let growth_colour = CreationAction::Paint(SurfaceRole::Growth, 1);
     click_action(&mut app, growth_colour);
     assert_eq!(
@@ -772,10 +824,16 @@ fn a_new_game_completes_with_the_mouse_apart_from_typing_the_name() {
     }
     assert_eq!(creation(&app).draft(), &expected);
     click_action(&mut app, CreationAction::Press(CreationButton::Confirm));
+    assert_covered_title_buttons_do_nothing(&mut app);
     type_name(&mut app, "Rowan");
     let next = find(&mut app, &NameButton::Continue);
     click(&mut app, next);
     assert!(app.world().resource::<ProfessionPicker>().is_open());
+    // The hidden name prompt's button is stale here.
+    let back = find(&mut app, &NameButton::Back);
+    click(&mut app, back);
+    assert!(!creation(&app).is_open());
+    assert_covered_title_buttons_do_nothing(&mut app);
     let card = {
         let world = app.world_mut();
         world

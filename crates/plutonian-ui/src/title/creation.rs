@@ -5,7 +5,8 @@
 //! [`NewAppearance`] on confirmation. Back returns to the title menu; the
 //! draft survives a trip forward to the name and back again, and Start
 //! Game begins from the neutral look.
-use super::{NameEntry, creation_preview, creation_view};
+use super::{NameEntry, TitleCover, creation_preview, creation_view, profession::ProfessionPicker};
+use crate::menu_input::MenuOwner;
 use bevy::{input::ButtonInput, input::keyboard::KeyCode, prelude::*};
 use plutonian_game::{
     GameState,
@@ -406,6 +407,9 @@ fn process(
     mut appearance: ResMut<NewAppearance>,
     keys: Res<ButtonInput<KeyCode>>,
     mut turntables: Query<&mut Transform, With<creation_preview::CreationTurntable>>,
+    profession: Res<ProfessionPicker>,
+    cover: TitleCover,
+    next: Res<NextState<GameState>>,
 ) {
     // Check before taking so an idle screen never marks the resource changed.
     if creation.pending.is_none() {
@@ -414,7 +418,8 @@ fn process(
     let Some(action) = creation.pending.take() else {
         return;
     };
-    if !creation.open {
+    // The screen may have been left or covered since the action was queued.
+    if cover.owner(&next, (&entry, &creation, &profession)) != MenuOwner::Creation {
         return;
     }
     match action {
@@ -485,8 +490,13 @@ pub(super) fn click(
     event: On<PointerClick>,
     actions: Query<&CreationAction>,
     mut creation: ResMut<CharacterCreation>,
+    entry: Res<NameEntry>,
+    profession: Res<ProfessionPicker>,
+    cover: TitleCover,
+    next: Res<NextState<GameState>>,
 ) {
     if event.button == PointerButton::Primary
+        && cover.owner(&next, (&entry, &creation, &profession)) == MenuOwner::Creation
         && let Ok(&action) = actions.get(event.entity)
     {
         creation.pending = Some(action);

@@ -4,10 +4,15 @@ use super::{
     picker, profession,
 };
 
-use crate::{menu_ui, settings::SettingsMenu};
+use crate::{
+    menu_input::{HostMenu, MenuOwner, host_owner, title_owner},
+    menu_ui,
+    settings::SettingsMenu,
+};
 use bevy::{
     app::AppExit,
     asset::uuid_handle,
+    ecs::system::SystemParam,
     input::{
         ButtonState, InputSystems,
         keyboard::{Key, KeyboardInput},
@@ -90,6 +95,55 @@ impl NameEntry {
         self.open = false;
         self.error = false;
         self.held.clear();
+    }
+}
+
+/// Which part of the Title screen owns input right now.
+fn input_owner(
+    state: GameState,
+    next: &NextState<GameState>,
+    settings: Option<&SettingsMenu>,
+    picker: &picker::SavePicker,
+    (entry, creation, profession): (&NameEntry, &CharacterCreation, &ProfessionPicker),
+) -> MenuOwner {
+    let host = host_owner(
+        HostMenu::Title,
+        state,
+        !matches!(next, NextState::Unchanged),
+        settings.is_some_and(SettingsMenu::is_open),
+        picker.is_open(),
+        false,
+    );
+    title_owner(
+        host,
+        entry.is_open(),
+        creation.is_open(),
+        profession.is_open(),
+    )
+}
+
+/// The layers that can cover the new-game screens, for systems that read them
+/// without changing them.
+#[derive(SystemParam)]
+pub(super) struct TitleCover<'w> {
+    state: Res<'w, State<GameState>>,
+    settings: Option<Res<'w, SettingsMenu>>,
+    picker: Res<'w, picker::SavePicker>,
+}
+
+impl TitleCover<'_> {
+    pub(super) fn owner(
+        &self,
+        next: &NextState<GameState>,
+        flow: (&NameEntry, &CharacterCreation, &ProfessionPicker),
+    ) -> MenuOwner {
+        input_owner(
+            *self.state.get(),
+            next,
+            self.settings.as_deref(),
+            &self.picker,
+            flow,
+        )
     }
 }
 
@@ -465,8 +519,12 @@ fn name_click(
     mut name: ResMut<plutonian_game::player::NewPlayerName>,
     mut profession: ResMut<ProfessionPicker>,
     mut creation: ResMut<CharacterCreation>,
+    cover: TitleCover,
+    next: Res<NextState<GameState>>,
 ) {
-    if !entry.open || event.button != PointerButton::Primary {
+    if event.button != PointerButton::Primary
+        || cover.owner(&next, (&entry, &creation, &profession)) != MenuOwner::NameEntry
+    {
         return;
     }
     match buttons.get(event.entity) {
@@ -534,6 +592,7 @@ fn navigate(
     keys: Res<ButtonInput<KeyCode>>,
     mut selection: ResMut<MenuSelection>,
     mut settings: ResMut<SettingsMenu>,
+    state: Res<State<GameState>>,
     next: Res<NextState<GameState>>,
     mut exit: MessageWriter<AppExit>,
     mut slot: ResMut<SaveSlot>,
@@ -545,91 +604,120 @@ fn navigate(
     mut creation: ResMut<CharacterCreation>,
     backgrounds: Option<Res<Backgrounds>>,
 ) {
-    if picker.open {
+    let owner = input_owner(
+        *state.get(),
+        &next,
+        Some(&settings),
+        &picker,
+        (&entry, &creation, &profession),
+    );
+    // Only name entry reads typed text; drain it so nothing replays later.
+    if owner != MenuOwner::NameEntry {
         input.clear();
-        return;
     }
-    if entry.open {
-        if entry.held.iter().any(|&key| !keys.pressed(key)) {
-            entry.held.retain(|&key| keys.pressed(key));
+    match owner {
+        MenuOwner::NameEntry => edit_name(
+            &keys,
+            &mut input,
+            &mut entry,
+            &mut name,
+            &mut profession,
+            &mut creation,
+        ),
+        MenuOwner::Creation => creation::handle_keys(&bindings, &keys, creation),
+        MenuOwner::Profession => {
+            let count = backgrounds
+                .as_deref()
+                .map(|catalog| catalog.ordered().count())
+                .unwrap_or(0);
+            profession::handle_keys(&bindings, &keys, profession, count);
         }
-        for event in input.read() {
-            if event.state != ButtonState::Pressed || entry.held.contains(&event.key_code) {
-                continue;
+        MenuOwner::Title => {
+            let direction = if bindings.just_pressed(Control::MenuUp, &keys) {
+                -1
+            } else if bindings.just_pressed(Control::MenuDown, &keys)
+                || keys.just_pressed(KeyCode::Tab)
+            {
+                1
+            } else {
+                0
+            };
+            if direction != 0 {
+                selection.0 = next_action(selection.0, direction, &slot);
             }
-            match &event.logical_key {
-                Key::Escape => {
-                    entry.close();
-                    creation.reopen();
-                    break;
-                }
-                Key::Backspace => {
-                    entry.text.pop();
-                    entry.error = false;
-                }
-                // Enter confirms the name unconditionally:
-                // this screen is text entry with no keybind consumers,
-                // and Menu Action's default primary (E) must remain typable.
-                Key::Enter if !event.repeat => {
-                    submit_name(&mut entry, &mut name, &mut profession);
-                    break;
-                }
-                Key::Character(_) | Key::Space => {
-                    if let Some(text) = &event.text {
-                        let valid = text.chars().all(|c| c.is_alphanumeric() || c == ' ');
-                        if valid
-                            && entry.text.chars().count() + text.chars().count()
-                                <= plutonian_game::player::MAX_PLAYER_NAME_CHARS
-                        {
-                            entry.text.push_str(text);
-                            entry.error = false;
-                        } else {
-                            entry.error = true;
-                        }
+            if bindings.just_pressed(Control::MenuAction, &keys) {
+                activate(
+                    selection.0,
+                    &mut slot,
+                    &mut settings,
+                    &mut exit,
+                    (&mut entry, &mut creation),
+                    &mut picker,
+                );
+            }
+        }
+        MenuOwner::Blocked
+        | MenuOwner::World
+        | MenuOwner::Dialogue
+        | MenuOwner::PlayerPage(_)
+        | MenuOwner::PlayerOverlay(_)
+        | MenuOwner::PauseMenu
+        | MenuOwner::PauseConfirm
+        | MenuOwner::SavePicker
+        | MenuOwner::Settings => {}
+    }
+}
+
+/// Apply this frame's typing to the name prompt.
+/// Takes `ResMut` so an idle prompt is not marked changed.
+fn edit_name(
+    keys: &ButtonInput<KeyCode>,
+    input: &mut MessageReader<KeyboardInput>,
+    entry: &mut ResMut<NameEntry>,
+    name: &mut plutonian_game::player::NewPlayerName,
+    profession: &mut ProfessionPicker,
+    creation: &mut CharacterCreation,
+) {
+    if entry.held.iter().any(|&key| !keys.pressed(key)) {
+        entry.held.retain(|&key| keys.pressed(key));
+    }
+    for event in input.read() {
+        if event.state != ButtonState::Pressed || entry.held.contains(&event.key_code) {
+            continue;
+        }
+        match &event.logical_key {
+            Key::Escape => {
+                entry.close();
+                creation.reopen();
+                break;
+            }
+            Key::Backspace => {
+                entry.text.pop();
+                entry.error = false;
+            }
+            // Enter confirms the name unconditionally:
+            // this screen is text entry with no keybind consumers,
+            // and Menu Action's default primary (E) must remain typable.
+            Key::Enter if !event.repeat => {
+                submit_name(entry, name, profession);
+                break;
+            }
+            Key::Character(_) | Key::Space => {
+                if let Some(text) = &event.text {
+                    let valid = text.chars().all(|c| c.is_alphanumeric() || c == ' ');
+                    if valid
+                        && entry.text.chars().count() + text.chars().count()
+                            <= plutonian_game::player::MAX_PLAYER_NAME_CHARS
+                    {
+                        entry.text.push_str(text);
+                        entry.error = false;
+                    } else {
+                        entry.error = true;
                     }
                 }
-                _ => {}
             }
+            _ => {}
         }
-        return;
-    }
-    if creation.is_open() {
-        creation::handle_keys(&bindings, &keys, creation);
-        input.clear();
-        return;
-    }
-    if profession.is_open() {
-        let count = backgrounds
-            .as_deref()
-            .map(|catalog| catalog.ordered().count())
-            .unwrap_or(0);
-        profession::handle_keys(&bindings, &keys, profession, count);
-        input.clear();
-        return;
-    }
-    input.clear();
-    if settings.is_open() || !matches!(*next, NextState::Unchanged) {
-        return;
-    }
-    let direction = if bindings.just_pressed(Control::MenuUp, &keys) {
-        -1
-    } else if bindings.just_pressed(Control::MenuDown, &keys) || keys.just_pressed(KeyCode::Tab) {
-        1
-    } else {
-        0
-    };
-    if direction != 0 {
-        selection.0 = next_action(selection.0, direction, &slot);
-    }
-    if bindings.just_pressed(Control::MenuAction, &keys) {
-        activate(
-            selection.0,
-            &mut slot,
-            &mut settings,
-            &mut exit,
-            (&mut entry, &mut creation),
-            &mut picker,
-        );
     }
 }
 
@@ -663,14 +751,14 @@ fn click(
     profession: Res<ProfessionPicker>,
     mut creation: ResMut<CharacterCreation>,
 ) {
-    if !picker.open
-        && !entry.open
-        && !creation.is_open()
-        && !profession.is_open()
-        && *state.get() == GameState::Title
-        && !settings.is_open()
-        && matches!(*next, NextState::Unchanged)
-        && event.button == PointerButton::Primary
+    if event.button == PointerButton::Primary
+        && input_owner(
+            *state.get(),
+            &next,
+            Some(&settings),
+            &picker,
+            (&entry, &creation, &profession),
+        ) == MenuOwner::Title
         && let Ok(&action) = actions.get(event.entity)
     {
         activate(

@@ -19,6 +19,9 @@ pub(crate) enum MenuOwner {
     PlayerPage(MenuTab),
     PlayerOverlay(MenuTab),
     Title,
+    NameEntry,
+    Creation,
+    Profession,
     PauseMenu,
     PauseConfirm,
     SavePicker,
@@ -27,10 +30,6 @@ pub(crate) enum MenuOwner {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum HostMenu {
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "Title host adopts host_owner in #1492")
-    )]
     Title,
     Paused,
 }
@@ -63,6 +62,28 @@ pub(crate) fn host_owner(
             HostMenu::Paused if confirm_open => MenuOwner::PauseConfirm,
             HostMenu::Paused => MenuOwner::PauseMenu,
         },
+    }
+}
+
+/// Resolve which part of the Title screen owns input. `host` is the Title
+/// [`host_owner`], so a covered or transitioning host is returned unchanged
+/// and the flow underneath never acts.
+pub(crate) fn title_owner(
+    host: MenuOwner,
+    name_entry_open: bool,
+    creation_open: bool,
+    profession_open: bool,
+) -> MenuOwner {
+    if host != MenuOwner::Title {
+        host
+    } else if name_entry_open {
+        MenuOwner::NameEntry
+    } else if creation_open {
+        MenuOwner::Creation
+    } else if profession_open {
+        MenuOwner::Profession
+    } else {
+        MenuOwner::Title
     }
 }
 
@@ -216,6 +237,9 @@ impl PlayerMenuAdapter<'_, '_> {
             | MenuOwner::World
             | MenuOwner::Dialogue
             | MenuOwner::Title
+            | MenuOwner::NameEntry
+            | MenuOwner::Creation
+            | MenuOwner::Profession
             | MenuOwner::PauseMenu
             | MenuOwner::PauseConfirm
             | MenuOwner::SavePicker
