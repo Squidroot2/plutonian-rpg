@@ -171,7 +171,7 @@ fn late_modular_reference_failure_reports_no_success() {
                     id: "check_road",
                     title: "Check the road",
                     directions: "Walk the road.",
-                    transitions: [(when: HasFact("talked_to_nemi"), to: Complete)],
+                    transitions: [(when: Predicate(HasFact("talked_to_nemi")), to: Complete)],
                 )],
             )
         ]"#,

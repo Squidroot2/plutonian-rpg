@@ -1472,9 +1472,7 @@ impl QuestJournal {
     }
 
     pub(super) fn persistent(&self, condition: &Condition) -> bool {
-        condition
-            .with_predicate(|predicate| predicate::holds(predicate, self))
-            .unwrap_or(false)
+        matches!(condition, Condition::Predicate(predicate) if predicate::holds(predicate, self))
     }
 
     // Resolve persistent conditions against a snapshot each pass so a catalog's

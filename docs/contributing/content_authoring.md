@@ -224,25 +224,37 @@ Quests advance on:
 
 | Condition | Meaning |
 | --- | --- |
-| `HasFact("key")` | The fact is recorded, now or earlier. |
-| `LocationDiscovered("key")` | The player has discovered that catalog Location, now or earlier. |
-| `QuestCompleted("key")`, `QuestFailed("key")` | Another quest ended that way. |
+| `Predicate(HasFact("key"))` | The fact is recorded, now or earlier. |
+| `Predicate(LocationDiscovered("key"))` | The player has discovered that catalog Location, now or earlier. |
+| `Predicate(QuestCompleted("key"))`, `Predicate(QuestFailed("key"))` | Another quest ended that way. |
 | `Event(Greeted("npc"))` | The player greets them now. |
-| `Remembered(Greeted("npc"))` | The player has greeted them before. |
+| `Predicate(Remembered(Greeted("npc")))` | The player has greeted them before. |
 | `Crafted(item: "key", quantity: 3)` | Items crafted while this is the current objective. |
 | `Ate("key")` | That edible item is eaten while this is the current objective. |
 | `LearnedPower("power")` | Studying a manual for that Power succeeds while this is the current objective. |
 | `CastPower("power")` | The player completes casting that Power while this is the current objective. |
 | `Defeated(placements: ["key"], count: 2, window: FromQuestStart)` | Distinct named encounter placements defeated; `count` may be omitted to require every placement. |
-| `Action(Name)`, `Occurred(Name)` | A built-in gameplay action, now or earlier. |
+| `Action(Name)` | A built-in gameplay action happens now. |
+| `Predicate(Occurred(Name))` | That action has happened, now or earlier. |
 | `SessionStart` | A new game begins. |
 
 `Event`, `Action`, `Ate`, `LearnedPower`, and `CastPower` only count while the quest is waiting for them and are never remembered.
-Validation rejects `LearnedPower` and `CastPower` in `starts_when` or with `credit_early: true`.
+`Predicate(...)` wraps every check of quest state or history,
+and accepts the same checks as world rules, including `Not`, `Any` and `All` groups.
+A quest reads another objective's earned defeats with
+`Predicate(Defeated(quest: "key", objective: "key"))`.
+`SessionStart` is only valid in `starts_when`,
+while `Crafted`, `Ate`, `LearnedPower`, `CastPower` and a `Defeated(placements: ...)` goal
+are only valid as objective transitions.
+Validation rejects `LearnedPower` and `CastPower` with `credit_early: true`.
 To give credit for something done early, add a transition on the remembered form
-(`HasFact`, `LocationDiscovered`, `Remembered`, `Occurred`, or a `Defeated` requirement whose window is
-`Always` or `FromQuestStart`) with `credit_early: true`,
+(a `Predicate` directly holding `HasFact`, `LocationDiscovered`, `Remembered` or `Occurred`,
+or a `Defeated` requirement whose window is `Always` or `FromQuestStart`)
+with `credit_early: true`,
 as the greeting quest does.
+A `Not`, `Any` or `All` group does not qualify,
+and neither does a failure transition or one with `credit: false`.
+The same direct form is what `CanStartOnFact` and `ExpectsFact` in dialogue look for.
 
 A `Defeated` requirement's `window` declares when defeats qualify:
 
@@ -492,7 +504,7 @@ In a copied data root, change that reference in `quests/caravan.quest.ron`
 to a fact that does not exist:
 
 ```ron
-starts_when: [HasFact("no_such_fact")],
+starts_when: [Predicate(HasFact("no_such_fact"))],
 ```
 
 Validating that root fails with:

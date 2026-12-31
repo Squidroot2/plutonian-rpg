@@ -120,7 +120,7 @@ const ERRAND: &str = r#"(id: "count_stores", title: "Count the Stores", summary:
     completion: "Counted.", completion_xp: 10, depends_on: ["quartermaster"],
     starts_when: [SessionStart], first_objective: "count",
     objectives: [(id: "count", title: "Count", directions: "Count the stores.",
-        transitions: [(when: HasFact("accepted_find_your_footing"), to: Complete)])]),"#;
+        transitions: [(when: Predicate(HasFact("accepted_find_your_footing")), to: Complete)])]),"#;
 
 #[test]
 fn new_npc_and_quest_keys_need_no_rust_registration() {

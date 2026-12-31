@@ -388,10 +388,10 @@ fn quartermaster_data_root() -> (
         "quests/campaign.quest.ron",
         r#"(id: "quartermaster_stores", title: "Count the Stores", completion_xp: 25,
         summary: "The quartermaster wants the stores counted.", completion: "The stores are counted.",
-        depends_on: ["quartermaster"], starts_when: [HasFact("accepted_quartermaster_stores")],
+        depends_on: ["quartermaster"], starts_when: [Predicate(HasFact("accepted_quartermaster_stores"))],
         first_objective: "count", objectives: [
             (id: "count", title: "Count the stores", directions: "Tell the quartermaster once you have counted.",
-                transitions: [(when: HasFact("counted_quartermaster_stores"), to: Complete)]),
+                transitions: [(when: Predicate(HasFact("counted_quartermaster_stores")), to: Complete)]),
         ]),"#,
     );
     // The door already has an owning rule, so the fixture widens that rule.

@@ -15,7 +15,7 @@
                 id: "meet_nemi",
                 title: "Speak to Nemi",
                 directions: "Step out of your tent and find Nemi in the courtyard, northeast of the tall beacon tower. Approach and use your Interact key. Choose I'm here to help, or tell Nemi you found the core if you already have it.",
-                transitions: [(when: HasFact("talked_to_nemi"), to: Objective("recover_core"))],
+                transitions: [(when: Predicate(HasFact("talked_to_nemi")), to: Objective("recover_core"))],
             ),
             (
                 id: "recover_core",
@@ -23,14 +23,14 @@
                 directions: "Head north from Nivalis and follow the paired blue waystones as they curve northeast into the mountains. Climb the ridge trail to the high cavern lined with blue crystals. The charged core rests on a stone plinth in the middle of the cavern.",
                 transitions: [
                     (when: Action(RecoveredCore), to: Objective("return_core")),
-                    (when: Occurred(RecoveredCore), to: Objective("return_core"), credit_early: true),
+                    (when: Predicate(Occurred(RecoveredCore)), to: Objective("return_core"), credit_early: true),
                 ],
             ),
             (
                 id: "return_core",
                 title: "Bring the core back to Nemi",
                 directions: "Follow the blue waystones back down the mountain trail to Nivalis. Speak to Nemi northeast of the beacon tower with the core in your pack and tell Nemi you found the beacon core.",
-                transitions: [(when: HasFact("returned_beacon_core"), to: Complete)],
+                transitions: [(when: Predicate(HasFact("returned_beacon_core")), to: Complete)],
             ),
         ],
         completion: "Nemi used the core to relight the beacon. Its signal guides travelers across the ice and powers the Old Relay.",
@@ -40,7 +40,7 @@
         title: "Relight the Beacon",
         completion_xp: 70,
         summary: "The beacon can still be restored. A socket at the tower base takes the charged core.",
-        starts_when: [QuestFailed("last_light")],
+        starts_when: [Predicate(QuestFailed("last_light"))],
         first_objective: "recover_core",
         objectives: [
             (
@@ -49,7 +49,7 @@
                 directions: "Follow the paired blue waystones north of Nivalis where they curve northeast up into the mountains to the high cavern lined with blue crystals. Take the charged core from the stone plinth in the middle of the cavern.",
                 transitions: [
                     (when: Action(RecoveredCore), to: Objective("install_core")),
-                    (when: Occurred(RecoveredCore), to: Objective("install_core"), credit: false),
+                    (when: Predicate(Occurred(RecoveredCore)), to: Objective("install_core"), credit: false),
                 ],
             ),
             (
@@ -67,7 +67,7 @@
         completion_xp: 120,
         summary: "A sealed hatch beneath Nivalis leads to an archive that may hold the first survey log.",
         outpost_only: true,
-        starts_when: [Action(InspectedSealedHatch), QuestCompleted("last_light"), QuestCompleted("relight_beacon")],
+        starts_when: [Action(InspectedSealedHatch), Predicate(QuestCompleted("last_light")), Predicate(QuestCompleted("relight_beacon"))],
         first_objective: "power_hatch",
         objectives: [
             (
@@ -75,8 +75,8 @@
                 title: "Restore power to the hatch",
                 directions: "The hatch draws power from Nivalis's beacon. Follow the beacon quest currently active in your journal to restore power.",
                 transitions: [
-                    (when: QuestCompleted("last_light"), to: Objective("enter_relay")),
-                    (when: QuestCompleted("relight_beacon"), to: Objective("enter_relay")),
+                    (when: Predicate(QuestCompleted("last_light")), to: Objective("enter_relay")),
+                    (when: Predicate(QuestCompleted("relight_beacon")), to: Objective("enter_relay")),
                 ],
             ),
             (
@@ -106,7 +106,7 @@
         completion_xp: 20,
         summary: "The beacon is lit and the Old Relay hatch has power. Before descending into the unknown below, rest at the cot in your starting tent to heal; choosing Sleep and Save there also sets a checkpoint to return to if things go badly.",
         outpost_only: true,
-        starts_when: [QuestCompleted("last_light"), QuestCompleted("relight_beacon")],
+        starts_when: [Predicate(QuestCompleted("last_light")), Predicate(QuestCompleted("relight_beacon"))],
         first_objective: "sleep_at_cot",
         objectives: [
             (
@@ -133,8 +133,8 @@
                 title: "Find the source of the Hushcaps",
                 directions: "Tell Nemi about the mushroom creature in the archive. If Nemi is unavailable, follow the survey log’s warning about the colony in South Basin.",
                 transitions: [
-                    (when: HasFact("reported_archive_hushcap"), to: Objective("defeat_hushcaps")),
-                    (when: Occurred(AttackedNemi), to: Objective("defeat_hushcaps")),
+                    (when: Predicate(HasFact("reported_archive_hushcap")), to: Objective("defeat_hushcaps")),
+                    (when: Predicate(Occurred(AttackedNemi)), to: Objective("defeat_hushcaps")),
                 ],
             ),
             (
@@ -148,8 +148,8 @@
                 title: "Return to Nemi",
                 directions: "Tell Nemi the five cavern Hushcaps are defeated and the southwest gate is clear.",
                 transitions: [
-                    (when: HasFact("reported_cavern_hushcaps"), to: Complete),
-                    (when: Occurred(AttackedNemi), to: Complete),
+                    (when: Predicate(HasFact("reported_cavern_hushcaps")), to: Complete),
+                    (when: Predicate(Occurred(AttackedNemi)), to: Complete),
                 ],
             ),
         ],
