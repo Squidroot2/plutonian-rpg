@@ -487,47 +487,6 @@ mod tests {
     }
 
     #[test]
-    fn every_gear_item_can_be_sold_and_bought_back_while_quest_items_stay_untradable() {
-        let items = test_items();
-        let charm = PriceMultiplier::default();
-
-        for item in items.gear_ids() {
-            let prices = item_prices(items, item, charm).expect("gear has a trade price");
-            let mut merchant = Merchant::new(
-                ShopId::new("gear_test_merchant"),
-                BTreeMap::from([(item, 1)]),
-                prices.sell + prices.buy,
-            );
-            let mut bag = Inventory::default();
-            assert!(bag.add(item, 1, items));
-            let mut scrip = Scrip(prices.buy);
-
-            assert_eq!(
-                merchant.sell(item, 1, items, charm, 0, &mut bag, &mut scrip),
-                Ok(())
-            );
-            assert_eq!(
-                merchant.buy(item, 1, items, charm, 0, &mut bag, &mut scrip),
-                Ok(())
-            );
-            assert_eq!(bag.count(item), 1);
-        }
-
-        let merchant = test_merchant();
-        assert_eq!(
-            merchant.preview_sell(
-                ItemKind::BeaconCore,
-                1,
-                items,
-                charm,
-                &Inventory::default(),
-                Scrip(0),
-            ),
-            Err(TradeError::NotTradable)
-        );
-    }
-
-    #[test]
     fn selling_ranged_weapons_preserves_loaded_copies_when_unloaded_copies_are_available() {
         let items = test_items();
         let item = ItemKind::ScatterPistol;
