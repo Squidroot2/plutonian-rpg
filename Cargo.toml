@@ -32,6 +32,7 @@ dbg_macro = "warn"
 unimplemented = "deny"
 debug_assert_with_mut_call = "deny"
 needless_borrow = "deny"
+err_expect = "deny"
 
 [workspace.lints.rust]
 unused = { level = "warn", priority = -1 }
