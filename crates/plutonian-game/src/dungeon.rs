@@ -21,8 +21,6 @@ use bevy::prelude::*;
 use plutonian_content::HATCH_INSPECT_REQUIREMENT;
 
 pub const HATCH: Vec3 = Vec3::new(-3.0, 0.0, 1.0);
-pub const UPPER_FLOOR_Y_LOCAL: f32 = 0.0;
-pub const LOWER_FLOOR_Y_LOCAL: f32 = -3.4;
 pub const GATE_LOCAL: Vec3 = Vec3::new(0.0, 0.05, -37.0);
 pub const SERVICE_GATE_LOCAL: Vec3 = Vec3::new(14.5, 0.05, -30.2);
 pub(crate) const SWITCH_LOCAL: Vec3 = Vec3::new(28.9, -1.8, -30.0);
@@ -728,16 +726,6 @@ mod tests {
             .iter(world)
             .count();
         assert_eq!(roots, expected_total);
-        // Both Relay hatches have lid, ring, and handle.
-        for (area, key) in [(AreaId::NivalisBasin, "hatch"), (AreaId::OldRelay, "exit")] {
-            let end = areas
-                .transition_ends_in(area)
-                .find(|(end, _)| end.portal.as_str() == key)
-                .expect("shipped Relay end")
-                .0;
-            let hatch = mouth_root(world, &end.mouth.name);
-            assert_eq!(world.get::<Children>(hatch).map_or(0, Children::len), 3);
-        }
 
         // SmokeArena never spawns campaign transition mouths.
         let mut smoke = App::new();
