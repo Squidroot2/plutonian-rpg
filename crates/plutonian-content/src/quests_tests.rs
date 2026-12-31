@@ -39,6 +39,13 @@ fn catalog_validates_shipped_definitions_and_rejects_invalid_ones() {
     }
 
     let mut catalog = shipped.clone();
+    catalog.0[0].objectives[0].transitions[0].to = Destination::Objective("missing".into());
+    let error = catalog.validate().expect_err("unknown transition target");
+    for needle in [catalog.0[0].id.key(), "unknown objective: missing"] {
+        assert!(error.contains(needle), "{needle}: {error}");
+    }
+
+    let mut catalog = shipped.clone();
     catalog.0[0].completion_xp = 0;
     assert!(
         catalog

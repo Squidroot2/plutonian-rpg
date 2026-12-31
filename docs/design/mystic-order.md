@@ -117,6 +117,7 @@ the lesson recognizes it without wasting a duplicate manual and advances straigh
 - Clara Abbey's layout, roster, and main quest live in [Clara Abbey](monastery.md) and [Story](Story.md).
 - Shared status lifecycles and Orbit perk rules live in [status-effects.md](status-effects.md) and [skill-trees.md](skill-trees.md).
 - Dialogue conditions, quest actions, and save state live in `crates/plutonian-game/src/dialogue/rules.rs`,
-  `crates/plutonian-game/src/quest.rs`, `crates/plutonian-content/src/quests.rs`, and `crates/plutonian-game/src/save/`.
+  `crates/plutonian-game/src/quest.rs`, `crates/plutonian-content/src/quests.rs`, `crates/plutonian-content/src/quest_events.rs`,
+  and `crates/plutonian-game/src/save/`.
 - Authored catalogs live in `data/powers/catalog.power.ron`, `data/statuses/catalog.status.ron`,
   `data/items/catalog.item.ron`, `data/quests/catalog.quest.ron`, and `data/dialogue/catalog.dialogue.ron`.
