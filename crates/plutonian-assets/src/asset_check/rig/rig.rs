@@ -9,6 +9,7 @@ use super::super::{
 };
 use super::{fists, musket, pet_vellik, pistol, powers, spear};
 use bevy::math::{Mat4, Vec3, Vec4};
+use plutonian_asset_contracts::models::CHARACTER_MODEL;
 use plutonian_game::runtime::{
     content::{ItemKind, Items},
     equipment::{
@@ -17,7 +18,6 @@ use plutonian_game::runtime::{
         SPINE_BONE, STAFF_HOLSTER_BONE, WeaponKind,
     },
     lantern::{LANTERN_BELT_BONE, LANTERN_GLASS_NODE, LANTERN_WORN_MODEL},
-    loading::CHARACTER_MODEL,
     player::{
         ACTOR_DEATH_CLIP, CLIPS, PROFILE_CLIPS, SWORD_SLASH_CLIPS, WEAPON_ARM_BONES,
         directional_walk_clips,

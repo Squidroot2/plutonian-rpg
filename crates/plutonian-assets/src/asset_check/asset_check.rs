@@ -1,6 +1,7 @@
 use super::{areas, builds, expectations, gear, geometry, inventory, rig};
 
 use bevy::math::{Mat4, Vec3};
+use plutonian_asset_contracts::models::CHARACTER_MODEL;
 use plutonian_game::runtime::{
     content::{
         BARE_MARKING_FIT, Catalog, GROWTH_FACET_MATERIAL, GrowthStyle, ItemKind, Items,
@@ -8,7 +9,6 @@ use plutonian_game::runtime::{
     },
     enemy::{ENEMY_MODELS, EnemyModel},
     equipment::EquipmentSlot,
-    loading::CHARACTER_MODEL,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},

@@ -7,8 +7,8 @@ rust-version = "1.100.0"
 license = "MIT"
 
 [workspace]
-members = [".", "crates/plutonian-content", "crates/plutonian-game", "crates/plutonian-ui", "crates/plutonian-art-preview", "crates/plutonian-save", "crates/plutonian-assets", "crates/plutonian-validate"]
-default-members = [".", "crates/plutonian-content", "crates/plutonian-game", "crates/plutonian-ui", "crates/plutonian-art-preview", "crates/plutonian-save", "crates/plutonian-assets", "crates/plutonian-validate"]
+members = [".", "crates/plutonian-content", "crates/plutonian-asset-contracts", "crates/plutonian-game", "crates/plutonian-ui", "crates/plutonian-art-preview", "crates/plutonian-save", "crates/plutonian-assets", "crates/plutonian-validate"]
+default-members = [".", "crates/plutonian-content", "crates/plutonian-asset-contracts", "crates/plutonian-game", "crates/plutonian-ui", "crates/plutonian-art-preview", "crates/plutonian-save", "crates/plutonian-assets", "crates/plutonian-validate"]
 resolver = "3"
 
 [workspace.dependencies]

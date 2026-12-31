@@ -33,16 +33,11 @@ use std::{collections::BTreeMap, time::Instant};
 
 const LOADING_TIMEOUT_SECONDS: u64 = 90;
 
-pub const CHARACTER_MODEL: &str = "models/plutonian.glb";
-pub const OUTPOST_MODEL: &str = "models/outpost.glb";
-pub const OUTPOST_COLLISION_MODEL: &str = "models/outpost_collision.glb";
-pub const RELAY_MODEL: &str = "models/old_relay.glb";
-pub const SOUTH_BASIN_MODEL: &str = "models/south_basin.glb";
-pub const WORM_NEST_INTERIOR_MODEL: &str = "models/worm_nest_interior.glb";
-pub const CRYSTAL_BOLT_MODEL: &str = "models/crystal_bolt.glb";
-pub const RIME_BOLT_MODEL: &str = "models/rime_bolt.glb";
-pub const CRYSTAL_LANCE_MODEL: &str = "models/crystal_lance.glb";
-pub const FROST_PULSE_MODEL: &str = "models/frost_pulse.glb";
+pub use plutonian_asset_contracts::models::{
+    CHARACTER_MODEL, CRYSTAL_BOLT_MODEL, CRYSTAL_LANCE_MODEL, FROST_PULSE_MODEL,
+    OUTPOST_COLLISION_MODEL, OUTPOST_MODEL, RELAY_MODEL, RIME_BOLT_MODEL, SOUTH_BASIN_MODEL,
+    WORM_NEST_INTERIOR_MODEL,
+};
 
 /// The scene each outward Power throws into the world:
 /// a projectile flying along `+Z`, or a pulse of one-metre radius.

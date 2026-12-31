@@ -1,0 +1,14 @@
+[package]
+name = "plutonian-asset-contracts"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100.0"
+license = "MIT"
+
+[lints]
+workspace = true
+
+[dependencies]
+# The version `plutonian-content` uses, so vectors are the same type across both.
+glam = "0.33"
+plutonian-content = { path = "../plutonian-content", default-features = false }
