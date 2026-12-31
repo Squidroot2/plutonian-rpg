@@ -43,4 +43,7 @@
     (id: "accepted_brannoc_crystal_lance", description: "Elder Brannoc started the player's Crystal Lance lesson."),
     (id: "already_knew_crystal_lance", description: "The player already knew Crystal Lance when accepting Elder Brannoc's lesson."),
     (id: "reported_brannoc_crystal_lance", description: "The player reported practicing Crystal Lance to Elder Brannoc."),
+    (id: "clara_camp_persuaded", description: "The player persuaded the Clan hunting camp leader to release Fellow Hollis without combat."),
+    (id: "clara_camp_defeated", description: "Every member of the Clan hunting camp squad was defeated."),
+    (id: "hollis_freed", description: "Fellow Hollis was released from the Clan hunting camp."),
 ]

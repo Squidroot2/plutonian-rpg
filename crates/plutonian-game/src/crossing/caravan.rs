@@ -290,7 +290,13 @@ pub(crate) fn spawn_npc_placements(
     layout: Res<WorldLayout>,
     assets: Res<GameAssets>,
     models: Res<Assets<Gltf>>,
-    (placements, npcs, items, shops): (Res<Placements>, Res<Npcs>, Res<Items>, Res<Shops>),
+    (placements, areas, npcs, items, shops): (
+        Res<Placements>,
+        Res<crate::content::Areas>,
+        Res<Npcs>,
+        Res<Items>,
+        Res<Shops>,
+    ),
     journal: Res<QuestJournal>,
     mut commands: Commands,
 ) {
@@ -310,6 +316,19 @@ pub(crate) fn spawn_npc_placements(
         .scenes[0]
         .clone();
     for entry in matching {
+        let hollis_settled =
+            entry.npc == NpcId::Hollis && journal.has_fact(crate::clara_abbey::HOLLIS_FREED);
+        let (post, facing) = if hollis_settled {
+            (
+                crate::clara_abbey::hollis_abbey_post(&areas),
+                crate::clara_abbey::HOLLIS_ABBEY_FACING,
+            )
+        } else {
+            (
+                entry.position.into(),
+                Vec3::new(entry.facing_xz[0], 0.0, entry.facing_xz[1]),
+            )
+        };
         let entity = spawn_stationed_speaker(
             &mut commands,
             &npcs,
@@ -317,8 +336,8 @@ pub(crate) fn spawn_npc_placements(
             &shops,
             &character,
             entry.npc,
-            entry.position.into(),
-            Vec3::new(entry.facing_xz[0], 0.0, entry.facing_xz[1]),
+            post,
+            facing,
             &journal,
         );
         commands.entity(entity).insert(Speaker::new(
@@ -326,6 +345,9 @@ pub(crate) fn spawn_npc_placements(
             entry.area,
             entry.interaction_height_m,
         ));
+        if hollis_settled {
+            commands.entity(entity).insert(village::HomeboundSettled);
+        }
     }
 }
 
