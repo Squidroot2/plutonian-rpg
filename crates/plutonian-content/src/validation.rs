@@ -6,14 +6,11 @@
 //! [`CATALOGS`] table derives which files a profile reads and reports.
 //! Checks local to one assembled modular catalog stay in composition.
 
-use super::{
-    Areas, Backgrounds, CatalogDiagnostic, Enemies, Items, LoadedCatalogs, Locations, Npcs,
-    Placements, Powers, Recipes, Shops, Skills, Statuses, WorldRules, catalog_relative_path,
-    composition::ModularCatalog,
-};
 use crate::{
-    dialogue::{DialogueCatalog, DialogueReferences},
-    quest::{FactCatalog, QuestCatalog},
+    Areas, Backgrounds, Catalog, CatalogDiagnostic, DialogueCatalog, DialogueReferences, Enemies,
+    FactCatalog, Items, LoadedCatalogs, Locations, ModularCatalog, Npcs, Placements, Powers,
+    QuestCatalog, Recipes, Shops, Skills, Statuses, WorldRules, catalog_relative_path,
+    validate_skill_inspects,
 };
 
 /// One group of rules, declared in the order the groups run.
@@ -48,7 +45,7 @@ impl CatalogSelection {
     /// which the common catalogs include.
     pub const SIM: Self = Self(Profile::Sim);
     /// [`Self::SAVE`] plus the quests and facts a save fixture is checked against.
-    pub(crate) const FIXTURE: Self = Self(Profile::Fixture);
+    pub const FIXTURE: Self = Self(Profile::Fixture);
 
     /// The stages this selection runs, in order.
     const fn stages(self) -> &'static [Stage] {
@@ -68,14 +65,14 @@ impl CatalogSelection {
     }
 
     /// Whether a request for this selection reads the catalog `key`.
-    pub(super) fn selects(self, key: CatalogKey) -> bool {
+    pub(crate) fn selects(self, key: CatalogKey) -> bool {
         CATALOGS
             .iter()
             .any(|entry| entry.key == key && self.stages().contains(&entry.stage))
     }
 
     /// The data-root-relative paths this selection reads, in report order.
-    pub(super) fn paths(self) -> impl Iterator<Item = &'static str> {
+    pub(crate) fn paths(self) -> impl Iterator<Item = &'static str> {
         CATALOGS
             .iter()
             .filter(move |entry| self.stages().contains(&entry.stage))
@@ -84,7 +81,7 @@ impl CatalogSelection {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum CatalogKey {
+pub(crate) enum CatalogKey {
     Areas,
     Items,
     Shops,
@@ -189,7 +186,7 @@ const CATALOGS: [CatalogEntry; CATALOG_COUNT] = {
 };
 
 /// Data-root-relative catalog paths in the order
-/// [`load_catalogs_with_report`](super::load_catalogs_with_report) reports them
+/// [`load_catalogs_with_report`](crate::load_catalogs_with_report) reports them
 /// under [`CatalogSelection::ALL`]. Other selections report the corresponding
 /// subsequence.
 pub const VALIDATED_CATALOG_PATHS: &[&str] = &{
@@ -203,7 +200,7 @@ pub const VALIDATED_CATALOG_PATHS: &[&str] = &{
 };
 
 /// Attach the catalog that owns a failed rule.
-fn owned_by<T: super::Catalog>(result: Result<(), String>) -> Result<(), CatalogDiagnostic> {
+fn owned_by<T: Catalog>(result: Result<(), String>) -> Result<(), CatalogDiagnostic> {
     result.map_err(|error| CatalogDiagnostic::error(error).with_path(catalog_relative_path::<T>()))
 }
 
@@ -276,7 +273,7 @@ impl SkillStage<'_> {
         let Self { skills, recipes } = self;
         owned_by::<Skills>(skills.validate())?;
         owned_by::<Recipes>(recipes.validate_skill_requirements(skills))?;
-        owned_by::<Skills>(plutonian_content::validate_skill_inspects(skills))
+        owned_by::<Skills>(validate_skill_inspects(skills))
     }
 }
 
@@ -304,7 +301,7 @@ impl StatusStage<'_> {
 /// themselves, so no entry path is attached; the same holds for the stages
 /// built on it.
 #[derive(Clone, Copy)]
-pub(crate) struct StoryCatalogs<'a> {
+pub struct StoryCatalogs<'a> {
     pub quests: &'a QuestCatalog,
     pub facts: &'a FactCatalog,
     pub npcs: &'a Npcs,
@@ -425,23 +422,19 @@ pub fn validate_catalogs(catalogs: ValidationCatalogs<'_>) -> Result<(), Catalog
 
 /// The catalogs a session loads, with the boot catalogs they refer to.
 #[derive(Clone, Copy)]
-pub(crate) struct SessionCatalogs<'a> {
+pub struct SessionCatalogs<'a> {
     pub dialogue: &'a DialogueCatalog,
     pub world_rules: &'a WorldRules,
     pub references: DialogueReferences<'a>,
 }
 
 /// Check every ID quests borrow from the other boot catalogs.
-pub(crate) fn validate_story_catalogs(
-    catalogs: StoryCatalogs<'_>,
-) -> Result<(), CatalogDiagnostic> {
+pub fn validate_story_catalogs(catalogs: StoryCatalogs<'_>) -> Result<(), CatalogDiagnostic> {
     catalogs.validate()
 }
 
 /// Run the dialogue and world rule stages over a session's catalogs.
-pub(crate) fn validate_session_catalogs(
-    catalogs: SessionCatalogs<'_>,
-) -> Result<(), CatalogDiagnostic> {
+pub fn validate_session_catalogs(catalogs: SessionCatalogs<'_>) -> Result<(), CatalogDiagnostic> {
     let SessionCatalogs {
         dialogue,
         world_rules,
@@ -472,7 +465,7 @@ pub(crate) fn validate_session_catalogs(
 }
 
 /// Run the selection's stages over catalogs read for that same selection.
-pub(super) fn validate_selected(
+pub(crate) fn validate_selected(
     catalogs: &LoadedCatalogs,
     selection: CatalogSelection,
 ) -> Result<(), CatalogDiagnostic> {
@@ -558,3 +551,7 @@ pub(super) fn validate_selected(
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "validation_tests.rs"]
+mod tests;

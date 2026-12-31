@@ -11,7 +11,8 @@ pub use catalogs::{
     test_statuses,
 };
 pub use data_root::{
-    TempDataRoot, append_entry, copy_tree, read_shipped, read_shipped_text, shipped_data_root,
+    TempDataRoot, UNKNOWN_AREA_LOCATIONS, append_entry, copy_tree, read_shipped, read_shipped_text,
+    shipped_data_root,
 };
 pub use quests::{defeat_fixture_quest, graph_objective, graph_quest, graph_transition};
 pub use skills::{

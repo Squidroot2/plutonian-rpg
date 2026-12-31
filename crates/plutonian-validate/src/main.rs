@@ -1,4 +1,5 @@
 use clap::Parser;
+use plutonian_content::{CatalogDiagnostic, CatalogSelection, load_catalogs_with_report};
 use std::{path::PathBuf, process::ExitCode};
 
 /// Validate authored gameplay catalogs without starting the game.
@@ -15,30 +16,24 @@ struct Cli {
     test_warning: bool,
 }
 
+fn report(diagnostic: &CatalogDiagnostic) {
+    eprintln!("{diagnostic}");
+}
+
 fn main() -> ExitCode {
-    use plutonian_game::runtime::content::{
-        CatalogDiagnostic, CatalogSelection, load_catalogs_with_report,
-    };
     let cli = Cli::parse();
     if cli.test_warning {
-        eprintln!(
-            "{}",
-            CatalogDiagnostic::warning("controlled test diagnostic")
-        );
+        report(&CatalogDiagnostic::warning("controlled test diagnostic"));
     }
     match load_catalogs_with_report(
         &cli.data_root,
         CatalogSelection::ALL,
-        |path| {
-            println!("Validated {path}");
-        },
-        |diagnostic| {
-            eprintln!("{diagnostic}");
-        },
+        |path| println!("Validated {path}"),
+        report,
     ) {
         Ok(_) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("{error}");
+            report(&error);
             ExitCode::FAILURE
         }
     }

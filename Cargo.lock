@@ -5329,7 +5329,7 @@ name = "plutonian-validate"
 version = "0.1.0"
 dependencies = [
  "clap",
- "plutonian-game",
+ "plutonian-content",
 ]
 
 [[package]]

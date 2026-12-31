@@ -3,7 +3,7 @@ use std::fmt;
 /// How serious a catalog finding is.
 ///
 /// Errors stop loading at the first failure; warnings are reported through
-/// the diagnostic callback in the game's `load_catalogs_with_report` and loading
+/// the diagnostic callback in [`load_catalogs_with_report`](crate::load_catalogs_with_report) and loading
 /// continues, so a warning alone never rejects a catalog.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DiagnosticSeverity {
