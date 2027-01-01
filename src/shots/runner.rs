@@ -31,8 +31,10 @@ const SHOT_HEIGHT: u32 = 800;
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum DriverSystems {
     /// `PreUpdate` input while Playing, ahead of player and pause input.
+    /// Like the next two sets, it waits until startup hands off and play is reached.
     PlayingInput,
-    /// `PreUpdate` input ahead of pause input, which keeps running outside Playing.
+    /// `PreUpdate` input ahead of pause input.
+    /// Once play is reached, it keeps running outside Playing.
     AnyStateInput,
     /// `PostUpdate` while Playing, for captures of what the frame produced.
     PlayingCapture,

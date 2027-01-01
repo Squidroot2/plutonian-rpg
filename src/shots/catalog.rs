@@ -15,7 +15,7 @@ pub(super) struct Descriptor {
     /// The exact argument that selects the suite; `None` for the default.
     pub(super) flag: Option<&'static str>,
     pub(super) description: &'static str,
-    /// Read by the shared title, creation, roster and outdoor drivers.
+    /// The suite's identity, which the roster and outdoor drivers also read.
     pub(super) key: ShotSuite,
     /// Adds the suite's own driver; only the selected suite's is called.
     pub(super) install: fn(&mut App),
