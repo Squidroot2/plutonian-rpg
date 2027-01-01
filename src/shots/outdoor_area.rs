@@ -2,7 +2,8 @@
 //! outdoor Area beyond it, and that Area's map sheet.
 
 use super::{
-    OutputDir, SETTLE_FRAMES, ShotStep, ShotSuite, capture_to, clara_abbey, place_player,
+    OutputDir, SETTLE_FRAMES, capture_to, clara_abbey, place_player,
+    runner::{DriverSystems, track},
     trapper_ridge,
 };
 use crate::{
@@ -56,17 +57,13 @@ pub(super) struct Tour {
     pub(super) map_file: &'static str,
 }
 
-impl Tour {
-    fn of(suite: ShotSuite) -> &'static Self {
-        match suite {
-            ShotSuite::TrapperRidge => &trapper_ridge::TOUR,
-            _ => &clara_abbey::TOUR,
-        }
-    }
-}
+/// The tour the selected installer bound: Clara Abbey or Trapper Ridge.
+#[derive(Resource, Clone, Copy)]
+struct SelectedTour(&'static Tour);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Step {
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    WaitPlaying,
     SettleSurface { index: usize, remaining: u8 },
     WaitSurfaceCapture { index: usize, entity: Entity },
     WaitTransfer,
@@ -76,10 +73,26 @@ pub(super) enum Step {
     WaitMapCapture(Entity),
 }
 
+/// Installs the Clara Abbey tour and its typed progress.
+pub(super) fn install_clara_abbey(app: &mut App) {
+    install(app, &clara_abbey::TOUR);
+}
+
+/// Installs the Trapper Ridge tour and its typed progress.
+pub(super) fn install_trapper_ridge(app: &mut App) {
+    install(app, &trapper_ridge::TOUR);
+}
+
+fn install(app: &mut App, tour: &'static Tour) {
+    track(app, Step::WaitPlaying);
+    app.insert_resource(SelectedTour(tour));
+    app.add_systems(PreUpdate, drive.in_set(DriverSystems::PlayingInput));
+}
+
 #[derive(SystemParam)]
-pub(super) struct OutdoorAreaDrive<'w, 's> {
-    step: ResMut<'w, ShotStep>,
-    suite: Res<'w, ShotSuite>,
+struct OutdoorAreaDrive<'w, 's> {
+    step: ResMut<'w, Step>,
+    tour: Res<'w, SelectedTour>,
     areas: Res<'w, Areas>,
     keys: ResMut<'w, ButtonInput<KeyCode>>,
     orbit: ResMut<'w, Orbit>,
@@ -106,16 +119,14 @@ pub(super) struct OutdoorAreaDrive<'w, 's> {
     exit: MessageWriter<'w, AppExit>,
 }
 
-pub(super) fn drive(mut drive: OutdoorAreaDrive) {
-    let tour = Tour::of(*drive.suite);
-    if *drive.step == ShotStep::WaitPlaying {
+fn drive(mut drive: OutdoorAreaDrive) {
+    let tour = drive.tour.0;
+    if *drive.step == Step::WaitPlaying {
         drive.keys.release(KeyCode::Enter);
-        *drive.step = ShotStep::OutdoorArea(stage_surface(&mut drive, tour, 0));
+        *drive.step = stage_surface(&mut drive, tour, 0);
         return;
     }
-    let ShotStep::OutdoorArea(step) = *drive.step else {
-        return;
-    };
+    let step = *drive.step;
     let captured = |entity| drive.captures.get(entity).is_err();
     // Discovery notices would cover the view they announce.
     let clear = drive.banners.is_empty() && drive.notice.text.is_none();
@@ -168,7 +179,7 @@ pub(super) fn drive(mut drive: OutdoorAreaDrive) {
         }
         waiting => waiting,
     };
-    *drive.step = ShotStep::OutdoorArea(next);
+    *drive.step = next;
 }
 
 fn shoot(drive: &mut OutdoorAreaDrive, file: &str) -> Entity {
