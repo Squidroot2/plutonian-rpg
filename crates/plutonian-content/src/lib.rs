@@ -127,8 +127,8 @@ pub use order_rank::OrderRank;
 pub use pickup::Pickup;
 pub use placements::{
     Footprint, GuardPostPlacement, NpcPlacement, NpcRouteDefinition, NpcRouteId,
-    NpcRouteStopDefinition, PickupPlacement, PlacedEncounter, Placements, SPEAKER_HEIGHT_M,
-    SawjawChamber,
+    NpcRouteStopDefinition, PickupPlacement, PlacedEncounter, Placements, ResolvedSawjawChamber,
+    SPEAKER_HEIGHT_M, SawjawChamber,
 };
 pub use powers::{PowerDefinition, PowerTargeting, Powers};
 pub use quest_events::{QuestAction, QuestEvent};
