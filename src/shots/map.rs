@@ -1,4 +1,9 @@
-use super::{OutputDir, SETTLE_FRAMES, ShotStep, capture_to, checkpoint::CheckpointLoader, fail};
+use super::{
+    OutputDir, SETTLE_FRAMES, capture_to,
+    checkpoint::CheckpointLoader,
+    fail,
+    runner::{DriverSystems, track},
+};
 use crate::{
     content::{LocationId, Locations},
     desktop_automation::{CompactCapture, CompactSize},
@@ -32,8 +37,25 @@ pub(super) fn relay_fixture() -> PathBuf {
     FileAssetReader::get_base_path().join(RELAY_FIXTURE)
 }
 
+/// Progress through the nine Map views. The checkpoint load at the
+/// neighbor sheet leaves `OpenMap` in place across the Loading state,
+/// so re-entering Playing reopens the Relay views instead of restarting.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    WaitPlaying,
+    OpenMap(View),
+    SettleMap(View, u8),
+    WaitMapCapture(View, Entity),
+}
+
+/// Installs the Map driver and its typed progress.
+pub(super) fn install(app: &mut App) {
+    track(app, Step::WaitPlaying);
+    app.add_systems(PreUpdate, drive.in_set(DriverSystems::PlayingInput));
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum View {
+enum View {
     Fresh,
     PartlyExplored,
     PartlyExploredCompact,
@@ -138,8 +160,8 @@ impl View {
     }
 }
 
-pub(super) fn drive(
-    mut step: ResMut<ShotStep>,
+fn drive(
+    mut step: ResMut<Step>,
     mut player: Single<
         (
             Entity,
@@ -171,16 +193,16 @@ pub(super) fn drive(
     let (entity, discovered, last, visited) = &mut *player;
     let entity = *entity;
     match *step {
-        ShotStep::WaitPlaying => {
+        Step::WaitPlaying => {
             keys.release(KeyCode::Enter);
             menu.show(MenuTab::Map);
-            *step = ShotStep::SettleMap(View::Fresh, SETTLE_FRAMES);
+            *step = Step::SettleMap(View::Fresh, SETTLE_FRAMES);
         }
-        ShotStep::OpenMap(view) => {
+        Step::OpenMap(view) => {
             menu.show(MenuTab::Map);
-            *step = ShotStep::SettleMap(view, SETTLE_FRAMES);
+            *step = Step::SettleMap(view, SETTLE_FRAMES);
         }
-        ShotStep::SettleMap(view, remaining)
+        Step::SettleMap(view, remaining)
             if menu.is_on(MenuTab::Map)
                 && clock.day() == view.expected_day()
                 && last.0 == view.latest()
@@ -206,18 +228,18 @@ pub(super) fn drive(
                     gate.assert_layout(computed, "the map menu screen");
                     *compact = None;
                     let capture = capture_to(&mut commands, &out_dir.0, view.filename());
-                    *step = ShotStep::WaitMapCapture(view, capture);
+                    *step = Step::WaitMapCapture(view, capture);
                 }
             } else {
                 *step = if remaining > 0 {
-                    ShotStep::SettleMap(view, remaining - 1)
+                    Step::SettleMap(view, remaining - 1)
                 } else {
                     let capture = capture_to(&mut commands, &out_dir.0, view.filename());
-                    ShotStep::WaitMapCapture(view, capture)
+                    Step::WaitMapCapture(view, capture)
                 };
             }
         }
-        ShotStep::WaitMapCapture(view, capture) if captures.get(capture).is_err() => match view {
+        Step::WaitMapCapture(view, capture) if captures.get(capture).is_err() => match view {
             View::Fresh => {
                 let view = View::PartlyExplored;
                 // Stage discovery and day 10 without moving the camera or sleeping.
@@ -226,18 +248,18 @@ pub(super) fn drive(
                     DiscoveredLocations(view.discoveries().iter().copied().collect()),
                     LastDiscovery(view.latest()),
                 ));
-                *step = ShotStep::SettleMap(view, SETTLE_FRAMES);
+                *step = Step::SettleMap(view, SETTLE_FRAMES);
             }
             View::PartlyExplored => {
-                *step = ShotStep::SettleMap(View::PartlyExploredCompact, SETTLE_FRAMES);
+                *step = Step::SettleMap(View::PartlyExploredCompact, SETTLE_FRAMES);
             }
             View::PartlyExploredCompact => {
                 restore_menu_screen(&mut menu_screen, &mut saved_screen_size);
                 visited.0.insert(AreaId::ClaraAbbey);
-                *step = ShotStep::SettleMap(View::TwoSheets, SETTLE_FRAMES);
+                *step = Step::SettleMap(View::TwoSheets, SETTLE_FRAMES);
             }
             View::TwoSheets => {
-                *step = ShotStep::SettleMap(View::TwoSheetsCompact, SETTLE_FRAMES);
+                *step = Step::SettleMap(View::TwoSheetsCompact, SETTLE_FRAMES);
             }
             View::TwoSheetsCompact => {
                 restore_menu_screen(&mut menu_screen, &mut saved_screen_size);
@@ -246,15 +268,15 @@ pub(super) fn drive(
                     .find(|(_, link)| link.0 == AreaId::ClaraAbbey)
                     .expect("a known neighbor is linked from the map");
                 commands.trigger(pointer_click(link));
-                *step = ShotStep::SettleMap(View::NeighborSheet, SETTLE_FRAMES);
+                *step = Step::SettleMap(View::NeighborSheet, SETTLE_FRAMES);
             }
             View::NeighborSheet => {
-                *step = ShotStep::SettleMap(View::NeighborSheetCompact, SETTLE_FRAMES);
+                *step = Step::SettleMap(View::NeighborSheetCompact, SETTLE_FRAMES);
             }
             View::NeighborSheetCompact => {
                 restore_menu_screen(&mut menu_screen, &mut saved_screen_size);
                 match loader.load() {
-                    Ok(Some(day)) => *step = ShotStep::OpenMap(View::RelayLoaded(day)),
+                    Ok(Some(day)) => *step = Step::OpenMap(View::RelayLoaded(day)),
                     Ok(None) => fail(
                         &mut exit,
                         "Could not read the Map checkpoint's day from its header",
@@ -266,7 +288,7 @@ pub(super) fn drive(
                 }
             }
             View::RelayLoaded(day) => {
-                *step = ShotStep::SettleMap(View::RelayLoadedCompact(day), SETTLE_FRAMES);
+                *step = Step::SettleMap(View::RelayLoadedCompact(day), SETTLE_FRAMES);
             }
             View::RelayLoadedCompact(_) => {
                 restore_menu_screen(&mut menu_screen, &mut saved_screen_size);
