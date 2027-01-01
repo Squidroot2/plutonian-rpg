@@ -1,5 +1,6 @@
 //! Scripted headless golden-save capture scenarios for the Worm Nest.
 
+use crate::{headless_harness::campaign_site, world::WorldSite};
 use std::path::Path;
 
 use super::golden_capture::{defeat_with_hit, wait_for_combat_clear};
@@ -21,7 +22,7 @@ use crate::{
     },
     quest::{QuestAction, QuestJournal, WORM_NEST},
     save::{EncounterId, RespawnClock, RunSave, STARTING_TENT_BED, SaveNotice, SaveSlot},
-    world::{AreaId, WorldLayout},
+    world::AreaId,
     worm_nest::{INTERIOR_EXIT_LOCAL, REVEAL_POINT_LOCAL, SURFACE_ENTRANCE, SURFACE_RETURN_LEDGE},
 };
 use bevy::prelude::*;
@@ -80,7 +81,8 @@ pub(super) fn capture_after_broodmother(save_dir: &Path) -> Result<(), String> {
 
     // Return to the surface and sleep through Worm Nest renewal so disposables respawn.
     exit_worm_nest(&mut app);
-    place_player(&mut app, WorldLayout::Campaign.start());
+    let start = campaign_site(app.world(), WorldSite::Start);
+    place_player(&mut app, start);
     wait_for_combat_clear(&mut app)?;
     for night in 1..=crate::save::RESPAWN_DAYS {
         sleep_at_starting_tent(&mut app, night)?;
@@ -119,7 +121,8 @@ pub(super) fn capture_before_broodmother(save_dir: &Path) -> Result<(), String> 
 
     // Exit back to the surface, return to the tent, and make one real bed save with points banked.
     exit_worm_nest(&mut app);
-    place_player(&mut app, WorldLayout::Campaign.start());
+    let start = campaign_site(app.world(), WorldSite::Start);
+    place_player(&mut app, start);
     wait_for_combat_clear(&mut app)?;
     sleep_at_starting_tent(&mut app, 1)?;
 

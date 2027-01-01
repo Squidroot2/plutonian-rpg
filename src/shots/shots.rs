@@ -2,6 +2,7 @@ use super::{
     arbitrary, bombs, cast, checkpoint, crafting, creation, dialogue, inn_cellar, map, orbit,
     outdoor_area, power_cavern, quest_hud, relay, roster, settings, sleep_allocation, worm_nest,
 };
+use crate::world::WorldSite;
 
 use crate::{
     CombatAudio, GameState, add_desktop_rendering, add_game_plugins,
@@ -792,7 +793,7 @@ fn drive_world(mut drive: WorldDrive) {
             );
         }
         ShotStep::WaitCourtyardCapture(entity) if drive.captures.get(entity).is_err() => {
-            let nemi = WorldLayout::Campaign.keeper();
+            let nemi = WorldLayout::Campaign.spawn_point(&drive.areas, WorldSite::Keeper);
             place_player(
                 &drive.spatial,
                 &filter,

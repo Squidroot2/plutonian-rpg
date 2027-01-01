@@ -325,7 +325,7 @@ mod tests {
         player::Pace,
         quest::QuestAction,
         world::{
-            WorldLayout,
+            WorldSite,
             training_ground::{
                 BEACON_PRACTICE_ZONE, DUMMY_PRACTICE_ZONE, NARROW_CROSSING, TRAINING_GROUND_ZONE,
                 WIDE_CROSSING,
@@ -441,18 +441,20 @@ mod tests {
 
     #[test]
     fn practice_zones_hold_their_landmarks() {
-        let layout = WorldLayout::Campaign;
+        // Zones and site data are both Basin-local.
+        let beacon = WorldSite::Beacon.campaign_local();
+        let dummy = WorldSite::Dummy.campaign_local();
         // Zone centers and landmark points are relationships, not tuned
         // coordinates: the beacon and dummy anchors must sit inside the
         // zones named for them and outside each other's zones. The two
         // zones share one boundary line, which is harmless because the
         // expected action selects the zone each tick.
-        assert!(BEACON_PRACTICE_ZONE.contains_xz(layout.beacon().xz()));
-        assert!(DUMMY_PRACTICE_ZONE.contains_xz(layout.dummy().xz()));
-        assert!(!BEACON_PRACTICE_ZONE.contains_xz(layout.dummy().xz()));
-        assert!(!DUMMY_PRACTICE_ZONE.contains_xz(layout.beacon().xz()));
-        assert!(!TRAINING_GROUND_ZONE.contains_xz(layout.dummy().xz()));
-        assert!(!TRAINING_GROUND_ZONE.contains_xz(layout.beacon().xz()));
+        assert!(BEACON_PRACTICE_ZONE.contains_xz(beacon.xz()));
+        assert!(DUMMY_PRACTICE_ZONE.contains_xz(dummy.xz()));
+        assert!(!BEACON_PRACTICE_ZONE.contains_xz(dummy.xz()));
+        assert!(!DUMMY_PRACTICE_ZONE.contains_xz(beacon.xz()));
+        assert!(!TRAINING_GROUND_ZONE.contains_xz(dummy.xz()));
+        assert!(!TRAINING_GROUND_ZONE.contains_xz(beacon.xz()));
         assert!(TRAINING_GROUND_ZONE.contains_xz(NARROW_CROSSING.takeoff.center()));
         assert!(TRAINING_GROUND_ZONE.contains_xz(WIDE_CROSSING.landing.center()));
     }
