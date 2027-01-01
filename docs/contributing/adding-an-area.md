@@ -56,6 +56,11 @@ with `AreaId` constants the catalog must supply.
    Beds, crafting stations, point lights, and generic portal mouths are
    spawned from Area records by shared code.
    They need no Area-specific plugin or observer.
+   A `readable_notices` record names a site `id` unique within its Area,
+   a debug `name`, a `prompt`, the exact interaction point `anchor_local`,
+   and the dialogue `notice` it shows.
+   These records are validated but not yet spawned,
+   so leave shipped lists empty.
    Add Rust only when the Area has a unique mechanic,
    such as the Abbey's readable hunting note or the Ridge's stateful snare rig.
    Keep those hooks keyed to the relevant `AreaId` constant.

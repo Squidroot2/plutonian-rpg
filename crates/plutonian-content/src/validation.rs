@@ -331,13 +331,15 @@ impl StoryCatalogs<'_> {
 struct DialogueStage<'a> {
     dialogue: &'a DialogueCatalog,
     references: DialogueReferences<'a>,
+    areas: &'a Areas,
 }
 
 impl DialogueStage<'_> {
     fn validate(self) -> Result<(), CatalogDiagnostic> {
         self.dialogue
             .validate_references(self.references)
-            .map_err(CatalogDiagnostic::error)
+            .map_err(CatalogDiagnostic::error)?;
+        owned_by::<Areas>(self.areas.validate_notice_references(self.dialogue))
     }
 }
 
@@ -427,6 +429,7 @@ pub struct SessionCatalogs<'a> {
     pub dialogue: &'a DialogueCatalog,
     pub world_rules: &'a WorldRules,
     pub references: DialogueReferences<'a>,
+    pub areas: &'a Areas,
 }
 
 /// Check every ID quests borrow from the other boot catalogs.
@@ -440,6 +443,7 @@ pub fn validate_session_catalogs(catalogs: SessionCatalogs<'_>) -> Result<(), Ca
         dialogue,
         world_rules,
         references,
+        areas,
     } = catalogs;
     let DialogueReferences {
         npcs,
@@ -452,6 +456,7 @@ pub fn validate_session_catalogs(catalogs: SessionCatalogs<'_>) -> Result<(), Ca
     DialogueStage {
         dialogue,
         references,
+        areas,
     }
     .validate()?;
     WorldRuleStage {
@@ -537,6 +542,7 @@ pub(crate) fn validate_selected(
                     locations,
                     placements,
                 },
+                areas,
             }
             .validate()?,
             Stage::WorldRules => WorldRuleStage {

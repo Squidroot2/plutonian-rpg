@@ -584,7 +584,7 @@ fn check(
         Res<FactCatalog>,
         Res<Assets<WorldRules>>,
     ),
-    (items, shops, recipes, skills, powers, npcs, placements, locations): (
+    (items, shops, recipes, skills, powers, npcs, placements, locations, area_catalog): (
         Res<Items>,
         Res<crate::content::Shops>,
         Res<Recipes>,
@@ -593,6 +593,7 @@ fn check(
         Res<Npcs>,
         Res<Placements>,
         Res<crate::content::Locations>,
+        Res<crate::content::Areas>,
     ),
     layout: Res<WorldLayout>,
     mut graphs: ResMut<Assets<AnimationGraph>>,
@@ -689,6 +690,7 @@ fn check(
             locations: &locations,
             placements: &placements,
         },
+        areas: &area_catalog,
     }) {
         status.error = Some(format!("Invalid session catalog: {error}"));
         next.set(GameState::Failed);

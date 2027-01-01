@@ -241,3 +241,29 @@ fn validated_callbacks_fire_only_after_the_complete_selected_request_succeeds() 
         .collect();
     assert_eq!(reported, expected);
 }
+
+#[test]
+fn a_readable_site_resolves_a_notice_from_a_later_dialogue_module() {
+    let temp = TempDataRoot::copy_shipped("readable-later-module");
+    std::fs::write(
+        temp.path().join("dialogue/zz_readable.dialogue.ron"),
+        r#"(notices: [(id: "authored_only_sign", text: "A sign.")])"#,
+    )
+    .expect("write later dialogue module");
+    let manifest = temp.path().join("dialogue/catalog.dialogue.ron");
+    let modules = std::fs::read_to_string(&manifest).expect("shipped manifest reads");
+    std::fs::write(
+        manifest,
+        modules.replacen("\n])", "\n    \"zz_readable.dialogue.ron\",\n])", 1),
+    )
+    .expect("list the later module");
+    let areas = temp.path().join("areas/catalog.area.ron");
+    let shipped = std::fs::read_to_string(&areas).expect("shipped Areas read");
+    let list = r#"id: "nivalis_basin","#;
+    let site = r#"readable_notices: [(id: "sign", name: "Sign", prompt: "Read",
+        anchor_local: (0.0, 0.0, 0.0), notice: "authored_only_sign")],"#;
+    std::fs::write(areas, shipped.replacen(list, &format!("{list}{site}"), 1))
+        .expect("write readable site");
+
+    validate_data_root(temp.path()).expect("the later module supplies the notice");
+}

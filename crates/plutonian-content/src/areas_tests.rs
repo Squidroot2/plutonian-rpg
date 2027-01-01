@@ -1211,3 +1211,78 @@ fn station_sites_default_empty_and_reject_invalid_records_with_context() {
         .clear();
     empty_list.validate().expect("empty station list validates");
 }
+
+#[test]
+fn readable_notice_sites_default_empty_allow_reuse_and_reject_invalid_records() {
+    let base = shipped();
+    assert!(
+        base.areas
+            .iter()
+            .all(|area| area.readable_notices.is_empty())
+    );
+
+    let site = ReadableNoticeDefinition {
+        id: ContentId::new("trail_sign"),
+        name: "Trail sign".to_owned(),
+        prompt: "Read the sign".to_owned(),
+        anchor_local: [1.0, 2.0, 3.0],
+        notice: NoticeId::OldRelaySurveyLog,
+    };
+    let mut valid = base;
+    let second = ReadableNoticeDefinition {
+        id: ContentId::new("other_sign"),
+        ..site.clone()
+    };
+    area_mut(&mut valid, AreaId::NivalisBasin).readable_notices = vec![site.clone(), second];
+    area_mut(&mut valid, AreaId::TrapperRidge).readable_notices = vec![site];
+    valid
+        .validate()
+        .expect("shared names, IDs across Areas and notices are allowed");
+
+    let cases: Vec<(&str, Box<dyn Fn(&mut AreaDefinition)>, &[&str])> = vec![
+        (
+            "duplicate site id",
+            Box::new(|area| {
+                let duplicate = area.readable_notices[0].clone();
+                area.readable_notices.push(duplicate);
+            }),
+            &["trail_sign", "id: duplicate"],
+        ),
+        (
+            "blank name",
+            Box::new(|area| area.readable_notices[0].name = " ".to_owned()),
+            &["trail_sign", "name"],
+        ),
+        (
+            "blank prompt",
+            Box::new(|area| area.readable_notices[0].prompt = "\t".to_owned()),
+            &["trail_sign", "prompt"],
+        ),
+        (
+            "nonfinite anchor",
+            Box::new(|area| area.readable_notices[0].anchor_local[1] = f32::INFINITY),
+            &["trail_sign", "anchor_local", "finite"],
+        ),
+        (
+            "translation overflow",
+            Box::new(|area| {
+                area.origin[0] = f32::MAX;
+                area.readable_notices[0].anchor_local[0] = f32::MAX;
+            }),
+            &["trail_sign", "anchor_local", "overflowed"],
+        ),
+    ];
+    for (label, mutate, needles) in cases {
+        let mut broken = valid.clone();
+        // Trapper's Ridge has a non-zero origin and no other local fixture
+        // check runs before the readable sites reject these.
+        let ridge = area_mut(&mut broken, AreaId::TrapperRidge);
+        ridge.point_lights.clear();
+        ridge.stations.clear();
+        mutate(ridge);
+        let error = broken.validate().expect_err(label);
+        for needle in needles.iter().chain(&["trapper_ridge"]) {
+            assert!(error.contains(needle), "{label}: {needle:?} in {error}");
+        }
+    }
+}
