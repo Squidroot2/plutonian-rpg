@@ -92,6 +92,6 @@ Caravan villagers become damageable once parked; surviving speakers flee, return
 
 ## Balance simulation
 
-The repository includes a headless simulator (`plutonian-sim`, implemented in `src/sim.rs`)
+The repository includes a headless simulator (`plutonian-sim`, implemented in `crates/plutonian-sim`)
 that reads the live catalogs and shared combat, attribute, experience, and travel formulas
 to produce deterministic balance tables for tuning comparisons without launching the game window.

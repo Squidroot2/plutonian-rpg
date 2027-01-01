@@ -1,6 +1,6 @@
 //! Real-time walk and transfer benchmark across Nivalis Basin and the Worm Nest.
 
-use super::{directional_shadows_env_override, percentile};
+use crate::desktop_automation::{directional_shadows_env_override, percentile};
 use crate::{
     GameState,
     camera::{FollowCamera, Orbit},

@@ -2,12 +2,12 @@ use super::{OutputDir, SETTLE_FRAMES, ShotStep, capture_to, place_player};
 use crate::{
     camera::Orbit,
     content::Areas,
+    desktop_automation::click,
     dungeon::{PortalMouth, UseDungeonTarget},
     interaction::pointer_click,
     player::{Dodge, Player},
     player_menu::{MenuTab, PlayerMenu},
     quest::WORM_NEST,
-    smoke::inventory::click,
     ui::quest_ui::{QuestRow, QuestSelection},
     world::AreaId,
     worm_nest::{

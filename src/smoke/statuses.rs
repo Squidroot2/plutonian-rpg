@@ -10,7 +10,8 @@
 //!
 //! Input, state assertions, and screenshot captures run on separate frames.
 
-use super::{ClickPhase, SmokeCommands, capture, input::send_click_at, world};
+use super::{SmokeCommands, capture, world};
+use crate::desktop_automation::{ClickPhase, send_click_at};
 use crate::{
     GameState,
     camera::Orbit,

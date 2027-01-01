@@ -11,13 +11,9 @@ use crate::{
     attributes::{AttributeAllocationDraft, AttributeId, AttributeRanks},
     content::{ContentId, Skills},
     controls::Keybinds,
+    desktop_automation::{ClickPhase, CompactCapture, CompactSize, ui_pointer_location},
     level::Level,
     skills::SkillRanks,
-    smoke::{
-        ClickPhase,
-        compact_capture::{CompactCapture, CompactSize},
-        ui_pointer_location,
-    },
     ui::{
         menu_ui::PANEL,
         orbit_ui::{

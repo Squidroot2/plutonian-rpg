@@ -2,7 +2,13 @@
 
 The game opens in borderless fullscreen;
 run `cargo run --locked -- --windowed` to open it in a window.
-Open **Settings** from the title screen or pause menu to adjust **Display** (mode, FPS counter, VSync, anti-aliasing, bloom, directional shadows, SSAO), **Gameplay** (auto-track new quests, tutorials), **Sound** (Master, Music, Effects), and **Controls** (mouse sensitivity and primary/secondary keybinds).
+**Window size** on the Display page sets the size of that window and is remembered between launches;
+only sizes that fit your monitor are offered,
+and the row is inactive when there is no other size to choose.
+Fullscreen always uses the desktop resolution, so the row is inactive there.
+On Linux, some Wayland compositors, Hyprland among them, do not let a running game resize its window;
+a new size then applies the next time you launch into a floating window.
+Open **Settings** from the title screen or pause menu to adjust **Display** (mode, window size, FPS counter, VSync, anti-aliasing, bloom, directional shadows, SSAO), **Gameplay** (auto-track new quests, tutorials), **Sound** (Master, Music, Effects), and **Controls** (mouse sensitivity and primary/secondary keybinds).
 All gameplay actions accept keyboard keys or mouse buttons;
 menu controls and shortcuts are keyboard-only.
 **Restore defaults** asks for confirmation (defaulting to **Cancel**) before resetting all keybinds.

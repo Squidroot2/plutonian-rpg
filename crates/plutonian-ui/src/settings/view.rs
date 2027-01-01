@@ -7,16 +7,18 @@ use super::{
     settings::{
         Action, ActionLabel, AntiAliasingNotice, CaptureNotice, CapturePrompt, FpsPosition,
         Section, SelectionTarget, SettingsPanel, SettingsSelection, SettingsTitle,
-        SilentMusicNotice, SsaoNotice, TutorialsEnabled, VsyncEnabled, ssao_supported,
+        SilentMusicNotice, SsaoNotice, TutorialsEnabled, VsyncEnabled, WindowSizePreference,
+        ssao_supported,
     },
     slider::{Slider, SliderTrack},
+    window_size::{Monitors, effective_size, next_size},
 };
 use crate::menu_ui::{self, set_display};
 use bevy::{
     pbr::ScreenSpaceAmbientOcclusion,
     picking::hover::PickingInteraction,
     prelude::*,
-    window::{PrimaryWindow, WindowMode},
+    window::{OnMonitor, PrimaryWindow, WindowMode},
 };
 use plutonian_game::{
     audio_mix::{AudioCategory, CategorizedPlayback},
@@ -28,6 +30,16 @@ use plutonian_game::{
     quest::AutoTrackNewQuests,
     world::DirectionalShadowPreference,
 };
+
+const INACTIVE_LABEL: Color = Color::srgb(0.42, 0.48, 0.54);
+
+/// The window state `refresh_labels` reads.
+#[derive(bevy::ecs::system::SystemParam)]
+pub(super) struct LabelWindow<'w, 's> {
+    windows: Query<'w, 's, (Ref<'static, Window>, Option<&'static OnMonitor>), With<PrimaryWindow>>,
+    monitors: Monitors<'w, 's>,
+    size: Res<'w, WindowSizePreference>,
+}
 
 /// The rendering preferences `refresh_labels` reads, grouped so the
 /// label system stays within Bevy's parameter limit.
@@ -112,16 +124,19 @@ pub(super) fn refresh_labels(
     ssao_cameras: Query<Has<ScreenSpaceAmbientOcclusion>, With<FollowCamera>>,
     auto_track: Res<AutoTrackNewQuests>,
     tutorials: Res<TutorialsEnabled>,
-    windows: Query<Ref<Window>, With<PrimaryWindow>>,
+    display: LabelWindow,
     mut labels: Query<
-        (&ActionLabel, &mut Text),
+        (&ActionLabel, &mut Text, &mut TextColor),
         (Without<AntiAliasingNotice>, Without<SsaoNotice>),
     >,
     mut aa_notice: Query<(&mut Node, &mut Text), (With<AntiAliasingNotice>, Without<SsaoNotice>)>,
     mut ssao_notice: Query<(&mut Node, &mut Text), (With<SsaoNotice>, Without<AntiAliasingNotice>)>,
     mut last_ssao_active: Local<Option<bool>>,
 ) {
-    let window = windows.single().ok();
+    let window = display.windows.single().ok();
+    let windowed = window
+        .as_ref()
+        .is_some_and(|(window, _)| window.mode == WindowMode::Windowed);
     let ssao_active = ssao_cameras.iter().any(|has_ssao| has_ssao);
     let ssao_changed = *last_ssao_active != Some(ssao_active);
     let supported = ssao_supported(rendering.ssao_support.as_deref());
@@ -142,24 +157,40 @@ pub(super) fn refresh_labels(
             || support_changed
             || auto_track.is_changed()
             || tutorials.is_changed()
-            || window.as_ref().is_some_and(|window| window.is_changed()))
+            || display.size.is_changed()
+            || window
+                .as_ref()
+                .is_some_and(|(window, _)| window.is_changed()))
     {
         *last_ssao_active = Some(ssao_active);
         let resolved = resolve_anti_aliasing(rendering.anti_aliasing.0, ssao_active);
-        for (label, mut text) in &mut labels {
+        for (label, mut text, mut color) in &mut labels {
             let title = match label.0 {
                 Action::OpenDisplay => "Display".into(),
                 Action::OpenGameplay => "Gameplay".into(),
                 Action::OpenSound => "Sound".into(),
                 Action::OpenControls => "Controls".into(),
-                Action::ToggleDisplay
-                    if window
-                        .as_ref()
-                        .is_some_and(|window| window.mode == WindowMode::Windowed) =>
-                {
-                    "Display mode: Windowed".into()
-                }
+                Action::ToggleDisplay if windowed => "Display mode: Windowed".into(),
                 Action::ToggleDisplay => "Display mode: Fullscreen".into(),
+                Action::CycleWindowSize => {
+                    let (title, choosable) = match window.as_ref() {
+                        Some((window, on_monitor)) if windowed => {
+                            let bounds = display.monitors.bounds(window, *on_monitor);
+                            let size = effective_size(display.size.0, bounds);
+                            (
+                                format!("Window size: {}×{}", size.x, size.y),
+                                next_size(display.size.0, bounds).is_some(),
+                            )
+                        }
+                        _ => ("Window size: Desktop resolution (fullscreen)".into(), false),
+                    };
+                    color.set_if_neq(if choosable {
+                        crate::text_style(16.0).1
+                    } else {
+                        TextColor(INACTIVE_LABEL)
+                    });
+                    title
+                }
                 Action::ToggleVsync => {
                     format!("VSync: {}", if vsync.0 { "On" } else { "Off" })
                 }

@@ -1,8 +1,5 @@
-use super::{
-    SmokeCommands, capture,
-    inventory::{click, walk},
-    spear::SpearSmoke,
-};
+use super::{SmokeCommands, capture, inventory::walk, spear::SpearSmoke};
+use crate::desktop_automation::click;
 use crate::{
     GameState,
     camera::Orbit,

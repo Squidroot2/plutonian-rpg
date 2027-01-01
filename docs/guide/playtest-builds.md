@@ -47,7 +47,8 @@ right beside the game executable inside that folder.
   enter `the-plutonian-<version>-linux-x86_64`, and run `./plutonian-rpg`.
 
 The game opens in borderless fullscreen;
-pass `--windowed` to open it in a window.
+pass `--windowed` to open it in a window,
+at the size chosen under **Settings → Display → Window size**.
 
 ### Runtime requirements
 
