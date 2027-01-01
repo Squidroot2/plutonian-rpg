@@ -154,6 +154,7 @@ impl SettingsPages {
             ]),
             display: SettingsPageRows::new(vec![
                 SettingsRow::Button(Action::ToggleDisplay),
+                SettingsRow::Button(Action::CycleWindowSize),
                 SettingsRow::Button(Action::ToggleVsync),
                 SettingsRow::Button(Action::CycleAntiAliasing),
                 SettingsRow::Notice(SettingsNotice::AntiAliasing),

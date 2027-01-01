@@ -101,6 +101,8 @@ impl Default for Options {
     }
 }
 
+const FIXED_WINDOW_SIZE: UVec2 = UVec2::new(1280, 800);
+
 /// Construct and run the game with the selected process options.
 pub fn run(options: Options) {
     let Options {
@@ -126,23 +128,30 @@ pub fn run(options: Options) {
         ui::settings::FULLSCREEN_MODE
     };
     let present_mode = settings.initial_present_mode();
+    // Benchmarks compare runs, so their window ignores the preference.
+    let size = if fixed_size {
+        FIXED_WINDOW_SIZE
+    } else {
+        settings.initial_window_size()
+    };
 
     let mut app = App::new();
     add_desktop_rendering(
         &mut app,
         Window {
             title: "The Plutonian".into(),
-            resolution: (1280, 800).into(),
+            resolution: size.into(),
             mode,
             present_mode,
             // A fixed size makes tiling window managers float the window.
             resizable: !fixed_size,
             resize_constraints: if fixed_size {
+                let fixed = FIXED_WINDOW_SIZE.as_vec2();
                 WindowResizeConstraints {
-                    min_width: 1280.0,
-                    min_height: 800.0,
-                    max_width: 1280.0,
-                    max_height: 800.0,
+                    min_width: fixed.x,
+                    min_height: fixed.y,
+                    max_width: fixed.x,
+                    max_height: fixed.y,
                 }
             } else {
                 default()
