@@ -2,6 +2,7 @@
 //! night in the Crossing Inn, once its storeroom and cellar are clear.
 //! Every quest step comes from the gameplay that advances it in a real run.
 
+use crate::{headless_harness::campaign_site, world::WorldSite};
 use std::path::Path;
 
 use super::{
@@ -24,7 +25,7 @@ use crate::{
     player::PLAYER_GROUND_OFFSET,
     quest::{INN_DEBRIEF, INN_INFESTATION, QuestAction, QuestJournal},
     save::{CROSSING_INN_BED, RunSave, checkpoint_origin},
-    world::{AreaId, WorldLayout},
+    world::AreaId,
 };
 use bevy::prelude::*;
 
@@ -69,7 +70,8 @@ fn meet_the_auditor(app: &mut App) -> Result<(), String> {
     }
 
     // Plain sleep, so the inn bed save is the only save file.
-    place_player(app, WorldLayout::Campaign.start());
+    let start = campaign_site(app.world(), WorldSite::Start);
+    place_player(app, start);
     wait_for_combat_clear(app)?;
     close_dialogue(app);
     sleep_through_menu(app, TENT_COT_APPROACH, "tent cot", SleepMenuChoice::Sleep);

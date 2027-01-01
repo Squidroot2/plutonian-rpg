@@ -27,6 +27,7 @@ use crate::{
     ui::trade_ui::{TradeSide, TradeUiState},
     world::WorldLayout,
 };
+use crate::{headless_harness::campaign_site, world::WorldSite};
 use avian3d::prelude::*;
 use bevy::{
     ecs::system::RunSystemOnce,
@@ -542,10 +543,8 @@ fn cavern_credit_and_gate_persist_across_sleep_renewal_save_load_and_rollback() 
 }
 
 fn report_cavern_hushcaps_to_nemi(app: &mut App) {
-    place_player(
-        app,
-        WorldLayout::Campaign.keeper() + Vec3::new(0.0, 0.905, 1.65),
-    );
+    let keeper = campaign_site(app.world(), WorldSite::Keeper);
+    place_player(app, keeper + Vec3::new(0.0, 0.905, 1.65));
     tap_key(app, KeyCode::KeyE, "e");
     // The directions topic precedes the report in Nemi's profile.
     tap_key(app, KeyCode::ArrowDown, "");

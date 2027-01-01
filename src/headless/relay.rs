@@ -30,8 +30,9 @@ use crate::{
     skills::SkillRanks,
     ui::sleep_allocation::{AllocationAction, AllocationControl},
     weapon::{GRIP_SIDE, WeaponAttack},
-    world::{AreaId, AreaInstance, AreaMember, WorldLayout},
+    world::{AreaId, AreaInstance, AreaMember},
 };
+use crate::{headless_harness::campaign_site, world::WorldSite};
 use avian3d::prelude::*;
 use bevy::{ecs::system::RunSystemOnce, prelude::*};
 
@@ -634,10 +635,8 @@ fn leave_and_revisit_relay(app: &mut App) {
             .resource::<QuestJournal>()
             .expects_fact(crate::quest::FactId::new("reported_archive_hushcap"))
     );
-    place_player(
-        app,
-        WorldLayout::Campaign.keeper() + Vec3::new(0.0, 0.905, 1.65),
-    );
+    let keeper = campaign_site(app.world(), WorldSite::Keeper);
+    place_player(app, keeper + Vec3::new(0.0, 0.905, 1.65));
     tap_key(app, KeyCode::KeyE, "e");
     assert_eq!(
         app.world().resource::<Dialogue>().selected_topic(),
@@ -730,7 +729,7 @@ fn stage_level_up_on_beacon_restore(app: &mut App) {
 }
 
 fn restore_beacon_via(app: &mut App, route: BeaconRoute) {
-    let nemi_spot = WorldLayout::Campaign.keeper() + Vec3::new(0.0, 0.905, 1.65);
+    let nemi_spot = campaign_site(app.world(), WorldSite::Keeper) + Vec3::new(0.0, 0.905, 1.65);
     match route {
         BeaconRoute::NemiAfterMeeting => {
             place_player(app, nemi_spot);

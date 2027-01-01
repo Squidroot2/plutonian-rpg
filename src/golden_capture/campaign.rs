@@ -2,6 +2,7 @@
 //! split at the points where a capture can stop and play on from.
 //! Every quest step comes from the gameplay that advances it in a real run.
 
+use crate::{headless_harness::campaign_site, world::WorldSite};
 use std::path::Path;
 
 use super::golden_capture::defeat_with_hit;
@@ -20,7 +21,7 @@ use crate::{
         QuestJournal,
     },
     save::{EncounterId, SaveSlot},
-    world::{AreaId, WorldLayout},
+    world::AreaId,
 };
 use bevy::prelude::*;
 
@@ -103,7 +104,7 @@ pub(super) fn report_the_cavern_hushcaps(app: &mut App) -> Result<(), String> {
 /// *The Last Light*: take the job from Nemi, fetch the core, and return it.
 fn restore_the_beacon(app: &mut App) -> Result<(), String> {
     talk_to_nemi(app, "last_light")?;
-    let core = WorldLayout::Campaign.core();
+    let core = campaign_site(app.world(), WorldSite::Core);
     place_player(app, core + Vec3::Z * 1.8);
     interact(app);
     require_occurred(app, QuestAction::RecoveredCore)?;
@@ -201,7 +202,7 @@ fn use_relay_fixture(app: &mut App, wanted: DungeonTarget, offset: Vec3) -> Resu
 }
 
 fn talk_to_nemi(app: &mut App, topic: &str) -> Result<(), String> {
-    let approach = WorldLayout::Campaign.keeper() + NEMI_APPROACH_OFFSET;
+    let approach = campaign_site(app.world(), WorldSite::Keeper) + NEMI_APPROACH_OFFSET;
     talk(app, NpcId::Nemi, approach, topic)
 }
 

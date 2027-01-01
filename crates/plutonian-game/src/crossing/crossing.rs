@@ -14,9 +14,12 @@ pub use caravan::TameVellik;
 pub use caravan::spawn_stationed_speaker;
 pub use caravan::{Caravan, WagonUnit};
 pub(crate) use caravan::{CaravanBody, SavedCaravan, apply_saved_pose, settled_components};
-pub use caravan::{VELLIK_COLLIDER_SIZE, VELLIK_LEGS, WAGON_WHEEL_PREFIX};
 #[cfg(test)]
 pub(crate) use caravan::{spawn_npc_placements, tovan_merchant};
+pub use plutonian_asset_contracts::crossing::{
+    FLATS_MODEL, GATE_ENTITY_NAME, GATE_MODEL, GATE_SIZE, VELLIK_COLLIDER_SIZE, VELLIK_LEGS,
+    VELLIK_MODEL, WAGON_MODEL, WAGON_WHEEL_PREFIX,
+};
 
 use crate::{
     GameState,
@@ -32,12 +35,6 @@ use bevy::{gltf::Gltf, prelude::*};
 
 /// Nivalis-Basin-local closed gate center, beyond the back wall of the deep Sawjaw roost.
 const GATE_CENTER_LOCAL: Vec3 = Vec3::new(-30.0, 2.30, 27.2);
-pub const GATE_SIZE: Vec3 = Vec3::new(10.05, 8.7, 1.1);
-pub const FLATS_MODEL: &str = "models/listening_flats.glb";
-pub const GATE_MODEL: &str = "models/nivalis_gate.glb";
-pub const VELLIK_MODEL: &str = "models/vellik.glb";
-pub const WAGON_MODEL: &str = "models/crossing_wagon.glb";
-pub const GATE_ENTITY_NAME: &str = "Perimeter solid Gate leaf";
 
 const INN_AUDITOR_POST_LOCAL: Vec3 = Vec3::new(-109.0, -1.46, 514.0);
 /// Nivalis-Basin-local interaction anchor for Ilo's count book on the stand inside his tent.

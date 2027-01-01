@@ -24,19 +24,12 @@ use crate::{
 };
 use avian3d::prelude::*;
 use bevy::{gltf::Gltf, prelude::*, world_serialization::WorldInstanceReady};
+use plutonian_asset_contracts::crossing::{VELLIK_COLLIDER_SIZE, VELLIK_LEGS, WAGON_WHEEL_PREFIX};
 
-/// The two alternating leg groups use opposite gait phases.
-pub const VELLIK_LEGS: [[&str; 3]; 2] = [
-    ["Vellik Leg L0", "Vellik Leg R1", "Vellik Leg L2"],
-    ["Vellik Leg R0", "Vellik Leg L1", "Vellik Leg R2"],
-];
-/// Parked Vellik static collider extents (width, height, length) in Vellik-local Bevy meters.
-pub const VELLIK_COLLIDER_SIZE: Vec3 = Vec3::new(1.95, 2.2, 3.1);
 /// Forward crown tilt (radians) when leaning into the player's hand during petting.
 pub const PET_CROWN_LEAN_RAD: f32 = 0.26;
 /// Ease-in duration (seconds) after stroke contact before the crown reaches full lean.
 const PET_CROWN_EASE_IN_S: f32 = 0.25;
-pub const WAGON_WHEEL_PREFIX: &str = "Wagon Wheel ";
 
 /// Explicit petting capability placed only on the tame caravan Vellik rigs.
 /// Wagons, villagers, and any future feral Velliks omit this component even if

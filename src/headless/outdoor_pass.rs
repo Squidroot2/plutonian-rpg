@@ -302,7 +302,14 @@ pub(super) fn assert_notice(app: &App, notice: NoticeId) {
 /// Block `landing` in `area` as soon as its next build starts.
 pub(super) fn block_next_landing(app: &mut App, area: AreaId, landing: Vec3) -> Entity {
     let mut building = None;
-    step_until(app, 200, |world| {
+    // The build waits on asset loading, which takes wall-clock time rather
+    // than a fixed number of frames.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    step_until(app, 100_000, |world| {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "building {area:?} never started"
+        );
         building = world
             .query::<(Entity, &AreaInstance)>()
             .iter(world)
