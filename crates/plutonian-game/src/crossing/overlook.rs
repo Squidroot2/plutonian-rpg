@@ -20,6 +20,8 @@ use avian3d::prelude::*;
 use bevy::prelude::*;
 use std::collections::VecDeque;
 
+// Valley and light-path bounds below are Basin-local metres; the Basin
+// origin is subtracted once at the encounter boundary.
 const VALLEY_EAST_X: f32 = -85.0;
 const VALLEY_LIP_Z: f32 = 65.0;
 // Inside the north rim, short of the worm canyon that runs behind it.
@@ -102,14 +104,40 @@ fn spawn_light(
     ));
 }
 
-/// A jump down either side of the markers can miss the discovery circle entirely.
-pub(crate) fn in_valley(position: Vec3) -> bool {
-    position.x < VALLEY_EAST_X && (VALLEY_NORTH_Z..VALLEY_LIP_Z).contains(&position.z)
+/// Resolve a world point to Basin-local metres through the checked inverse.
+fn basin_local(areas: &Areas, world: Vec3) -> Option<Vec3> {
+    areas
+        .world_to_local(AreaId::NivalisBasin, world.to_array())
+        .ok()
+        .map(Vec3::from_array)
 }
 
-fn light_position(player: Vec3) -> Vec3 {
+/// Whether a Basin-local point lies in the valley below the overlook.
+/// A jump down either side of the markers can miss the discovery circle entirely.
+pub(crate) fn in_valley_local(position_local: Vec3) -> bool {
+    position_local.x < VALLEY_EAST_X && (VALLEY_NORTH_Z..VALLEY_LIP_Z).contains(&position_local.z)
+}
+
+/// The wider Basin-local window (past the lip, up to the approach ridge)
+/// in which the encounter is live.
+fn in_approach_window_local(position_local: Vec3) -> bool {
+    position_local.x < VALLEY_EAST_X
+        && (VALLEY_NORTH_Z..OVERLOOK_APPROACH_Z).contains(&position_local.z)
+}
+
+/// The Basin-local light target, keeping the reached local X past Waiting.
+fn light_target_local(player_local: Vec3, previous_local_x: Option<f32>) -> Vec3 {
+    let mut target = light_position_local(player_local);
+    if let Some(x) = previous_local_x {
+        target.x = x;
+    }
+    target
+}
+
+/// The second light's target for a Basin-local player position.
+fn light_position_local(player_local: Vec3) -> Vec3 {
     // The ice ends here. Carry the remaining retreat up the sheer wall.
-    let lead = player.z.min(RIDGE_Z) - LIGHT_LEAD_M;
+    let lead = player_local.z.min(RIDGE_Z) - LIGHT_LEAD_M;
     let climb = (FAR_WALL_Z - lead).max(0.0);
     Vec3::new(
         LIGHT_X,
@@ -223,10 +251,14 @@ fn encounter(
         return;
     }
     let position = pose.translation;
+    // Valley limits and the light path are Basin-local; resolve the player
+    // once here. Sight lines, approach rays and live motion stay world-space.
+    let Some(local_position) = basin_local(&areas, position) else {
+        return;
+    };
     let eye = position + Vec3::Y * INTERACT_HEIGHT;
     let active = journal.status(AUDITOR_MEETING) == Some(QuestStatus::Active);
-    let nearby =
-        position.x < VALLEY_EAST_X && (VALLEY_NORTH_Z..OVERLOOK_APPROACH_Z).contains(&position.z);
+    let nearby = in_approach_window_local(local_position);
     if journal.is_complete(AUDITOR_MEETING) {
         if !dialogue.is_open() {
             visibility.set_if_neq(Visibility::Hidden);
@@ -258,35 +290,46 @@ fn encounter(
         return;
     }
     visibility.set_if_neq(Visibility::Inherited);
-    let mut target = light_position(position);
-    if !matches!(*scene, Encounter::Waiting) {
-        target.x = light.translation.x;
-    }
-    light.translation = target;
+    // The light path is Basin-local: fold the imitation's X-only replay into
+    // the local target, keeping its reached local X, and resolve it once below.
+    let previous_local_x = (!matches!(*scene, Encounter::Waiting))
+        .then(|| basin_local(&areas, light.translation).map(|point| point.x))
+        .flatten();
+    let mut local_target = light_target_local(local_position, previous_local_x);
     if dialogue.is_open() || menu.is_some_and(|menu| menu.is_open()) {
+        light.translation = super::basin_point(&areas, local_target);
         return;
     }
+    let mut learning_pending = false;
     match scene.as_mut() {
         Encounter::Waiting => {
+            light.translation = super::basin_point(&areas, local_target);
             if active
                 && journal.is_location_discovered(crate::crossing::OVERLOOK_LOCATION_ID)
                 && sees_light(&spatial, camera, eye, light.translation, player)
             {
-                *scene = Encounter::Learning(Imitation::new(position.x));
+                *scene = Encounter::Learning(Imitation::new(local_position.x));
             }
             return;
         }
         Encounter::Learning(motion) => {
-            let done = motion.advance(position.x, time.delta_secs());
-            light.translation.x = LIGHT_X + motion.offset;
-            if !done {
-                return;
+            let done = motion.advance(local_position.x, time.delta_secs());
+            local_target.x = LIGHT_X + motion.offset;
+            learning_pending = !done;
+            if done {
+                *scene = Encounter::Ready;
             }
-            *scene = Encounter::Ready;
         }
         Encounter::Ready => {}
-        Encounter::Talking => return,
+        Encounter::Talking => {
+            light.translation = super::basin_point(&areas, local_target);
+            return;
+        }
         Encounter::Approach { .. } => {}
+    }
+    light.translation = super::basin_point(&areas, local_target);
+    if learning_pending {
+        return;
     }
     let Ok((auditor, mut traveler, mut visible, mut walk, mut gait, flee, mut placement)) =
         auditors.single_mut()
@@ -472,5 +515,91 @@ mod tests {
         light.advance(stride * 2.0, dt);
         light.advance(stride * 2.0, dt);
         assert!(light.offset < stride * 2.0);
+    }
+
+    #[test]
+    fn shifted_basin_keeps_valley_approach_and_light_path_relative() {
+        let delta = Vec3::new(120.0, 35.0, -240.0);
+        let mut shifted = crate::content::test_areas();
+        crate::content::shift_area_origin(&mut shifted, AreaId::NivalisBasin, delta);
+        let base = crate::content::test_areas();
+
+        // Approach on the ridge, valley bypass below the markers, retreat
+        // past the lip inside the approach window, and east of the valley.
+        let locals = [
+            Vec3::new(-100.0, 15.0, 69.5),
+            Vec3::new(-100.0, 0.0, 0.0),
+            Vec3::new(-100.0, 5.0, OVERLOOK_APPROACH_Z - 1.0),
+            Vec3::new(-80.0, 0.0, 0.0),
+        ];
+        for local in locals {
+            let world = super::super::basin_point(&shifted, local);
+            assert_eq!(
+                world,
+                super::super::basin_point(&base, local) + delta,
+                "{local}"
+            );
+            let resolved_local = basin_local(&shifted, world).expect("finite world point");
+            assert_eq!(resolved_local, local, "{local}");
+            assert_eq!(
+                in_valley_local(resolved_local),
+                in_valley_local(local),
+                "{local}"
+            );
+            assert_eq!(
+                in_approach_window_local(resolved_local),
+                in_approach_window_local(local),
+                "{local}"
+            );
+            // Initial light placement: same local path, shifted in world.
+            assert_eq!(
+                super::super::basin_point(&shifted, light_position_local(resolved_local)),
+                super::super::basin_point(&base, light_position_local(local)) + delta,
+                "{local}"
+            );
+        }
+        assert!(in_valley_local(locals[1]) && !in_valley_local(locals[2]));
+        assert!(in_approach_window_local(locals[2]) && !in_approach_window_local(locals[3]));
+
+        // Learning step: replaying lateral travel fed with the shifted
+        // world's Basin-local X yields the same offsets, and the final
+        // X-only target resolves to the same relative world position.
+        let dt = RESPONSE_S[0] / 20.0;
+        let stride = TURN_M * 2.0;
+        let start_local_x = locals[0].x;
+        let mut base_light = Imitation::new(start_local_x);
+        let start_world = super::super::basin_point(&shifted, Vec3::new(start_local_x, 0.0, 0.0));
+        let mut shifted_light = Imitation::new(
+            basin_local(&shifted, start_world)
+                .expect("finite world point")
+                .x,
+        );
+        for _ in 0..40 {
+            base_light.advance(start_local_x + stride, dt);
+            let world_x =
+                super::super::basin_point(&shifted, Vec3::new(start_local_x + stride, 0.0, 0.0));
+            shifted_light.advance(
+                basin_local(&shifted, world_x)
+                    .expect("finite world point")
+                    .x,
+                dt,
+            );
+            assert_eq!(shifted_light.offset, base_light.offset);
+        }
+        assert!(base_light.offset > 0.0, "the replay must have moved");
+        let base_target = Vec3::new(
+            LIGHT_X + base_light.offset,
+            light_position_local(locals[0]).y,
+            light_position_local(locals[0]).z,
+        );
+        let shifted_target = Vec3::new(
+            LIGHT_X + shifted_light.offset,
+            light_position_local(locals[0]).y,
+            light_position_local(locals[0]).z,
+        );
+        assert_eq!(
+            super::super::basin_point(&shifted, shifted_target),
+            super::super::basin_point(&base, base_target) + delta
+        );
     }
 }

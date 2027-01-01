@@ -270,6 +270,19 @@ fn award_experience(
     if let (Some(locations), Some(transform)) = (locations, transform)
         && active_layout != WorldLayout::SmokeArena
     {
+        // The overlook valley bypass is Basin-local; resolve the player's
+        // world position once through the checked inverse. Location centres
+        // and radii below stay in world space.
+        let basin_local = (controller.area == AreaId::NivalisBasin)
+            .then(|| {
+                areas.as_deref().and_then(|areas| {
+                    areas
+                        .world_to_local(AreaId::NivalisBasin, transform.translation.to_array())
+                        .ok()
+                })
+            })
+            .flatten()
+            .map(Vec3::from_array);
         for location in &locations.locations {
             let Some(center) = areas
                 .as_deref()
@@ -282,7 +295,7 @@ fn award_experience(
                 && !discovered.0.contains(&location.id)
                 && (delta.x * delta.x + delta.z * delta.z <= location.radius_m * location.radius_m
                     || (location.id == crate::crossing::OVERLOOK_LOCATION_ID
-                        && crate::crossing::in_valley(transform.translation)))
+                        && basin_local.is_some_and(crate::crossing::in_valley_local)))
             {
                 discovered.0.insert(location.id);
                 last.0 = Some(location.id);
@@ -782,6 +795,46 @@ mod tests {
         assert_eq!(
             app.world().get::<Experience>(player),
             Some(&Experience(amount))
+        );
+    }
+
+    #[test]
+    fn overlook_valley_bypass_discovers_from_the_shifted_basin() {
+        let delta = Vec3::new(120.0, 35.0, -240.0);
+        let mut areas = crate::content::test_areas();
+        crate::content::shift_area_origin(&mut areas, crate::world::AreaId::NivalisBasin, delta);
+        // Deep in the Basin-local valley, far outside the
+        // overlook discovery radius around (-117, 69.5), so only the
+        // valley bypass can discover it.
+        let valley_local = Vec3::new(-100.0, 0.0, 0.0);
+        let discovers_at = |areas: crate::content::Areas, world: Vec3| {
+            let mut app = App::new();
+            app.add_plugins((MinimalPlugins, StatesPlugin, CombatPlugin, ExperiencePlugin))
+                .insert_state(GameState::Playing)
+                .insert_resource(crate::content::test_locations().clone())
+                .insert_resource(areas)
+                .init_resource::<QuestJournal>()
+                .init_resource::<Dialogue>();
+            let mut player = Player::default();
+            player.area = crate::world::AreaId::NivalisBasin;
+            let player = app
+                .world_mut()
+                .spawn((player, Transform::from_translation(world)))
+                .id();
+            app.update();
+            app.world()
+                .get::<DiscoveredLocations>(player)
+                .expect("discovered")
+                .0
+                .contains(&crate::crossing::OVERLOOK_LOCATION_ID)
+        };
+        assert!(
+            discovers_at(areas.clone(), valley_local + delta),
+            "the shifted valley point still bypasses the discovery circle"
+        );
+        assert!(
+            !discovers_at(areas, valley_local),
+            "the unshifted coordinates are outside the valley once shifted"
         );
     }
 }
