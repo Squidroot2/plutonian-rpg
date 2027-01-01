@@ -1,4 +1,7 @@
-use super::{OutputDir, SETTLE_FRAMES, ShotStep, capture_to, place_player};
+use super::{
+    OutputDir, SETTLE_FRAMES, capture_to, place_player,
+    runner::{DriverSystems, track},
+};
 use crate::{
     camera::Orbit,
     content::Areas,
@@ -73,8 +76,9 @@ const ESCAPE_SPOT: Vec3 = Vec3::new(INTERIOR_EXIT_LOCAL.x, 3.0, INTERIOR_EXIT_LO
 /// Escape-route look point in Worm Nest local metres.
 const ESCAPE_TARGET: Vec3 = Vec3::new(INTERIOR_EXIT_LOCAL.x, 1.2, INTERIOR_EXIT_LOCAL.z);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Step {
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    WaitPlaying,
     Settle { index: usize, remaining: u8 },
     WaitCapture { index: usize, entity: Entity },
     WaitDescend,
@@ -86,9 +90,15 @@ pub(super) enum Step {
     WaitEscapeCapture(Entity),
 }
 
+/// Installs the Worm Nest driver and its typed progress.
+pub(super) fn install(app: &mut App) {
+    track(app, Step::WaitPlaying);
+    app.add_systems(PreUpdate, drive.in_set(DriverSystems::PlayingInput));
+}
+
 #[derive(SystemParam)]
-pub(super) struct WormNestShotDrive<'w, 's> {
-    step: ResMut<'w, ShotStep>,
+struct WormNestShotDrive<'w, 's> {
+    step: ResMut<'w, Step>,
     keys: ResMut<'w, ButtonInput<KeyCode>>,
     orbit: ResMut<'w, Orbit>,
     spatial: SpatialQuery<'w, 's>,
@@ -114,43 +124,39 @@ pub(super) struct WormNestShotDrive<'w, 's> {
     exit: MessageWriter<'w, AppExit>,
 }
 
-pub(super) fn drive(mut drive: WormNestShotDrive) {
+fn drive(mut drive: WormNestShotDrive) {
     let filter = SpatialQueryFilter::from_excluded_entities([drive.player.0]);
     match *drive.step {
-        ShotStep::WaitPlaying => {
+        Step::WaitPlaying => {
             drive.keys.release(KeyCode::Enter);
             place_shot(&mut drive, &filter, 0);
-            *drive.step = ShotStep::WormNest(Step::Settle {
+            *drive.step = Step::Settle {
                 index: 0,
                 remaining: SETTLE_FRAMES,
-            });
+            };
         }
-        ShotStep::WormNest(Step::Settle { index, remaining }) if remaining > 0 => {
-            *drive.step = ShotStep::WormNest(Step::Settle {
+        Step::Settle { index, remaining } if remaining > 0 => {
+            *drive.step = Step::Settle {
                 index,
                 remaining: remaining - 1,
-            });
+            };
         }
-        ShotStep::WormNest(Step::Settle {
+        Step::Settle {
             index,
             remaining: 0,
-        }) => {
+        } => {
             let entity = capture_to(&mut drive.commands, &drive.out_dir.0, SHOTS[index].0);
-            *drive.step = ShotStep::WormNest(Step::WaitCapture { index, entity });
+            *drive.step = Step::WaitCapture { index, entity };
         }
-        ShotStep::WormNest(Step::WaitCapture { index, entity })
-            if drive.captures.get(entity).is_err() =>
-        {
+        Step::WaitCapture { index, entity } if drive.captures.get(entity).is_err() => {
             advance_after_room(&mut drive, &filter, index);
         }
-        ShotStep::WormNest(Step::WaitDescend)
-            if drive.player.1.area == AreaId::WormNest && drive.player.1.grounded =>
-        {
+        Step::WaitDescend if drive.player.1.area == AreaId::WormNest && drive.player.1.grounded => {
             place_shot(&mut drive, &filter, 1);
-            *drive.step = ShotStep::WormNest(Step::Settle {
+            *drive.step = Step::Settle {
                 index: 1,
                 remaining: SETTLE_FRAMES,
-            });
+            };
         }
         _ => drive_quest_and_escape(&mut drive, &filter),
     }
@@ -166,41 +172,39 @@ fn advance_after_room(drive: &mut WormNestShotDrive, filter: &SpatialQueryFilter
             })
             .expect("the Nivalis Basin cove has its entrance");
         drive.commands.trigger(UseDungeonTarget(entrance));
-        *drive.step = ShotStep::WormNest(Step::WaitDescend);
+        *drive.step = Step::WaitDescend;
     } else if index + 1 < SHOTS.len() {
         let next = index + 1;
         place_shot(drive, filter, next);
-        *drive.step = ShotStep::WormNest(Step::Settle {
+        *drive.step = Step::Settle {
             index: next,
             remaining: SETTLE_FRAMES,
-        });
+        };
     } else {
         drive.keys.press(KeyCode::Tab);
-        *drive.step = ShotStep::WormNest(Step::OpenQuestLog);
+        *drive.step = Step::OpenQuestLog;
     }
 }
 
 fn drive_quest_and_escape(drive: &mut WormNestShotDrive, filter: &SpatialQueryFilter) {
     match *drive.step {
-        ShotStep::WormNest(Step::OpenQuestLog) => open_and_select_worm_nest_quest(drive),
-        ShotStep::WormNest(Step::SettleQuestLog(remaining)) if remaining > 0 => {
-            *drive.step = ShotStep::WormNest(Step::SettleQuestLog(remaining - 1));
+        Step::OpenQuestLog => open_and_select_worm_nest_quest(drive),
+        Step::SettleQuestLog(remaining) if remaining > 0 => {
+            *drive.step = Step::SettleQuestLog(remaining - 1);
         }
-        ShotStep::WormNest(Step::SettleQuestLog(0)) => {
+        Step::SettleQuestLog(0) => {
             let entity = capture_to(
                 &mut drive.commands,
                 &drive.out_dir.0,
                 "worm-nest-quest-log.png",
             );
-            *drive.step = ShotStep::WormNest(Step::WaitQuestLogCapture(entity));
+            *drive.step = Step::WaitQuestLogCapture(entity);
         }
-        ShotStep::WormNest(Step::WaitQuestLogCapture(entity))
-            if drive.captures.get(entity).is_err() =>
-        {
+        Step::WaitQuestLogCapture(entity) if drive.captures.get(entity).is_err() => {
             drive.keys.press(KeyCode::Tab);
-            *drive.step = ShotStep::WormNest(Step::CloseQuestLog);
+            *drive.step = Step::CloseQuestLog;
         }
-        ShotStep::WormNest(Step::CloseQuestLog) => {
+        Step::CloseQuestLog => {
             drive.keys.release(KeyCode::Tab);
             if !drive.menu.is_open() {
                 let spot = crate::content::world_point(&drive.areas, AreaId::WormNest, ESCAPE_SPOT);
@@ -220,23 +224,21 @@ fn drive_quest_and_escape(drive: &mut WormNestShotDrive, filter: &SpatialQueryFi
                     0.12,
                     3.4,
                 );
-                *drive.step = ShotStep::WormNest(Step::SettleEscape(SETTLE_FRAMES));
+                *drive.step = Step::SettleEscape(SETTLE_FRAMES);
             }
         }
-        ShotStep::WormNest(Step::SettleEscape(remaining)) if remaining > 0 => {
-            *drive.step = ShotStep::WormNest(Step::SettleEscape(remaining - 1));
+        Step::SettleEscape(remaining) if remaining > 0 => {
+            *drive.step = Step::SettleEscape(remaining - 1);
         }
-        ShotStep::WormNest(Step::SettleEscape(0)) => {
+        Step::SettleEscape(0) => {
             let entity = capture_to(
                 &mut drive.commands,
                 &drive.out_dir.0,
                 "worm-nest-escape-route.png",
             );
-            *drive.step = ShotStep::WormNest(Step::WaitEscapeCapture(entity));
+            *drive.step = Step::WaitEscapeCapture(entity);
         }
-        ShotStep::WormNest(Step::WaitEscapeCapture(entity))
-            if drive.captures.get(entity).is_err() =>
-        {
+        Step::WaitEscapeCapture(entity) if drive.captures.get(entity).is_err() => {
             drive.exit.write(AppExit::Success);
         }
         _ => {}
@@ -259,7 +261,7 @@ fn open_and_select_worm_nest_quest(drive: &mut WormNestShotDrive) {
         return;
     }
     if drive.selection.selected() == Some(WORM_NEST) {
-        *drive.step = ShotStep::WormNest(Step::SettleQuestLog(SETTLE_FRAMES));
+        *drive.step = Step::SettleQuestLog(SETTLE_FRAMES);
     }
 }
 
