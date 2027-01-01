@@ -21,8 +21,8 @@ These need a small mechanic first.
 | --- | --- |
 | Actions a mechanic confirms: the beacon core, relay hatch and gate, broodmother, waystones, drill movement, caravan arrival, resting | Each is the output of a bespoke mechanic with its own restoration rules |
 | `HitQuestAction` | Deliberately closed, so a hit reaction cannot write arbitrary journal state |
-| `NoticeId` | The closed set of notice texts stays typed in Rust; the inn bed's choice among its notices is authored data (see [Authoring content](content_authoring.md)) |
 | Caravan convoy: villager seats, paths and homes, and the auditor's walk-in | One-off set piece; a second convoy would justify a catalog |
+| `NoticeId` constants and the dialogue catalog's required notices | Validation that each mechanic has the notice it raises; the text and the inn bed's choice among notices are authored data (see [Authoring content](content_authoring.md)) |
 | `NpcId` constants and the NPC catalog's required hooks | Validation that each mechanic has the person it needs |
 | Spawning the caravan, Nemi and the auditor | They arrive, greet or move by their own mechanics |
 | The auditor arrival camera shot, Nemi's opening greeting and the beacon-core notices | Bespoke readers of fact expectation versus history (`ExpectsFact`/`HasFact` on `spoke_to_auditor` and `talked_to_nemi`): pending and recorded are different timing questions the catalog does not compose, while the facts themselves are authored data |

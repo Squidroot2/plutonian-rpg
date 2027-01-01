@@ -122,9 +122,9 @@ const FAULTS: &[Fault] = &[
                 when: [CanStartOnFact(quest: "lost_road", fact: "accepted_waystone_repair")],
             )])],
             notices: [
-                (id: waystone_housing_empty, text: "Notice."),
-                (id: waystone_scrap_full, text: "Notice."),
-                (id: ilo_count_book, text: "Notice."),
+                (id: "waystone_housing_empty", text: "Notice."),
+                (id: "waystone_scrap_full", text: "Notice."),
+                (id: "ilo_count_book", text: "Notice."),
             ],
         )"#,
         ),
