@@ -237,6 +237,9 @@ jobs:
           ruff check scripts/
           ruff format --check scripts/
 
+      - name: Test save tooling
+        run: python3 -m unittest discover -s scripts/saves -p 'test_*.py'
+
       - name: Test release policy
         run: python3 -m unittest discover -s scripts/release -p 'test_*.py'
 
