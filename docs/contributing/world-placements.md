@@ -2,8 +2,10 @@
 
 Edit the [world placement catalog](../../data/world/catalog.placement.ron).
 Give a pickup or encounter a stable ID in its own namespace,
-choose the Area and supply its world position in meters.
-These placement positions are already in world space,
+choose the Area and supply its position in meters.
+A pickup's `position_local` is relative to its Area's `origin`,
+and its height is only where the ground probe starts.
+Other placement positions in this catalog are already in world space,
 so the Area's `origin` is not added to them.
 Beds, stations, point lights, transition mouth anchors, and destination landing
 probes in the Area catalog instead use local metres relative to their Area's origin.
@@ -11,7 +13,7 @@ See the [Area guide](adding-an-area.md) for an example of the conversion.
 For example, a new entry in `pickups` can look like this:
 
 ```ron
-(id: "ridge_supply", area: "nivalis_basin", position: (-12.5, 2.0, 30.0),
+(id: "ridge_supply", area: "nivalis_basin", position_local: (-12.5, 2.0, 30.0),
  stack: (item: "battery", quantity: 1)),
 ```
 

@@ -6,7 +6,7 @@ use crate::{
     GameState,
     attributes::{AttributeId, AttributeRanks},
     combat::Dead,
-    content::{CollectedPickups, ContentId, Items, PlacedPickup, Placements, Powers},
+    content::{Areas, CollectedPickups, ContentId, Items, PlacedPickup, Placements, Powers},
     equipment::Equipment,
     loading::{GameAssets, PendingScene, scene_ready},
     player::Player,
@@ -241,6 +241,7 @@ fn spawn_loot(
     run: Res<RunSave>,
     placements: Res<Placements>,
     collected: Res<CollectedPickups>,
+    areas: Res<Areas>,
 ) {
     if *layout == WorldLayout::Campaign {
         spawn_authored_pickups(
@@ -249,6 +250,7 @@ fn spawn_loot(
             &gltfs,
             &items,
             &placements,
+            &areas,
             &collected,
             event.area,
         );
@@ -263,7 +265,7 @@ fn spawn_loot(
         let remaining: Vec<SavedPickup> = save
             .pickups()
             .iter()
-            .filter(|pickup| !superseded_by_authored(&placements, &collected, pickup))
+            .filter(|pickup| !superseded_by_authored(&placements, &areas, &collected, pickup))
             .cloned()
             .collect();
         spawn_saved_pickups_for_area(
@@ -301,16 +303,28 @@ fn spawn_loot(
 /// so only the horizontal position can agree.
 fn superseded_by_authored(
     placements: &Placements,
+    areas: &Areas,
     collected: &CollectedPickups,
     pickup: &SavedPickup,
 ) -> bool {
     placements.pickups().any(|entry| {
-        entry.area == pickup.area
-            && entry.stack.item == pickup.stack.item
-            && entry.position[0] == pickup.position[0]
-            && entry.position[2] == pickup.position[2]
-            && !collected.0.contains(&entry.id)
+        if entry.area != pickup.area
+            || entry.stack.item != pickup.stack.item
+            || collected.0.contains(&entry.id)
+        {
+            return false;
+        }
+        let position = authored_position(areas, entry);
+        position.x == pickup.position[0] && position.z == pickup.position[2]
     })
+}
+
+/// The world position of an authored pickup, before grounding.
+fn authored_position(areas: &Areas, placement: &crate::content::PickupPlacement) -> Vec3 {
+    placement
+        .position_world(areas)
+        .expect("pickup positions are validated against their Areas at boot")
+        .into()
 }
 
 fn spawn_authored_pickups(
@@ -319,6 +333,7 @@ fn spawn_authored_pickups(
     gltfs: &Assets<Gltf>,
     items: &Items,
     placements: &Placements,
+    areas: &Areas,
     collected: &CollectedPickups,
     area: AreaId,
 ) {
@@ -332,7 +347,7 @@ fn spawn_authored_pickups(
             assets,
             gltfs,
             placement,
-            placement.position.into(),
+            authored_position(areas, placement),
         );
         commands.entity(entity).insert(NeedsPickupGrounding);
     }
@@ -498,6 +513,7 @@ pub(crate) fn renew_pickups(
     assets: Res<GameAssets>,
     gltfs: Res<Assets<Gltf>>,
     placements: Res<Placements>,
+    areas: Res<Areas>,
     mut collected: ResMut<CollectedPickups>,
     spatial: SpatialQuery,
 ) {
@@ -510,7 +526,7 @@ pub(crate) fn renew_pickups(
         }
         let position = ground_position(
             &spatial,
-            placement.position.into(),
+            authored_position(&areas, placement),
             &SpatialQueryFilter::default(),
         );
         spawn_placed_pickup(&items, &mut commands, &assets, &gltfs, placement, position);
@@ -965,33 +981,49 @@ mod tests {
     fn authored_pickups_supersede_saved_loose_copies_at_the_same_ground_position() {
         use crate::save::SavedPickup as Saved;
         let placements = crate::content::test_placements();
+        let areas = crate::content::test_areas();
         let authored = placements
             .pickups()
-            .find(|entry| entry.stack.item == ItemKind::ReinforcedArmor)
-            .expect("the reinforced armor is authored");
+            .find(|entry| entry.area == AreaId::OldRelay)
+            .expect("a pickup is authored in a translated Area");
+        let [x, y, z] = authored.position_world(&areas).expect("shipped position");
         let saved = Saved {
             stack: authored.stack,
             area: authored.area,
-            position: [authored.position[0], 0.75, authored.position[2]],
+            position: [x, y + 0.75, z],
         };
         let collected = CollectedPickups::default();
-        assert!(superseded_by_authored(placements, &collected, &saved));
+        assert!(superseded_by_authored(
+            placements, &areas, &collected, &saved
+        ));
 
         let mut gathered = CollectedPickups::default();
         gathered.0.insert(authored.id);
         assert!(
-            !superseded_by_authored(placements, &gathered, &saved),
+            !superseded_by_authored(placements, &areas, &gathered, &saved),
             "a collected authored pickup must not supersede a dropped copy"
         );
 
         let dropped_elsewhere = Saved {
-            position: [authored.position[0] + 1.0, 0.75, authored.position[2]],
+            position: [x + 1.0, y, z],
+            ..saved.clone()
+        };
+        assert!(!superseded_by_authored(
+            placements,
+            &areas,
+            &collected,
+            &dropped_elsewhere
+        ));
+
+        let other_area = Saved {
+            area: AreaId::NivalisBasin,
             ..saved
         };
         assert!(!superseded_by_authored(
             placements,
+            &areas,
             &collected,
-            &dropped_elsewhere
+            &other_area
         ));
     }
 
@@ -1107,8 +1139,8 @@ mod tests {
                     (chest: Gear, stacks: []),
                 ],
                 pickups: [
-                    (id: "renew_frost", area: "nivalis_basin", position: (2.0, 1.0, 0.0), stack: (item: "frost_crystal", quantity: 1), renews: true),
-                    (id: "renew_cord", area: "nivalis_basin", position: (6.0, 1.0, 0.0), stack: (item: "basalt_cord", quantity: 1), renews: true),
+                    (id: "renew_frost", area: "nivalis_basin", position_local: (2.0, 1.0, 0.0), stack: (item: "frost_crystal", quantity: 1), renews: true),
+                    (id: "renew_cord", area: "nivalis_basin", position_local: (6.0, 1.0, 0.0), stack: (item: "basalt_cord", quantity: 1), renews: true),
                 ],
                 encounters: [],
             )"#,
