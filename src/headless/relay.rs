@@ -462,27 +462,48 @@ fn service_gate_passage(app: &mut App) -> Option<Entity> {
 
 fn assert_relay_notes_and_pickups(app: &mut App) {
     let expected_notes = [
-        ("old_relay_airlock_slate", Vec3::new(1.0, -0.045, 0.0)),
-        ("old_relay_watch_ledger", Vec3::new(1.1, -0.045, 0.0)),
-        ("old_relay_maintenance_log", Vec3::new(1.1, -0.045, 0.0)),
-        ("old_relay_calibration_note", Vec3::new(0.0, -0.045, 1.2)),
+        (
+            "old_relay_airlock_slate",
+            NoticeId::new("old_relay_airlock_slate"),
+            Vec3::new(1.0, -0.045, 0.0),
+        ),
+        (
+            "old_relay_watch_ledger",
+            NoticeId::new("old_relay_watch_ledger"),
+            Vec3::new(1.1, -0.045, 0.0),
+        ),
+        (
+            "old_relay_maintenance_log",
+            NoticeId::new("old_relay_maintenance_log"),
+            Vec3::new(1.1, -0.045, 0.0),
+        ),
+        (
+            "old_relay_calibration_note",
+            NoticeId::new("old_relay_calibration_note"),
+            Vec3::new(0.0, -0.045, 1.2),
+        ),
     ];
-    for (site_name, approach_offset) in expected_notes {
+    for (site_name, expected_notice, approach_offset) in expected_notes {
         let site_id = ContentId::new(site_name);
-        let (note_entity, notice, anchor) = {
+        let matches: Vec<_> = {
             let world = app.world_mut();
             world
                 .query::<(Entity, &crate::interaction::ReadableNotice, &Transform)>()
                 .iter(world)
-                .find_map(|(entity, site, pose)| {
-                    (site.area == AreaId::OldRelay && site.id == site_id).then_some((
-                        entity,
-                        site.notice,
-                        pose.translation,
-                    ))
-                })
-                .unwrap_or_else(|| panic!("Old Relay note {site_id:?} must spawn"))
+                .filter(|(_, site, _)| site.area == AreaId::OldRelay && site.id == site_id)
+                .map(|(entity, site, pose)| (entity, site.notice, pose.translation))
+                .collect()
         };
+        assert_eq!(
+            matches.len(),
+            1,
+            "Old Relay note {site_id:?} must spawn exactly once"
+        );
+        let (note_entity, notice, anchor) = matches[0];
+        assert_eq!(
+            notice, expected_notice,
+            "Old Relay site {site_id:?} must reference its intended notice"
+        );
         let approach = anchor + approach_offset;
         place_player(app, approach);
         assert_eq!(
@@ -491,7 +512,7 @@ fn assert_relay_notes_and_pickups(app: &mut App) {
             "expected readable note {site_id:?} to be selectable from {approach}"
         );
         tap_key(app, KeyCode::KeyE, "e");
-        assert_notice(app.world(), notice);
+        assert_notice(app.world(), expected_notice);
         tap_key(app, KeyCode::Escape, "");
         step_until(app, 60, |world| !world.resource::<Dialogue>().is_open());
     }

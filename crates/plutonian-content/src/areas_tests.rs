@@ -1303,23 +1303,26 @@ fn station_sites_default_empty_and_reject_invalid_records_with_context() {
 fn readable_notice_sites_allow_reuse_and_reject_invalid_records() {
     let base = shipped();
     for area in &base.areas {
-        if area.id == AreaId::NivalisBasin {
-            assert_eq!(
-                area.readable_notices.len(),
-                1,
-                "the shipped Basin carries Ilo's count book"
-            );
-            assert_eq!(
-                area.readable_notices[0].id,
-                ContentId::new("ilo_count_book")
-            );
-        } else {
-            assert!(
-                area.readable_notices.is_empty(),
-                "{} ships without readable sites",
-                area.id
-            );
-        }
+        let shipped: &[&str] = match area.id {
+            AreaId::NivalisBasin => &["ilo_count_book"],
+            AreaId::OldRelay => &[
+                "old_relay_airlock_slate",
+                "old_relay_watch_ledger",
+                "old_relay_maintenance_log",
+                "old_relay_calibration_note",
+            ],
+            _ => &[],
+        };
+        let ids: Vec<_> = area
+            .readable_notices
+            .iter()
+            .map(|site| site.id.as_str())
+            .collect();
+        assert_eq!(
+            ids, shipped,
+            "{} ships its migrated readable sites",
+            area.id
+        );
     }
 
     let site = ReadableNoticeDefinition {
