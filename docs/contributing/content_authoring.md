@@ -67,6 +67,9 @@ Renaming a title or moving a definition to another module is safe.
 Changing a key retires the old identity, so update every reference with it
 and never reuse a retired key.
 Name a fact for what happened, such as `accepted_tovan_mycelium`.
+A readable site's key is local to its Area,
+while the notice it shows keeps its own catalog-wide key:
+see [adding a readable notice](#adding-a-readable-notice).
 
 ## Order
 
@@ -217,6 +220,125 @@ For example, this also opens the door once your quest is complete:
     applies: AuditorDoorOpen,
 ),
 ```
+
+## Adding a readable notice
+
+An ordinary readable at existing scenery,
+a sign, ledger or book the player reads and nothing else happens,
+is two data edits.
+There is no Rust hook, spawn table or `NoticeId` constant for it:
+shared code spawns every site an Area definition lists,
+and the shared interaction path shows the named notice.
+
+First, add the text to a dialogue module the manifest already lists.
+[`catalog.dialogue.ron`](../../data/dialogue/catalog.dialogue.ron) lists
+`campaign.dialogue.ron`, so no new module or manifest entry is needed:
+
+```ron
+notices: [
+    (id: "trail_warning_text", text: "Mind the ice."),
+]
+```
+
+Second, add the site to the owning Area's `readable_notices` in
+[`catalog.area.ron`](../../data/areas/catalog.area.ron),
+here the first list, Nivalis Basin:
+
+```ron
+(id: "trail_sign", name: "Trail sign", prompt: "Read the sign",
+    anchor_local: (9.7, -0.4, -1.7), notice: "trail_warning_text"),
+```
+
+This is the example exercised by
+[`a_new_note_authored_only_in_data_can_be_read`](../../src/headless/content.rs),
+which copies the shipped data, makes exactly these two edits,
+and reads the sign in the headless game.
+Try it the same way, in a copied data root (see [Validation](#validation)).
+
+The two keys are distinct on purpose.
+`trail_sign` identifies the placed site and is unique only within its Area:
+another Area may reuse the same site key for a different sign,
+and one notice text may serve many sites in one Area or several.
+`trail_warning_text` identifies the text and is unique across the dialogue catalog.
+Shipped sites often share one spelling for both (`ilo_count_book`),
+but nothing requires it.
+Validation rejects a second site with the same key in the same Area,
+naming the Area, the site and the `id` field.
+
+`anchor_local` is the exact interaction point in the Area's local metres,
+relative to its `origin`.
+Its height is the height of the readable surface itself,
+because the shared path measures reach from a point above the player's feet
+([`INTERACT_HEIGHT` and `INTERACT_RANGE`](../../crates/plutonian-game/src/interaction/interaction.rs))
+to that exact point, with no extra offset for readables.
+The prompt is offered only while the player is in the site's own Area,
+for the nearest candidate in reach whose line of sight is clear:
+the check casts from the player toward the anchor,
+so scenery between the player and the anchor suppresses the prompt
+even inside reach.
+Put the anchor on the face the player reads,
+with open standing room in front of it.
+
+The site is validated with the session catalogs when a session loads,
+spawned by shared code for each Campaign Area instance,
+removed with that instance when it is torn down,
+and rebuilt unchanged on re-entry and checkpoint restore.
+Reading changes nothing durable:
+no quest, fact or save record is written,
+so the same notice can be closed and read again at once.
+
+### When a Rust hook is still appropriate
+
+Add Rust only when the read does more than show text:
+its availability depends on game state,
+using it records a quest action or fact,
+it is skill-gated,
+or the fixture itself moves or changes state.
+The Relay survey log is the shipped counterexample.
+Its text, `old_relay_survey_log`, is ordinary dialogue data,
+but no Area record places it:
+the Relay mechanic owns the site,
+offers it only once the archive gate is open,
+and records `ReadSurveyLog` on use
+([`dungeon.rs`](../../crates/plutonian-game/src/dungeon.rs)).
+Turning it into a `readable_notices` record would lose both the gate and the credit,
+so only its text stays in data.
+A notice a mechanic raises or gates keeps a Rust `NoticeId` constant
+that the catalog must supply;
+an ordinary readable's text needs none.
+
+### When the notice key is wrong
+
+A site that refers to missing text and a malformed dialogue definition
+fail in different files, at different stages.
+
+If the site's `notice` names a key no listed module defines,
+both files still parse and the dialogue catalog validates on its own;
+the Area reference check then fails, owned by the Area file.
+Change just the target above to `no_such_notice` in a copied data root
+and the validator reports:
+
+```text
+areas/catalog.area.ron: Area nivalis_basin: readable_notices trail_sign: notice: unknown notice no_such_notice
+```
+
+In the game this is a session-load failure:
+the boot catalogs are already published,
+and the loader prefixes the same message with `Invalid session catalog:`.
+Fix the site's `notice` key, or add the missing text.
+
+A malformed notice definition fails earlier, while the dialogue catalog
+assembles, and names the module that wrote the line.
+Blank text, for example, reports:
+
+```text
+dialogue/campaign.dialogue.ron: Blank text for notices/trail_warning_text
+```
+
+A duplicate notice ID reports both modules that define it.
+No Area reference is checked until the dialogue catalog itself is valid,
+so correcting the site's key cannot fix these:
+fix the dialogue module that authored the line.
 
 ## Cross-references and conditions
 
