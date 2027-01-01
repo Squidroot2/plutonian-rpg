@@ -1,5 +1,8 @@
 //! Loading a golden JSON fixture through the screenshot run's isolated save slot.
-use super::{ShotStep, fail};
+use super::{
+    fail,
+    startup::{Progress, Startup},
+};
 use crate::{
     GameState,
     content::SaveCatalogResources,
@@ -80,17 +83,20 @@ pub(super) struct StartFromCheckpoint(pub(super) PathBuf);
 pub(super) fn load_from_title(
     fixture: Res<StartFromCheckpoint>,
     mut loader: CheckpointLoader,
-    mut step: ResMut<ShotStep>,
+    mut startup: ResMut<Startup>,
     mut exit: MessageWriter<AppExit>,
 ) {
-    if *step != ShotStep::TitleReady {
+    if startup.progress != Progress::LoadCheckpoint {
         return;
     }
-    match loader.load() {
-        Ok(_) => *step = ShotStep::WaitPlaying,
-        Err(error) => fail(
-            &mut exit,
-            format_args!("Could not load {}: {error}", fixture.0.display()),
-        ),
-    }
+    startup.progress = match loader.load() {
+        Ok(_) => Progress::AwaitPlaying,
+        Err(error) => {
+            fail(
+                &mut exit,
+                format_args!("Could not load {}: {error}", fixture.0.display()),
+            );
+            Progress::Failed
+        }
+    };
 }

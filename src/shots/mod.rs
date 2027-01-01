@@ -22,6 +22,7 @@ mod settings;
 mod shots;
 mod sleep_allocation;
 mod staging;
+mod startup;
 mod swatches;
 mod trapper_ridge;
 mod worm_nest;
