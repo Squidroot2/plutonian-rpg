@@ -1,4 +1,7 @@
-use super::{OutputDir, SETTLE_FRAMES, ShotStep, capture_to, place_player};
+use super::{
+    OutputDir, SETTLE_FRAMES, ShotStep, WORM_NEST_SURFACE_DISTANCE, WORM_NEST_SURFACE_PITCH,
+    WORM_NEST_SURFACE_SPOT, WORM_NEST_SURFACE_TARGET, capture_to, place_player,
+};
 use crate::{
     camera::Orbit,
     content::Areas,
@@ -12,8 +15,7 @@ use crate::{
     world::AreaId,
     worm_nest::{
         BROODMOTHER_ANCHOR_LOCAL, GALLERY_CENTER_LOCAL, INTERIOR_EXIT_LOCAL,
-        INTERIOR_LANDING_LOCAL, REVEAL_POINT_LOCAL, SURFACE_ENTRANCE, SURFACE_RETURN_LEDGE,
-        VAULTED_CAVERN_CENTER_LOCAL,
+        INTERIOR_LANDING_LOCAL, REVEAL_POINT_LOCAL, VAULTED_CAVERN_CENTER_LOCAL,
     },
 };
 use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
@@ -25,10 +27,10 @@ const SHOTS: [(&str, AreaId, Vec3, Vec3, f32, f32); 5] = [
     (
         "worm-nest-surface-entrance.png",
         AreaId::NivalisBasin,
-        Vec3::new(SURFACE_RETURN_LEDGE.x, 4.0, SURFACE_RETURN_LEDGE.z),
-        Vec3::new(SURFACE_ENTRANCE.x, 0.6, SURFACE_ENTRANCE.z),
-        0.28,
-        4.6,
+        WORM_NEST_SURFACE_SPOT,
+        WORM_NEST_SURFACE_TARGET,
+        WORM_NEST_SURFACE_PITCH,
+        WORM_NEST_SURFACE_DISTANCE,
     ),
     (
         "worm-nest-vestibule.png",

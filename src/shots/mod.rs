@@ -33,5 +33,7 @@ use capture::{FRAME_STEP, OutputDir, SETTLE_FRAMES, capture_to, fail};
 use catalog::ShotSuite;
 use legacy::ShotStep;
 use staging::{
-    COURTYARD_LOOK_TARGET, COURTYARD_SPOT, NEMI_APPROACH_SPOT, place_player, tent_bed_anchor,
+    COURTYARD_LOOK_TARGET, COURTYARD_SPOT, NEMI_APPROACH_SPOT, WORM_NEST_SURFACE_DISTANCE,
+    WORM_NEST_SURFACE_PITCH, WORM_NEST_SURFACE_SPOT, WORM_NEST_SURFACE_TARGET, place_player,
+    tent_bed_anchor,
 };

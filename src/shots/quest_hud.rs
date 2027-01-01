@@ -1,10 +1,13 @@
 use super::{
-    COURTYARD_LOOK_TARGET, COURTYARD_SPOT, OutputDir, SETTLE_FRAMES, capture_to, place_player,
+    COURTYARD_LOOK_TARGET, COURTYARD_SPOT, OutputDir, SETTLE_FRAMES, WORM_NEST_SURFACE_DISTANCE,
+    WORM_NEST_SURFACE_PITCH, WORM_NEST_SURFACE_SPOT, WORM_NEST_SURFACE_TARGET, capture_to, fail,
+    place_player,
     runner::{DriverSystems, track},
 };
 use crate::{
     camera::Orbit,
-    experience::ExperienceNotice,
+    content::ContentId,
+    experience::{DiscoveredLocations, ExperienceNotice},
     interaction::pointer_click,
     player::{Dodge, Player},
     player_menu::{MenuTab, PlayerMenu},
@@ -19,7 +22,6 @@ use crate::{
         settings::FpsPosition,
     },
     world::AreaId,
-    worm_nest::{SURFACE_ENTRANCE, SURFACE_RETURN_LEDGE},
 };
 use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
 use bevy::{
@@ -27,9 +29,12 @@ use bevy::{
 };
 
 const CAPTURE_FILE: &str = "tracked-quest-hud.png";
-/// Frames between seeding and capture: long enough for the camera, the
+const WORM_NEST_LOCATION: ContentId = ContentId::new("worm_nest");
+/// Frames between placement and capture: long enough for the camera, the
 /// repositioned FPS counter, and the quest HUD to settle, short enough to
-/// stay inside the experience notice window the seeding opens.
+/// stay inside whichever experience notice window is open at capture —
+/// the seeding's own, or the refreshed discovery notice's once the
+/// seeding banners have drained past the seeding window.
 const HUD_SETTLE_FRAMES: u8 = 12;
 
 /// Progress through the tracked quest HUD and Rest quest selection captures.
@@ -75,6 +80,7 @@ struct Drive<'w, 's> {
             &'static mut Player,
             &'static mut Dodge,
             &'static mut Transform,
+            &'static DiscoveredLocations,
         ),
     >,
     captures: Query<'w, 's, (), With<Screenshot>>,
@@ -98,7 +104,20 @@ fn drive(mut drive: Drive) {
                 // The seeding banners outlast the notice the seeding
                 // opened. Rediscovering the Worm Nest through the
                 // ordinary discovery award reopens a notice window
-                // with no banners left to wait out.
+                // with no banners left to wait out. The award only
+                // fires on first discovery, so once the location is
+                // recorded a lapsed notice cannot be reopened: fail
+                // here rather than wait in `WaitNotice` for a notice
+                // that can never arrive.
+                if drive.player.4.0.contains(&WORM_NEST_LOCATION) {
+                    fail(
+                        &mut drive.exit,
+                        format_args!(
+                            "Quest HUD capture needs an XP notice, but the Worm Nest discovery refresh already fired and its notice expired"
+                        ),
+                    );
+                    return;
+                }
                 refresh_notice(&mut drive);
                 *drive.step = Step::WaitNotice;
             } else {
@@ -158,7 +177,7 @@ fn drive(mut drive: Drive) {
 /// Stand the player in the Nivalis courtyard, framing the beacon.
 fn place_courtyard(drive: &mut Drive) {
     let filter = SpatialQueryFilter::from_excluded_entities([drive.player.0]);
-    let (_, player, dodge, transform) = &mut *drive.player;
+    let (_, player, dodge, transform, _) = &mut *drive.player;
     place_player(
         &drive.spatial,
         &filter,
@@ -180,7 +199,7 @@ fn place_courtyard(drive: &mut Drive) {
 /// a notice without starting another quest banner.
 fn refresh_notice(drive: &mut Drive) {
     let filter = SpatialQueryFilter::from_excluded_entities([drive.player.0]);
-    let (_, player, dodge, transform) = &mut *drive.player;
+    let (_, player, dodge, transform, _) = &mut *drive.player;
     place_player(
         &drive.spatial,
         &filter,
@@ -189,10 +208,10 @@ fn refresh_notice(drive: &mut Drive) {
         transform,
         &mut drive.orbit,
         AreaId::NivalisBasin,
-        Vec3::new(SURFACE_RETURN_LEDGE.x, 4.0, SURFACE_RETURN_LEDGE.z),
-        Vec3::new(SURFACE_ENTRANCE.x, 0.6, SURFACE_ENTRANCE.z),
-        0.28,
-        4.6,
+        WORM_NEST_SURFACE_SPOT,
+        WORM_NEST_SURFACE_TARGET,
+        WORM_NEST_SURFACE_PITCH,
+        WORM_NEST_SURFACE_DISTANCE,
     );
 }
 
@@ -205,7 +224,7 @@ fn seed(drive: &mut Drive) {
     place_courtyard(drive);
     *drive.fps = FpsPosition::TopRight;
     let journal = drive.journal.bypass_change_detection();
-    journal.sync_discovered_locations([crate::content::ContentId::new("worm_nest")]);
+    journal.sync_discovered_locations([WORM_NEST_LOCATION]);
     journal
         .record_declared_fact(&drive.facts, crate::quest::TALKED_TO_NEMI)
         .expect("shipped fact");
