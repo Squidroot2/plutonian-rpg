@@ -13,8 +13,7 @@ use crate::{
     camera::Orbit,
     clan::HUNTING_CAMP_GROUP,
     clara_abbey::{
-        CAMP_LOCAL, CAMP_NOTE_LOCAL, HALL_LOCAL, PASS_EXIT_LOCAL, PASS_LANDING_LOCAL, PASS_MOUTH,
-        PASS_RETURN,
+        CAMP_LOCAL, HALL_LOCAL, PASS_EXIT_LOCAL, PASS_LANDING_LOCAL, PASS_MOUTH, PASS_RETURN,
     },
     combat::Uumma,
     content::{BackgroundId, ContentId, ItemKind, NpcId, Powers, ROBE_WEAVE_MATERIAL},
@@ -454,16 +453,22 @@ fn the_clan_camp_opens_with_confrontation_and_persists_alarm_and_deaths() {
     }
 
     // The readable hunting note is present and opens its catalog text.
-    let note_pos = area_point(app.world(), AreaId::ClaraAbbey, CAMP_NOTE_LOCAL);
-    let note = app
+    let site_id = ContentId::new("clan_hunting_note");
+    let (note, notice, anchor) = app
         .world_mut()
-        .query::<(Entity, &ReadableNotice)>()
+        .query::<(Entity, &ReadableNotice, &Transform)>()
         .iter(app.world())
-        .find_map(|(entity, notice)| (notice.notice == NoticeId::ClanHuntingNote).then_some(entity))
+        .find_map(|(entity, site, pose)| {
+            (site.area == AreaId::ClaraAbbey && site.id == site_id).then_some((
+                entity,
+                site.notice,
+                pose.translation,
+            ))
+        })
         .expect("Clan hunting note spawned");
     place_player(
         &mut app,
-        note_pos + Vec3::new(0.0, PLAYER_GROUND_OFFSET + 0.05, -1.2),
+        anchor + Vec3::new(0.0, PLAYER_GROUND_OFFSET + 0.05, -1.2),
     );
     app.world_mut().resource_mut::<Orbit>().yaw = std::f32::consts::PI;
     app.update();
@@ -474,7 +479,7 @@ fn the_clan_camp_opens_with_confrontation_and_persists_alarm_and_deaths() {
     tap_key(&mut app, KeyCode::KeyE, "e");
     assert_eq!(
         app.world().resource::<Dialogue>().text(),
-        Some(crate::dialogue::test_catalog().notice_text(NoticeId::ClanHuntingNote))
+        Some(crate::dialogue::test_catalog().notice_text(notice))
     );
     tap_key(&mut app, KeyCode::Escape, "");
 
@@ -1748,15 +1753,24 @@ fn quest_directions(app: &App, quest_id: &str) -> String {
 
 fn read_all_fellow_field_notes(app: &mut App) {
     let catalog = crate::dialogue::test_catalog();
-    for &(local, _label, notice) in crate::clara_abbey::FELLOW_FIELD_NOTES {
-        let entity = app
+    for name in ["fellow_first_note", "fellow_shelf_note", "fellow_last_note"] {
+        let site_id = ContentId::new(name);
+        let (entity, notice, anchor) = app
             .world_mut()
-            .query::<(Entity, &ReadableNotice)>()
+            .query::<(Entity, &ReadableNotice, &Transform)>()
             .iter(app.world())
-            .find_map(|(entity, item)| (item.notice == notice).then_some(entity))
-            .unwrap_or_else(|| panic!("field note {notice:?} spawned"));
-        let pos = area_point(app.world(), AreaId::ClaraAbbey, local);
-        place_player(app, pos + Vec3::new(0.0, PLAYER_GROUND_OFFSET + 0.05, -0.9));
+            .find_map(|(entity, site, pose)| {
+                (site.area == AreaId::ClaraAbbey && site.id == site_id).then_some((
+                    entity,
+                    site.notice,
+                    pose.translation,
+                ))
+            })
+            .unwrap_or_else(|| panic!("field note {site_id:?} spawned"));
+        place_player(
+            app,
+            anchor + Vec3::new(0.0, PLAYER_GROUND_OFFSET + 0.05, -0.9),
+        );
         app.world_mut().resource_mut::<Orbit>().yaw = std::f32::consts::PI;
         app.update();
         assert_eq!(
