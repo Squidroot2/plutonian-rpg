@@ -33,6 +33,11 @@ requires only catalog edits rather than per-topic Rust handlers.
 Rust owns the reusable vocabulary of conditions and effects in `crates/plutonian-content/src/dialogue_rules.rs`,
 where the game and the validator share its static checks.
 The game evaluates and applies it in `crates/plutonian-game/src/dialogue/rules.rs`.
+Shared predicates are validated in `crates/plutonian-content/src/quest_predicate.rs`
+and evaluated in `crates/plutonian-game/src/quest/predicate.rs`.
+The conversation systems in `crates/plutonian-game/src/dialogue/dialogue.rs`
+gather the live inputs the remaining conditions read.
+The [authoring guide](../contributing/content_authoring.md#worked-examples) shows examples.
 Conditions inspect quest state, recorded actions, remembered events, narrative facts,
 inventory, known Powers, Order rank, background,
 trade access, and outpost hostility.

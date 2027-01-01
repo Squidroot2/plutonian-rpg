@@ -382,6 +382,86 @@ so a change since the prompt was offered is honored.
 Limit changes to this bed;
 other beds stay open unless a mechanic refuses them in Rust.
 
+## Worked examples
+
+Each of these is taken from, or a small variation on, a shipped catalog.
+
+A **fresh greeting** advances only while the quest waits for it,
+and **remembered history** credits one made earlier.
+*Greet the Caravan* lists both on the same objective:
+
+```ron
+transitions: [
+    (when: Event(Greeted("isera")), to: Objective("greet_vey")),
+    (when: Predicate(Remembered(Greeted("isera"))), to: Objective("greet_vey"), credit_early: true),
+]
+```
+
+A **fact-based start** pairs a quest's `starts_when` with a topic that records the fact:
+
+```ron
+// quest
+starts_when: [Predicate(HasFact("accepted_waystone_repair"))],
+// topic
+when: [CanStartOnFact(quest: "waystone_repair", fact: "accepted_waystone_repair")],
+```
+
+An **earned defeat goal** names placements,
+and a **read of it** names the quest and objective that earn the credit:
+
+```ron
+// quest objective
+(when: Defeated(placements: ["cave_first_west_hushcap", "cave_first_east_hushcap"], window: FromQuestStart), to: Objective("report_hushcaps"), credit_early: true)
+// conversation
+when: [Predicate(Defeated(quest: "contain_the_hushcaps", objective: "defeat_hushcaps"))],
+```
+
+The read never earns credit of its own,
+so it stays false until the owning requirement is satisfied.
+
+**Mixed dialogue eligibility** combines journal checks with checks of the conversation:
+
+```ron
+when: [
+    Predicate(Not(HasFact("mentioned_ilos_lantern"))),
+    HasItem(item: "ilos_lantern", count: 1),
+]
+```
+
+A **direct world predicate** has no `Predicate` wrapper:
+
+```ron
+(id: "ilo_rounds_after_waystone_repair", when: QuestCompleted("waystone_repair"), applies: NpcRoute(npc: "ilo", route: "ilo_waystone_rounds"))
+```
+
+## When progress happens
+
+**History and fresh triggers.**
+`Record(Name)` and `Emit(Greeted("npc"))` add to history and then fire the matching fresh trigger,
+`Action(Name)` or `Event(...)`, for quests waiting on it at that moment.
+A quest that starts or reaches that objective later can read the history
+through `Predicate(Occurred(...))` or `Predicate(Remembered(...))`,
+but the fresh trigger is never replayed.
+
+**Early credit.**
+A `credit_early: true` transition whose history already holds
+marks a later objective done before it becomes current.
+The quest still walks its objectives in order,
+and completion XP is paid once, when the quest completes.
+
+**Effect ordering.**
+The outcome is chosen, and every item move checked, before any effect applies.
+The effects then apply in authored order,
+and each recorded action, event or fact settles quests before the next effect runs.
+A quest that starts and completes within one outcome announces only its completion.
+
+**Restoring a checkpoint.**
+The saved journal is rebuilt, not replayed:
+no fresh trigger fires, no effect runs, no XP is paid and no banner is queued.
+Guard hostility, NPC deaths, discovered Locations and `Always`-window defeats
+are reconciled from the world's surviving records,
+and world rules reapply from the restored journal.
+
 ## Effects
 
 An outcome's `effects` apply in order and all together, or not at all.
@@ -603,6 +683,40 @@ The rule's message names the record, field and bad value, not the file:
 `owned_by` adds the path.
 A split catalog's rule names the defining module itself and takes no wrapper.
 A rule that needs another catalog adds it to the stage's borrowed inputs.
+
+### Adding a shared leaf
+
+A shared leaf is a question about quest state or history,
+usable in quests, dialogue, world rules and the inn bed.
+
+1. Add the variant to `QuestPredicate` in
+   [`quest_predicate.rs`](../../crates/plutonian-content/src/quest_predicate.rs)
+   and check its references there.
+   This is the one place a shared question is validated.
+   If it reads durable history, add it to `is_history_leaf`.
+2. Answer it in `holds` in
+   [`quest/predicate.rs`](../../crates/plutonian-game/src/quest/predicate.rs),
+   the one place it is evaluated.
+3. If the journal does not hold the answer yet,
+   the owner of the new ECS input writes it to the journal
+   from [`quest/reactions.rs`](../../crates/plutonian-game/src/quest/reactions.rs),
+   and [`persistence.rs`](../../crates/plutonian-game/src/quest/journal/persistence.rs)
+   saves or reconciles it.
+
+### Adding a live guard
+
+A live guard asks about something the journal does not own,
+such as the backpack or the guard alarm,
+and is available to dialogue only.
+
+1. Add the variant to `DialogueCondition` in
+   [`dialogue_rules.rs`](../../crates/plutonian-content/src/dialogue_rules.rs)
+   and validate its references there.
+2. Answer it in `holds` in
+   [`dialogue/rules.rs`](../../crates/plutonian-game/src/dialogue/rules.rs).
+3. Pass any new input through `DialogueContextRef` and `DialogueContextMut` in
+   [`dialogue/dialogue.rs`](../../crates/plutonian-game/src/dialogue/dialogue.rs),
+   whose systems own the ECS reads.
 
 ### Adding a catalog
 
