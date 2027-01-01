@@ -32,33 +32,6 @@ pub const RELAY_LANDING_OFFSET: Vec3 = Vec3::new(0.0, 2.6, -2.65);
 pub const LANDING_CAMERA_PITCH: f32 = 0.22;
 const GATE_LIFT: f32 = 3.9;
 
-const RELAY_NOTES: [(&str, &str, NoticeId, Vec3); 4] = [
-    (
-        "Airlock duty slate",
-        "Read the airlock duty slate",
-        NoticeId::OldRelayAirlockSlate,
-        Vec3::new(-3.1, 0.95, -6.4),
-    ),
-    (
-        "Crew watch ledger",
-        "Read the crew watch ledger",
-        NoticeId::OldRelayWatchLedger,
-        Vec3::new(-16.1, -0.85, -23.3),
-    ),
-    (
-        "Substation maintenance log",
-        "Read the maintenance log",
-        NoticeId::OldRelayMaintenanceLog,
-        Vec3::new(20.2, -0.85, -33.8),
-    ),
-    (
-        "Archive calibration note",
-        "Read the calibration note",
-        NoticeId::OldRelayCalibrationNote,
-        Vec3::new(-10.4, -0.85, -59.0),
-    ),
-];
-
 /// The optional inspection on the sealed hatch: a qualified explorer can
 /// read the survey markings cut into its rim before using the hatch
 /// itself. The clue names no reward and records no quest progress, and
@@ -374,7 +347,6 @@ fn spawn_relay_fixtures(
     });
 
     spawn_relay_gates(commands, meshes, areas, gate, &alloy, &cyan, &amber);
-    spawn_relay_notes(commands, areas);
 
     commands.spawn((
         SessionEntity,
@@ -470,26 +442,6 @@ fn spawn_relay_gates(
                 }
             }
         });
-}
-
-fn spawn_relay_notes(commands: &mut Commands, areas: &Areas) {
-    for (name, label, notice, local) in RELAY_NOTES {
-        commands.spawn((
-            SessionEntity,
-            Name::new(name),
-            crate::interaction::ReadableNotice {
-                id: notice.id(),
-                area: AreaId::OldRelay,
-                label: label.into(),
-                notice,
-            },
-            Transform::from_translation(crate::content::world_point(
-                areas,
-                AreaId::OldRelay,
-                local,
-            )),
-        ));
-    }
 }
 
 fn ground_surface_targets(

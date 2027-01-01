@@ -59,21 +59,31 @@ with `AreaId` constants the catalog must supply.
    A `readable_notices` record names a site `id` unique within its Area,
    a debug `name`, a `prompt`, the exact interaction point `anchor_local`,
    and the dialogue `notice` it shows.
-   Campaign builds spawn these from the record, with no Area-specific Rust.
-   Some existing rooms still spawn their notes from Rust until they are migrated.
+   The site key is scoped to this Area,
+   while the notice text keeps its own dialogue-catalog key
+   and can be reused by other sites:
+   see [adding a readable notice](content_authoring.md#adding-a-readable-notice)
+   for the two-edit worked example, local placement, reach and line of sight,
+   and the failures for a missing or malformed notice.
+   Campaign builds spawn every listed site from its record,
+   with no Area-specific Rust and no per-site Rust constants.
    Add Rust only when the Area has a unique mechanic,
-   such as the Ridge's stateful snare rig.
+   such as the Ridge's stateful snare rig,
+   or a read whose availability or effect is bespoke:
+   the Relay survey log is offered by its mechanic only once its gate opens
+   and records the read,
+   so its text stays in dialogue data but no Area record places it.
    Keep those hooks keyed to the relevant `AreaId` constant.
    Terrain loading, navigation, default lighting, renewal, live records,
    map sheets, and fallback HUD labels follow the definition without new code.
 5. Place content by key in the other catalogs:
    Locations, Landmarks and Regions in `data/locations/catalog.location.ron`,
    placements in `data/world/catalog.placement.ron`,
-   and NPC homes in `data/npcs/catalog.npc.ron`.
-   Regions, guard posts, NPC placements and NPC homes use world-space positions;
-   pickups, encounters, Sawjaw chambers, Location discovery centers,
-   Landmark geometry, and Area fixture records use local metres and
-   add the Area's `origin`.
+   and each NPC's Area in `data/npcs/catalog.npc.ron`.
+   Regions and guard posts use world-space positions;
+   pickups, encounters, Sawjaw chambers, NPC placements, patrol `Point` stops,
+   Location discovery centers, Landmark geometry, and Area fixture records use local metres
+   and add the Area's `origin`.
    See [placing content](world-placements.md) for the coordinate distinction.
    Renewal applies to every Area by key, so nothing per-Area is declared there.
 6. Place both landings on clear, level ground a few steps from each mouth,

@@ -1,16 +1,108 @@
 //! The Crossing's terrain and fixtures follow the Nivalis Basin origin.
 
-use super::super::shifted_playing_game;
+use super::{super::shifted_playing_game, crossing::reenter_surface};
 use crate::{
     GameState,
     content::{ContentId, NpcId, test_areas},
-    crossing::{CrossingGate, InnAuditorStation, gate_center, inn_auditor_post, offstage_post},
+    crossing::{
+        Caravan, CrossingGate, InnAuditorStation, gate_center, inn_auditor_post, offstage_post,
+    },
     dialogue::Speaker,
-    headless_harness::{journal_with_cavern_gate_open, step_until},
+    headless_harness::{journal_with_cavern_gate_open, place_player, step_until},
     interaction::ReadableNotice,
     world::AreaId,
 };
 use bevy::prelude::*;
+
+/// The convoy's progress and the positions of its wagons, in spawn order.
+fn convoy(world: &mut World) -> (f32, bool, Vec<Vec3>) {
+    let (caravan, wagons) = world
+        .query::<(&Caravan, &Children)>()
+        .single(world)
+        .expect("one caravan");
+    let positions = wagons
+        .iter()
+        .map(|wagon| {
+            let pose = world.get::<Transform>(wagon).expect("wagon pose");
+            pose.translation
+        })
+        .collect();
+    (caravan.snapshot().distance, caravan.is_parked(), positions)
+}
+
+/// Wagon positions when staged, after a mid-route rebuild, and parked,
+/// relative to the Basin shift.
+fn drive_convoy(delta: Vec3) -> [Vec<Vec3>; 3] {
+    let mut app = shifted_playing_game(delta);
+    app.world_mut()
+        .insert_resource(journal_with_cavern_gate_open());
+    let mut caravans = app.world_mut().query::<&Caravan>();
+    step_until(&mut app, 300, |world| caravans.single(world).is_ok());
+    let (distance, _, staged) = convoy(app.world_mut());
+    assert_eq!(distance, 0.0, "nobody has approached yet");
+
+    let approach = gate_center(&test_areas()) + delta + Vec3::new(13.0, -2.1, -8.2);
+    place_player(&mut app, approach);
+    step_until(&mut app, 500, |world| {
+        caravans
+            .single(world)
+            .is_ok_and(|caravan| caravan.snapshot().distance > 4.0)
+    });
+    let (left_at, _, before) = convoy(app.world_mut());
+
+    reenter_surface(&mut app);
+    let (resumed_at, parked, resumed) = convoy(app.world_mut());
+    assert!(!parked);
+    let travelled = resumed_at - left_at;
+    assert!((0.0..0.5).contains(&travelled), "restarted at {resumed_at}");
+    // Restoration keeps the staged height until the next probe, so only XZ is comparable.
+    for (old, new) in before.iter().zip(&resumed) {
+        let moved = old.xz().distance(new.xz());
+        assert!(moved <= travelled + 0.05, "{old} became {new}");
+    }
+    app.update();
+    let (_, _, ticked) = convoy(app.world_mut());
+    for (old, new) in resumed.iter().zip(&ticked) {
+        assert!(
+            old.xz().distance(new.xz()) < 0.2,
+            "jumped from {old} to {new}"
+        );
+    }
+
+    place_player(&mut app, approach);
+    step_until(&mut app, 2_000, |world| {
+        caravans.single(world).is_ok_and(Caravan::is_parked)
+    });
+    let (_, _, parked) = convoy(app.world_mut());
+
+    reenter_surface(&mut app);
+    let (_, still_parked, restaged) = convoy(app.world_mut());
+    assert!(still_parked);
+    for (old, new) in parked.iter().zip(&restaged) {
+        assert!(old.distance(*new) < 0.05, "{old} restaged at {new}");
+    }
+
+    [staged, resumed, restaged].map(|stage| stage.into_iter().map(|at| at - delta).collect())
+}
+
+#[test]
+fn a_shifted_basin_carries_the_convoy_route_through_restoration() {
+    let shipped = drive_convoy(Vec3::ZERO);
+    let shifted = drive_convoy(Vec3::new(120.0, 35.0, -240.0));
+
+    for (stage, (expected, actual)) in ["staged", "resumed", "parked"]
+        .iter()
+        .zip(shipped.iter().zip(&shifted))
+    {
+        assert_eq!(expected.len(), actual.len(), "{stage}");
+        for (expected, actual) in expected.iter().zip(actual) {
+            assert!(
+                expected.distance(*actual) < 0.2,
+                "{stage}: {actual} should match {expected}"
+            );
+        }
+    }
+}
 
 const ILO_COUNT_BOOK_ID: ContentId = ContentId::new("ilo_count_book");
 

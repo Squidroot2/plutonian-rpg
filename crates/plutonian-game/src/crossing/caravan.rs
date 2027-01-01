@@ -1,6 +1,7 @@
 //! The two wagon parties share a route and carry their own pose and animation state.
 use super::{
-    CrossingGate, courtyard_auditor_post, gate_center, inn_auditor_post, offstage_post, village,
+    CrossingGate, basin_point, courtyard_auditor_post, gate_center, inn_auditor_post,
+    offstage_post, village,
 };
 #[cfg(test)]
 use crate::trading::Merchant;
@@ -348,7 +349,10 @@ pub(crate) fn spawn_npc_placements(
             )
         } else {
             (
-                entry.position.into(),
+                entry
+                    .position_world(&areas)
+                    .expect("NPC placements are validated against the Areas")
+                    .into(),
                 Vec3::new(entry.facing_xz[0], 0.0, entry.facing_xz[1]),
             )
         };
@@ -698,7 +702,8 @@ pub(crate) fn apply_saved_pose(world: &mut World, saved: &SavedCaravan) {
         let Some(route) = PATHS.get(index) else {
             continue;
         };
-        let (point, direction, distance, parked) = route_pose(route, saved.distance);
+        let (point, direction, distance, parked) =
+            world_route_pose(world.resource::<Areas>(), route, saved.distance);
         if let Some(mut unit) = world.get_mut::<WagonUnit>(entity) {
             unit.distance = distance;
             unit.walking = !parked && saved.arrival == Arrival::Moving;
@@ -728,6 +733,7 @@ enum Mechanism {
     Wheel,
 }
 
+/// Nivalis-Basin-local XZ waypoints, one route per wagon.
 const PATHS: [[Vec2; 4]; 2] = [
     [
         Vec2::new(-30.0, 34.2),
@@ -764,9 +770,22 @@ fn route_pose(route: &[Vec2; 4], mut distance: f32) -> (Vec2, Vec3, f32, bool) {
     (route[3], Vec3::new(delta.x, 0.0, delta.y), total, true)
 }
 
+/// [`route_pose`] with the sampled point resolved to world XZ.
+/// Headings, distances and route length are the same in both frames.
+fn world_route_pose(areas: &Areas, route: &[Vec2; 4], distance: f32) -> (Vec2, Vec3, f32, bool) {
+    let (local, direction, distance, parked) = route_pose(route, distance);
+    let point = basin_point(areas, Vec3::new(local.x, 0.0, local.y)).xz();
+    (point, direction, distance, parked)
+}
+
+/// Resolve a Nivalis-Basin-local height to world space.
+fn basin_height(areas: &Areas, local_y: f32) -> f32 {
+    basin_point(areas, Vec3::Y * local_y).y
+}
+
 pub(super) fn stage_caravan(
     assets: Res<GameAssets>,
-    (npcs, items): (Res<Npcs>, Res<Items>),
+    (npcs, items, areas): (Res<Npcs>, Res<Items>, Res<Areas>),
     models: Res<Assets<Gltf>>,
     gates: Query<&CrossingGate>,
     existing: Query<(), With<Caravan>>,
@@ -793,6 +812,8 @@ pub(super) fn stage_caravan(
     let character = resolve(&assets.character);
     let parked = journal.has_occurred(QuestAction::CaravanArrived);
     let filter = SpatialQueryFilter::from_excluded_entities(players.iter());
+    let staging_y = basin_height(&areas, STAGING_Y);
+    let probe_y = basin_height(&areas, SUPPORT_PROBE_Y);
     let entity = commands
         .spawn((
             SessionEntity,
@@ -811,10 +832,10 @@ pub(super) fn stage_caravan(
         .with_children(|caravan| {
             for (index, route) in PATHS.iter().enumerate() {
                 let (point, direction, distance, _) =
-                    route_pose(route, if parked { f32::INFINITY } else { 0.0 });
+                    world_route_pose(&areas, route, if parked { f32::INFINITY } else { 0.0 });
+                let grounded = ground_pose(&spatial, &filter, point, probe_y, staging_y);
                 let unit =
-                    Transform::from_translation(ground_pose(&spatial, &filter, point, STAGING_Y))
-                        .with_rotation(ground_heading(direction));
+                    Transform::from_translation(grounded).with_rotation(ground_heading(direction));
                 caravan
                     .spawn((
                         WagonUnit::new(index, distance, false),
@@ -1017,14 +1038,17 @@ pub(super) fn move_caravan(
     caravan.distance += CARAVAN_SPEED_MPS * time.delta_secs();
     let mut all_parked = true;
     let filter = SpatialQueryFilter::from_excluded_entities([player_entity]);
+    let probe_y = basin_height(&areas, SUPPORT_PROBE_Y);
     for (mut unit, mut transform) in &mut wagons {
-        let (point, direction, distance, parked) = route_pose(&PATHS[unit.index], caravan.distance);
+        let (point, direction, distance, parked) =
+            world_route_pose(&areas, &PATHS[unit.index], caravan.distance);
         if unit.distance == distance && !unit.walking {
             continue;
         }
         unit.distance = distance;
         unit.walking = !parked;
-        transform.translation = ground_pose(&spatial, &filter, point, transform.translation.y);
+        transform.translation =
+            ground_pose(&spatial, &filter, point, probe_y, transform.translation.y);
         transform.rotation = transform.rotation.slerp(
             ground_heading(direction),
             (time.delta_secs() * 5.0).min(1.0),
@@ -1117,9 +1141,10 @@ fn ground_pose(
     spatial: &SpatialQuery,
     filter: &SpatialQueryFilter,
     point: Vec2,
+    probe_y: f32,
     fallback: f32,
 ) -> Vec3 {
-    let probe = Vec3::new(point.x, SUPPORT_PROBE_Y, point.y);
+    let probe = Vec3::new(point.x, probe_y, point.y);
     probe.with_y(
         walkable_height(spatial, filter, probe, SUPPORT_PROBE_RANGE_M, 0.0).unwrap_or(fallback),
     )
