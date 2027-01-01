@@ -10,14 +10,14 @@ use crate::{
     GameState,
     combat::Dead,
     content::{
-        ContentId, Items, Locations, NpcId, RecipeStation, Recipes, test_npcs, test_placements,
+        Areas, ContentId, Items, Locations, NpcId, RecipeStation, Recipes, test_npcs,
+        test_placements,
     },
     crafting::{CraftAmount, CraftRequest, KnownRecipes},
-    crossing::ILO_COUNT_BOOK_LOCAL,
-    dialogue::{Dialogue, DialogueCatalog, NoticeId, Screen},
+    dialogue::{Dialogue, DialogueCatalog, Screen},
     experience::{DiscoveredLocations, Experience, test_support::earned},
     headless_harness::{SleepMenuChoice, load_session, place_player, sleep_through_menu, tap_key},
-    interaction::{InteractionTarget, Nearby},
+    interaction::{InteractionTarget, Nearby, ReadableNotice},
     inventory::Inventory,
     player::{CharacterProgress, PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
     player_menu::{MenuTab, PlayerMenu},
@@ -32,12 +32,53 @@ use bevy::prelude::*;
 
 const ILO_CAMP_LOCATION_ID: ContentId = ContentId::new("ilos_camp");
 pub(super) const ILO_CAMP_BED: ContentId = ContentId::new("ilo_camp_bed");
+const ILO_COUNT_BOOK_ID: ContentId = ContentId::new("ilo_count_book");
 const FLATS_FLOOR_Y: f32 = -1.46;
 
 fn cot_approach() -> Vec3 {
     checkpoint_origin(&crate::content::test_areas(), ILO_CAMP_BED)
         .expect("Ilo's camp cot resolves to a Nivalis Basin origin")
         .arrival
+}
+
+fn basin_count_book(app: &App) -> (crate::content::ReadableNoticeDefinition, Vec3) {
+    let areas = app.world().resource::<Areas>();
+    let site = areas
+        .get(AreaId::NivalisBasin)
+        .expect("Nivalis Basin is catalogued")
+        .readable_notices
+        .iter()
+        .find(|site| site.id == ILO_COUNT_BOOK_ID)
+        .expect("the count book is a Basin readable site")
+        .clone();
+    let point = Vec3::from_array(
+        areas
+            .local_to_world(AreaId::NivalisBasin, site.anchor_local)
+            .expect("the count book anchor resolves to a world point"),
+    );
+    (site, point)
+}
+
+fn assert_single_count_book(app: &mut App, site: &crate::content::ReadableNoticeDefinition) {
+    let mut query = app.world_mut().query::<&ReadableNotice>();
+    let mut books = query
+        .iter(app.world())
+        .filter(|notice| notice.id == site.id && notice.area == AreaId::NivalisBasin);
+    let book = books
+        .next()
+        .expect("the catalog count book spawns in Nivalis Basin");
+    assert_eq!(
+        book.label, site.prompt,
+        "the book offers the catalog prompt"
+    );
+    assert_eq!(
+        book.notice, site.notice,
+        "the book shows the catalog notice"
+    );
+    assert!(
+        books.next().is_none(),
+        "exactly one count book fixture spawns"
+    );
 }
 
 fn assert_at_cot_origin(app: &App) {
@@ -210,11 +251,8 @@ fn ilo_camp_cot_book_dialogue_and_ilos_death_persist_across_saves_and_areas() {
     assert_at_cot_origin(&app);
 
     // The count book inside the tent reads as a notice.
-    let book = crate::content::world_point(
-        &crate::content::test_areas(),
-        crate::world::AreaId::NivalisBasin,
-        ILO_COUNT_BOOK_LOCAL,
-    );
+    let (site, book) = basin_count_book(&app);
+    assert_single_count_book(&mut app, &site);
     place_player(
         &mut app,
         Vec3::new(book.x - 1.0, FLATS_FLOOR_Y + PLAYER_GROUND_OFFSET, book.z),
@@ -232,14 +270,14 @@ fn ilo_camp_cot_book_dialogue_and_ilos_death_persist_across_saves_and_areas() {
     let expected_notice = app
         .world()
         .resource::<DialogueCatalog>()
-        .notice_text(NoticeId::IloCountBook)
+        .notice_text(site.notice)
         .to_owned();
     assert!(
         matches!(
             app.world().resource::<Dialogue>().screen(),
             Some(Screen::Notice(text)) if text == &expected_notice
         ),
-        "reading the count book must display NoticeId::IloCountBook"
+        "reading the count book must display the catalog site's notice"
     );
     app.world_mut().resource_mut::<Dialogue>().clear();
 
@@ -290,6 +328,7 @@ fn ilo_camp_cot_book_dialogue_and_ilos_death_persist_across_saves_and_areas() {
     wait_for_transfer(&mut app, AreaId::OldRelay);
     use_portal(&mut app, AreaId::OldRelay, "exit");
     wait_for_transfer(&mut app, AreaId::NivalisBasin);
+    assert_single_count_book(&mut app, &site);
     let (_, dead, has_collider) = find_ilo(app.world_mut());
     assert!(
         dead && !has_collider,
@@ -318,6 +357,7 @@ fn ilo_camp_cot_book_dialogue_and_ilos_death_persist_across_saves_and_areas() {
     wait_for_transfer(&mut app, AreaId::OldRelay);
     use_portal(&mut app, AreaId::OldRelay, "exit");
     wait_for_transfer(&mut app, AreaId::NivalisBasin);
+    assert_single_count_book(&mut app, &site);
     let (_, dead, has_collider) = find_ilo(app.world_mut());
     assert!(
         dead && !has_collider,

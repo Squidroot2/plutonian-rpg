@@ -1213,13 +1213,27 @@ fn station_sites_default_empty_and_reject_invalid_records_with_context() {
 }
 
 #[test]
-fn readable_notice_sites_default_empty_allow_reuse_and_reject_invalid_records() {
+fn readable_notice_sites_allow_reuse_and_reject_invalid_records() {
     let base = shipped();
-    assert!(
-        base.areas
-            .iter()
-            .all(|area| area.readable_notices.is_empty())
-    );
+    for area in &base.areas {
+        if area.id == AreaId::NivalisBasin {
+            assert_eq!(
+                area.readable_notices.len(),
+                1,
+                "the shipped Basin carries Ilo's count book"
+            );
+            assert_eq!(
+                area.readable_notices[0].id,
+                ContentId::new("ilo_count_book")
+            );
+        } else {
+            assert!(
+                area.readable_notices.is_empty(),
+                "{} ships without readable sites",
+                area.id
+            );
+        }
+    }
 
     let site = ReadableNoticeDefinition {
         id: ContentId::new("trail_sign"),
