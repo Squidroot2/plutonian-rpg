@@ -1,16 +1,7 @@
-//! Enemy models and the animation clips their exports must supply.
-
+use super::{
+    broodmother, centiworm, charger_roach, gullet_moth, hushcap, roach, sawjaw, spitter_roach, worm,
+};
 use glam::Vec3;
-
-pub mod broodmother;
-pub mod centiworm;
-pub mod charger_roach;
-pub mod gullet_moth;
-pub mod hushcap;
-pub mod roach;
-pub mod sawjaw;
-pub mod spitter_roach;
-pub mod worm;
 
 /// The registry used by both runtime loading and the headless asset checker.
 pub const ENEMY_MODELS: &[EnemyModel] = &[
