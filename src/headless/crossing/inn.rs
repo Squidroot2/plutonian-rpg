@@ -1787,10 +1787,8 @@ fn clear_inn_cellar_roaches(app: &mut App) {
         )
         .expect("inn cellar defeat requirement")
         .placements;
-    place_player(
-        app,
-        crate::crossing::INN_CELLAR_HATCH_RETURN + Vec3::Y * PLAYER_GROUND_OFFSET,
-    );
+    let floor = crate::headless_harness::inn_cellar_return_floor(app);
+    place_player(app, floor + Vec3::Y * PLAYER_GROUND_OFFSET);
     tap_key(app, KeyCode::KeyE, "e");
     wait_for_playable_area(app, AreaId::InnCellar);
     for id in cellar_ids {

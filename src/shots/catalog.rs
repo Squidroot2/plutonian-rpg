@@ -166,17 +166,7 @@ pub(super) static NAMED: &[Descriptor] = &[
     named(
         "--cast",
         ShotSuite::Cast,
-        |app| {
-            legacy::track(app);
-            app.add_systems(
-                PreUpdate,
-                cast::drive_input.in_set(DriverSystems::PlayingInput),
-            )
-            .add_systems(
-                PostUpdate,
-                cast::drive_captures.in_set(DriverSystems::PlayingCapture),
-            );
-        },
+        cast::install,
         "Capture Crystal Bolt from windup to flight in Nivalis (cast-before-release.png, cast-release.png, cast-in-flight.png), then every outward Power on the unlit Flats (cast-dim-<power>.png).",
     )
     .launched(Launch {
@@ -186,17 +176,7 @@ pub(super) static NAMED: &[Descriptor] = &[
     named(
         "--bombs",
         ShotSuite::Bombs,
-        |app| {
-            legacy::track(app);
-            app.add_systems(
-                PreUpdate,
-                bombs::drive_input.in_set(DriverSystems::PlayingInput),
-            )
-            .add_systems(
-                PostUpdate,
-                bombs::drive_captures.in_set(DriverSystems::PlayingCapture),
-            );
-        },
+        bombs::install,
         "Capture Methane Bomb and Frost Bomb lobbed arcs, detonation cues in dim light, and HUD slot icons.",
     )
     .launched(Launch::CONTINUOUS),

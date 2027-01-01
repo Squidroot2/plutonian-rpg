@@ -1,6 +1,9 @@
 //! Outward Power captures: the shared cast from windup to flight in lamplit Nivalis,
 //! then every outward Power side by side on the unlit Flats.
-use super::{FRAME_STEP, OutputDir, SETTLE_FRAMES, ShotStep, capture_to, fail, place_player};
+use super::{
+    FRAME_STEP, OutputDir, SETTLE_FRAMES, capture_to, fail, place_player,
+    runner::{DriverSystems, track},
+};
 use crate::{
     attributes::{AttributeId, AttributeRanks},
     camera::Orbit,
@@ -116,11 +119,18 @@ const SUBJECTS: [Subject; 5] = [
     ),
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Step {
-    /// Index into [`SUBJECTS`].
-    subject: usize,
-    phase: Phase,
+/// Cast progress, shared by the PreUpdate input and PostUpdate capture
+/// systems so timed effect captures can span frames within one subject.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    /// First frame after startup hands off: learn every subject Power,
+    /// then stage the first subject.
+    WaitPlaying,
+    Cast {
+        /// Index into [`SUBJECTS`].
+        subject: usize,
+        phase: Phase,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -140,14 +150,18 @@ enum Phase {
     WaitForCaptures([Option<Entity>; 3]),
 }
 
-impl Step {
-    fn at(self, phase: Phase) -> ShotStep {
-        ShotStep::Cast(Self { phase, ..self })
-    }
+/// Installs the cast driver and its typed progress.
+pub(super) fn install(app: &mut App) {
+    track(app, Step::WaitPlaying);
+    app.add_systems(PreUpdate, drive_input.in_set(DriverSystems::PlayingInput))
+        .add_systems(
+            PostUpdate,
+            drive_captures.in_set(DriverSystems::PlayingCapture),
+        );
 }
 
-pub(super) fn drive_input(
-    mut step: ResMut<ShotStep>,
+fn drive_input(
+    mut step: ResMut<Step>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut orbit: ResMut<Orbit>,
     powers: Res<Powers>,
@@ -166,7 +180,7 @@ pub(super) fn drive_input(
     mut exit: MessageWriter<AppExit>,
 ) {
     let (entity, player, dodge, transform, known, ranks, uumma) = &mut *player;
-    if *step == ShotStep::WaitPlaying {
+    if *step == Step::WaitPlaying {
         keys.release(KeyCode::Enter);
         // The strongest Powers outrank any starting background.
         let mut focus = ranks.rank(AttributeId::Focus);
@@ -179,17 +193,21 @@ pub(super) fn drive_input(
             known.learn(subject.power);
         }
         **ranks = ranks.clone().with_rank(AttributeId::Focus, focus);
-        *step = ShotStep::Cast(Step {
+        *step = Step::Cast {
             subject: 0,
             phase: Phase::Stage,
-        });
+        };
         return;
     }
-    let ShotStep::Cast(current) = *step else {
+    let Step::Cast {
+        subject: index,
+        phase,
+    } = *step
+    else {
         return;
     };
-    let subject = &SUBJECTS[current.subject];
-    match current.phase {
+    let subject = &SUBJECTS[index];
+    match phase {
         Phase::Stage => {
             place_player(
                 &spatial,
@@ -205,16 +223,25 @@ pub(super) fn drive_input(
                 CAMERA_DISTANCE_M,
             );
             commands.trigger(SelectPower(subject.power));
-            *step = current.at(Phase::Settle(SETTLE_FRAMES));
+            *step = Step::Cast {
+                subject: index,
+                phase: Phase::Settle(SETTLE_FRAMES),
+            };
         }
         // Nemi greets a player who leaves the tent, and nobody casts mid-talk.
         Phase::Settle(_) if dialogue.is_open() => {
             keys.press(KeyCode::Escape);
-            *step = current.at(Phase::Settle(SETTLE_FRAMES));
+            *step = Step::Cast {
+                subject: index,
+                phase: Phase::Settle(SETTLE_FRAMES),
+            };
         }
         Phase::Settle(remaining) if remaining > 0 => {
             keys.release(KeyCode::Escape);
-            *step = current.at(Phase::Settle(remaining - 1));
+            *step = Step::Cast {
+                subject: index,
+                phase: Phase::Settle(remaining - 1),
+            };
         }
         Phase::Settle(0) if player.grounded && known.active() == Some(subject.power) => {
             let maximum = uumma.maximum();
@@ -222,7 +249,10 @@ pub(super) fn drive_input(
             // Smoke settings use the default binding. Inject after Bevy's
             // InputSystems, before the normal cast system reads the button.
             keys.press(CAST_KEY);
-            *step = current.at(Phase::Windup);
+            *step = Step::Cast {
+                subject: index,
+                phase: Phase::Windup,
+            };
         }
         Phase::Effect { .. } => {
             let delta = subject.look_target - subject.spot;
@@ -232,8 +262,8 @@ pub(super) fn drive_input(
     }
 }
 
-pub(super) fn drive_captures(
-    mut step: ResMut<ShotStep>,
+fn drive_captures(
+    mut step: ResMut<Step>,
     cycle: Single<&CastCycle, With<Player>>,
     new_effects: Query<Entity, Or<(Added<RangedShot>, Added<PulseBurst>)>>,
     effects: Query<(), Or<(With<RangedShot>, With<PulseBurst>)>>,
@@ -243,13 +273,17 @@ pub(super) fn drive_captures(
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
 ) {
-    let ShotStep::Cast(current) = *step else {
+    let Step::Cast {
+        subject: index,
+        phase,
+    } = *step
+    else {
         return;
     };
-    let subject = &SUBJECTS[current.subject];
+    let subject = &SUBJECTS[index];
     let power = subject.power;
     let mut capture = |name| capture_to(&mut commands, &out_dir.0, name);
-    match current.phase {
+    match phase {
         Phase::Windup => match &**cycle {
             CastCycle::Casting {
                 power: casting,
@@ -263,9 +297,12 @@ pub(super) fn drive_captures(
                 if *elapsed >= duration * WINDUP_FRACTION
                     || elapsed + FRAME_STEP.as_secs_f32() >= *duration
                 {
-                    *step = current.at(Phase::WaitForEffect {
-                        windup: subject.windup.map(capture),
-                    });
+                    *step = Step::Cast {
+                        subject: index,
+                        phase: Phase::WaitForEffect {
+                            windup: subject.windup.map(capture),
+                        },
+                    };
                 }
             }
             _ => fail(
@@ -275,12 +312,15 @@ pub(super) fn drive_captures(
         },
         Phase::WaitForEffect { windup } => {
             if let Ok(effect) = new_effects.single() {
-                *step = current.at(Phase::Effect {
-                    effect,
-                    spawned_at: time.elapsed(),
-                    windup,
-                    release: None,
-                });
+                *step = Step::Cast {
+                    subject: index,
+                    phase: Phase::Effect {
+                        effect,
+                        spawned_at: time.elapsed(),
+                        windup,
+                        release: None,
+                    },
+                };
             } else if !cycle.is_casting() {
                 fail(
                     &mut exit,
@@ -306,30 +346,36 @@ pub(super) fn drive_captures(
             let age = time.elapsed() - spawned_at;
             if let (Some(name), None) = (subject.release, release) {
                 if age >= RELEASE_AGE {
-                    *step = current.at(Phase::Effect {
-                        effect,
-                        spawned_at,
-                        windup,
-                        release: Some(capture(name)),
-                    });
+                    *step = Step::Cast {
+                        subject: index,
+                        phase: Phase::Effect {
+                            effect,
+                            spawned_at,
+                            windup,
+                            release: Some(capture(name)),
+                        },
+                    };
                 }
             } else if age >= subject.effect_age {
                 let effect = capture(subject.effect);
-                *step = current.at(Phase::WaitForCaptures([windup, release, Some(effect)]));
+                *step = Step::Cast {
+                    subject: index,
+                    phase: Phase::WaitForCaptures([windup, release, Some(effect)]),
+                };
             }
         }
         // Wait out the effect too, so it cannot stray into the next capture.
         Phase::WaitForCaptures(pending)
             if effects.is_empty() && !pending.iter().flatten().any(|&id| captures.contains(id)) =>
         {
-            let next = current.subject + 1;
+            let next = index + 1;
             if next == SUBJECTS.len() {
                 exit.write(AppExit::Success);
             } else {
-                *step = ShotStep::Cast(Step {
+                *step = Step::Cast {
                     subject: next,
                     phase: Phase::Stage,
-                });
+                };
             }
         }
         _ => {}

@@ -41,6 +41,15 @@ walking south out of one Area means arriving in the next still facing south.
 Compass bearings, the sky and the [map](locations.md) then agree on both sides.
 Ground beyond a border belongs to the neighbor, so two outdoor Areas never claim the same place.
 
+Simulation lives in that shared world frame,
+while content is authored in metres local to its own Area's origin.
+An Area's origin places its scenes in the shared frame,
+and shared code resolves local authored points against it once,
+at spawn, discovery, Region lookup, navigation and map placement.
+Keeping those frames distinct is what lets one Area move
+without rewriting its neighbors, or its own catalogs:
+only the origin changes, and everything authored against it follows exactly once.
+
 ### Placing a border
 
 Put a border where the land already closes the view: a pass, a tunnel or a canyon bend.

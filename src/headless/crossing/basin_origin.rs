@@ -1,16 +1,21 @@
 //! The Crossing's terrain and fixtures follow the Nivalis Basin origin.
 
-use super::{super::shifted_playing_game, crossing::reenter_surface};
+use super::{super::playing_game, super::shifted_playing_game, crossing::reenter_surface};
 use crate::{
     GameState,
-    content::{Areas, ContentId, Locations, NpcId, test_areas},
+    content::{Areas, ContentId, Locations, NpcId, Placements, test_areas},
     crossing::{
         Caravan, CrossingGate, InnAuditorStation, gate_center, inn_auditor_post, offstage_post,
     },
     dialogue::Speaker,
-    headless_harness::{journal_with_cavern_gate_open, place_player, step_until},
+    dungeon::PortalMouth,
+    guard::guard_home,
+    headless_harness::{
+        campaign_site, inn_cellar_hatch_anchor, inn_cellar_return_floor, inn_cellar_return_probe,
+        journal_with_cavern_gate_open, place_player, step_until,
+    },
     interaction::ReadableNotice,
-    world::AreaId,
+    world::{AreaId, WorldSite},
 };
 use avian3d::prelude::*;
 use bevy::prelude::*;
@@ -219,6 +224,128 @@ fn a_shifted_basin_moves_the_crossing_and_restores_its_gate_without_accumulating
     let elapsed = gate.elapsed();
     gate.restore(elapsed, &mut pose);
     assert_eq!(pose.translation, lifted);
+}
+
+/// Positions that must follow a Basin origin shift, read from one fresh
+/// campaign in the shipped and shifted layouts.
+struct BasinSnapshot {
+    hatch_anchor: Vec3,
+    hatch_mouth: Vec3,
+    return_probe: Vec3,
+    return_floor: Vec3,
+    cellar_mouth: Vec3,
+    cellar_landing: Vec3,
+    gate: Vec3,
+    guard_home: Vec3,
+    beacon: Vec3,
+}
+
+fn basin_snapshot(app: &mut App) -> BasinSnapshot {
+    let world = app.world_mut();
+    let areas = world.resource::<Areas>().clone();
+    let guard_post = world
+        .resource::<Placements>()
+        .guard_posts()
+        .next()
+        .expect("a shipped guard post")
+        .clone();
+    let hatch_mouth = {
+        let mut mouths = world.query::<(&PortalMouth, &Transform)>();
+        mouths
+            .iter(world)
+            .find_map(|(mouth, pose)| {
+                (mouth.key.as_str() == "inn_cellar_entrance").then_some(pose.translation)
+            })
+            .expect("the Basin hatch mouth")
+    };
+    let gate = {
+        let mut gates = world.query_filtered::<&Transform, With<CrossingGate>>();
+        gates.single(world).expect("one Crossing gate").translation
+    };
+    let beacon = campaign_site(world, WorldSite::Beacon);
+    let cellar_mouth = areas
+        .transition_ends_in(AreaId::InnCellar)
+        .find(|(end, _)| end.portal.as_str() == "inn_cellar_exit")
+        .map(|(_, anchor)| Vec3::from_array(anchor))
+        .expect("the cellar return mouth");
+    let cellar_landing = areas
+        .transition_from(AreaId::NivalisBasin, "inn_cellar_entrance")
+        .map(|route| Vec3::from_array(route.landing_world))
+        .expect("the descent into the cellar");
+    BasinSnapshot {
+        hatch_anchor: inn_cellar_hatch_anchor(&areas),
+        hatch_mouth,
+        return_probe: inn_cellar_return_probe(&areas),
+        return_floor: inn_cellar_return_floor(app),
+        cellar_mouth,
+        cellar_landing,
+        gate,
+        guard_home: guard_home(&areas, &guard_post).translation,
+        beacon,
+    }
+}
+
+/// In one fresh campaign each, the shifted Basin carries the hatch mouth,
+/// the return probe and the walkable floor under it, the Crossing gate, a
+/// guard post and the beacon by the same delta, while the cellar-side
+/// mouth and landing stay fixed. Guard, outpost-fixture and gate
+/// resolution at a shifted origin are pinned separately in
+/// `guard::tests`, the outpost rebuild test and
+/// `a_shifted_basin_moves_the_crossing_and_restores_its_gate_without_accumulating_lift`;
+/// this test adds the hatch and return floor to that same delta.
+#[test]
+fn a_shifted_basin_moves_the_inn_hatch_and_return_floor_with_the_gate() {
+    let delta = Vec3::new(120.0, 35.0, -240.0);
+    let shipped = basin_snapshot(&mut playing_game());
+    let shifted = basin_snapshot(&mut shifted_playing_game(delta));
+
+    for (label, before, after) in [
+        ("hatch anchor", shipped.hatch_anchor, shifted.hatch_anchor),
+        ("hatch mouth", shipped.hatch_mouth, shifted.hatch_mouth),
+        ("return probe", shipped.return_probe, shifted.return_probe),
+        ("return floor", shipped.return_floor, shifted.return_floor),
+        ("Crossing gate", shipped.gate, shifted.gate),
+        ("guard home", shipped.guard_home, shifted.guard_home),
+        ("beacon", shipped.beacon, shifted.beacon),
+    ] {
+        let moved = after - before;
+        assert!(
+            (moved - delta).length() < 0.06,
+            "{label} moved by {moved:?}, expected the Basin delta {delta:?} exactly once"
+        );
+    }
+    for (label, before, after) in [
+        ("cellar mouth", shipped.cellar_mouth, shifted.cellar_mouth),
+        (
+            "cellar landing",
+            shipped.cellar_landing,
+            shifted.cellar_landing,
+        ),
+    ] {
+        assert!(
+            before.abs_diff_eq(after, 0.001),
+            "{label} moved from {before} to {after} when only the Basin shifted"
+        );
+    }
+    // The floor is the ground under the probe in both layouts: same XZ,
+    // and the probe-to-floor drop is unchanged rather than re-derived.
+    for snapshot in [&shipped, &shifted] {
+        assert!(
+            snapshot
+                .return_floor
+                .xz()
+                .abs_diff_eq(snapshot.return_probe.xz(), 0.001),
+            "return floor {} must sit under return probe {}",
+            snapshot.return_floor,
+            snapshot.return_probe
+        );
+    }
+    let shipped_drop = shipped.return_probe.y - shipped.return_floor.y;
+    let shifted_drop = shifted.return_probe.y - shifted.return_floor.y;
+    assert!(
+        (shifted_drop - shipped_drop).abs() < 0.06,
+        "probe-to-floor drop changed from {shipped_drop} to {shifted_drop}"
+    );
 }
 
 fn second_light(world: &mut World) -> (Vec3, Visibility) {
