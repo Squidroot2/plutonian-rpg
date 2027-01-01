@@ -4,7 +4,7 @@ mod bench;
 mod console;
 mod drill;
 mod equipment;
-pub(crate) mod inventory;
+mod inventory;
 mod nemi;
 mod population;
 mod quest_tracking;
