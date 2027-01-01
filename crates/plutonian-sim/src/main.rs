@@ -1,7 +1,7 @@
-use plutonian_rpg::{
-    sim::{self, SimOptions},
-    travel::TravelCandidate,
-};
+mod report;
+
+use plutonian_game::travel::TravelCandidate;
+use report::SimOptions;
 use std::{path::PathBuf, process::ExitCode};
 
 const USAGE: &str = concat!(
@@ -30,7 +30,7 @@ const USAGE: &str = concat!(
 );
 
 fn main() -> ExitCode {
-    match parse_args().and_then(|options| sim::run(&options)) {
+    match parse_args().and_then(|options| report::run(&options)) {
         Ok(report) => {
             print!("{report}");
             ExitCode::SUCCESS

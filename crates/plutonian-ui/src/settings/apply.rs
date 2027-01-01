@@ -2,12 +2,15 @@
 //!
 //! These systems never touch the configuration file:
 //! startup values and session-only overrides reach play without being saved.
-use super::settings::{MasterVolume, TutorialsEnabled, VsyncEnabled, vsync_present_mode};
+use super::settings::{
+    MasterVolume, TutorialsEnabled, VsyncEnabled, WindowSizePreference, vsync_present_mode,
+};
+use super::window_size::{Monitors, effective_size};
 use crate::tutorial::TutorialTips;
 use bevy::{
     audio::{GlobalVolume, Volume},
     prelude::*,
-    window::PrimaryWindow,
+    window::{MonitorSelection, OnMonitor, PrimaryWindow, WindowMode, WindowPosition},
 };
 use plutonian_game::quest::{AutoTrackNewQuests, QuestJournal};
 
@@ -26,6 +29,61 @@ pub(super) fn apply_vsync(
     {
         window.present_mode = vsync_present_mode(vsync.0);
     }
+}
+
+/// How long a new windowed size is reasserted.
+/// Leaving fullscreen is asynchronous: a size requested before it completes
+/// is dropped, and the window returns with its old size.
+const RESIZE_SETTLE_SECS: f32 = 0.5;
+
+/// The size last sent to the window, and how long it is still reasserted.
+pub(super) struct PendingResize {
+    target: UVec2,
+    remaining_secs: f32,
+}
+
+/// Size the window while it is windowed, whenever the target changes
+/// or windowed mode is entered.
+/// Between those it leaves the window alone, so the player can drag its edges.
+/// A window that is not resizable keeps the fixed size it was created with.
+pub(super) fn apply_window_size(
+    preference: Res<WindowSizePreference>,
+    time: Res<Time<Real>>,
+    mut windows: Query<(&mut Window, Option<&OnMonitor>), With<PrimaryWindow>>,
+    monitors: Monitors,
+    mut pending: Local<Option<PendingResize>>,
+) {
+    let Ok((mut window, on_monitor)) = windows.single_mut() else {
+        return;
+    };
+    if window.mode != WindowMode::Windowed || !window.resizable {
+        *pending = None;
+        return;
+    }
+    let target = effective_size(preference.0, monitors.bounds(&window, on_monitor));
+    if pending
+        .as_ref()
+        .is_none_or(|resize| resize.target != target)
+    {
+        *pending = Some(PendingResize {
+            target,
+            remaining_secs: RESIZE_SETTLE_SECS,
+        });
+    }
+    let Some(resize) = pending.as_mut() else {
+        return;
+    };
+    if resize.remaining_secs <= 0.0 {
+        return;
+    }
+    resize.remaining_secs -= time.delta_secs();
+    let size = resize.target.as_vec2();
+    if window.resolution.size().abs_diff_eq(size, 1.0) {
+        return;
+    }
+    window.resolution.set(size.x, size.y);
+    // A window that grows where it stands can extend past the screen.
+    window.position = WindowPosition::Centered(MonitorSelection::Current);
 }
 
 /// Mirror the preference onto the live journal. Setting it never

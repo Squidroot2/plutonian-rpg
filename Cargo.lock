@@ -5246,7 +5246,6 @@ dependencies = [
  "gltf",
  "plutonian-asset-contracts",
  "plutonian-content",
- "plutonian-game",
  "proc-macro2",
  "ron",
  "serde",
@@ -5319,6 +5318,18 @@ dependencies = [
  "plutonian-game",
  "schemars",
  "serde_json",
+]
+
+[[package]]
+name = "plutonian-sim"
+version = "0.1.0"
+dependencies = [
+ "az",
+ "bevy",
+ "plutonian-content",
+ "plutonian-game",
+ "ron",
+ "strum",
 ]
 
 [[package]]

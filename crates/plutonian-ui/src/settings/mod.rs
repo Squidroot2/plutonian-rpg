@@ -7,6 +7,7 @@
 //! `preferences` owns the discrete edits and saves them.
 //! `apply` mirrors preferences onto live targets without file access.
 //! `view` presents state on widgets and mutates nothing else.
+//! `window_size` decides which windowed sizes the current monitor can hold.
 //! `slider` owns continuous-value rows and their keyboard and pointer input.
 //!
 //! To add a discrete setting:
@@ -30,4 +31,5 @@ mod session;
 mod settings;
 mod slider;
 mod view;
+mod window_size;
 pub use settings::*;

@@ -15,11 +15,11 @@ use crate::{
     player::{CharacterProgress, Player, PlayerWorldExt, SavedProgress, Stamina},
     save::{RunSave, SaveSlot},
     skills::{SkillModifiers, SkillRanks},
-    travel::TravelCandidate,
 };
 use bevy::prelude::*;
 use bevy_console::PrintConsoleLine;
 use bevy_console::{ConsoleCommandEntered, ConsoleOpen};
+use plutonian_game::travel::TravelCandidate;
 use strum::VariantArray;
 
 fn paused() -> App {
