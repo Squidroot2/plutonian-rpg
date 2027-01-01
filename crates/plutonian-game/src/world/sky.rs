@@ -198,7 +198,6 @@ pub(super) fn is_sky_exposed(
 mod tests {
     use super::*;
     use crate::{
-        clara_abbey::ClaraAbbeyPlugin,
         content::{AreaBackdropDefinition, AreaId},
         interaction::ReadableNotice,
         world::SurfaceKeyLight,
@@ -388,13 +387,10 @@ mod tests {
         ];
 
         for (label, areas, area, layout, stage_backdrop, check_fixtures, expected) in cases {
-            let mut assets = GameAssets::test_stub(crate::content::test_items(), Handle::default());
-            if check_fixtures {
-                assets.set_test_scenes(area, vec![(Handle::default(), Handle::default())]);
-            }
+            let assets = GameAssets::test_stub(crate::content::test_items(), Handle::default());
             let mut app = test_app(areas, layout, assets);
             if check_fixtures {
-                app.add_plugins(ClaraAbbeyPlugin);
+                app.add_observer(super::super::world::spawn_area_readables);
             }
             if stage_backdrop {
                 insert_stub_backdrop(app.world_mut(), area);
