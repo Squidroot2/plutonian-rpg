@@ -41,8 +41,9 @@ pub(super) enum View {
     TwoSheetsCompact,
     NeighborSheet,
     NeighborSheetCompact,
-    RelayLoaded,
-    RelayLoadedCompact,
+    /// Carries the staged checkpoint's header day.
+    RelayLoaded(u32),
+    RelayLoadedCompact(u32),
 }
 
 impl View {
@@ -55,8 +56,8 @@ impl View {
             Self::TwoSheetsCompact => "map-two-sheets-compact.png",
             Self::NeighborSheet => "map-neighbor-sheet.png",
             Self::NeighborSheetCompact => "map-neighbor-sheet-compact.png",
-            Self::RelayLoaded => "map-relay-loaded.png",
-            Self::RelayLoadedCompact => "map-relay-loaded-compact.png",
+            Self::RelayLoaded(_) => "map-relay-loaded.png",
+            Self::RelayLoadedCompact(_) => "map-relay-loaded-compact.png",
         }
     }
 
@@ -66,13 +67,14 @@ impl View {
             Self::PartlyExploredCompact
                 | Self::TwoSheetsCompact
                 | Self::NeighborSheetCompact
-                | Self::RelayLoadedCompact
+                | Self::RelayLoadedCompact(_)
         )
     }
 
     fn expected_day(self) -> u32 {
         match self {
-            Self::Fresh | Self::RelayLoaded | Self::RelayLoadedCompact => 0,
+            Self::Fresh => 0,
+            Self::RelayLoaded(day) | Self::RelayLoadedCompact(day) => day,
             _ => PARTLY_EXPLORED_DAY,
         }
     }
@@ -80,7 +82,7 @@ impl View {
     fn discoveries(self) -> &'static [LocationId] {
         match self {
             Self::Fresh => &[NIVALIS],
-            Self::RelayLoaded | Self::RelayLoadedCompact => &[NIVALIS, OLD_RELAY],
+            Self::RelayLoaded(_) | Self::RelayLoadedCompact(_) => &[NIVALIS, OLD_RELAY],
             _ => &[NIVALIS, HUSHCAP_CAVERNS],
         }
     }
@@ -102,7 +104,7 @@ impl View {
 
     fn latest(self) -> Option<LocationId> {
         match self {
-            Self::Fresh | Self::RelayLoaded | Self::RelayLoadedCompact => None,
+            Self::Fresh | Self::RelayLoaded(_) | Self::RelayLoadedCompact(_) => None,
             _ => Some(HUSHCAP_CAVERNS),
         }
     }
@@ -252,17 +254,21 @@ pub(super) fn drive(
             View::NeighborSheetCompact => {
                 restore_menu_screen(&mut menu_screen, &mut saved_screen_size);
                 match loader.load() {
-                    Ok(()) => *step = ShotStep::OpenMap(View::RelayLoaded),
+                    Ok(Some(day)) => *step = ShotStep::OpenMap(View::RelayLoaded(day)),
+                    Ok(None) => fail(
+                        &mut exit,
+                        "Could not read the Map checkpoint's day from its header",
+                    ),
                     Err(error) => fail(
                         &mut exit,
                         format_args!("Could not load Map checkpoint: {error}"),
                     ),
                 }
             }
-            View::RelayLoaded => {
-                *step = ShotStep::SettleMap(View::RelayLoadedCompact, SETTLE_FRAMES);
+            View::RelayLoaded(day) => {
+                *step = ShotStep::SettleMap(View::RelayLoadedCompact(day), SETTLE_FRAMES);
             }
-            View::RelayLoadedCompact => {
+            View::RelayLoadedCompact(_) => {
                 restore_menu_screen(&mut menu_screen, &mut saved_screen_size);
                 exit.write(AppExit::Success);
             }
