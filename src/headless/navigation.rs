@@ -3,7 +3,7 @@
 use super::{playing_game, step_until, transfer::*};
 use crate::{
     broodmother::Broodmother,
-    crossing::COURTYARD_AUDITOR_POST,
+    crossing::courtyard_auditor_post,
     enemy::{Enemy, GroundMovement, ReturnPath},
     navigation::{AgentSize, Navigation, NavigationMeshes},
     save::LiveRestoreMode,
@@ -83,7 +83,11 @@ fn surface_routes_reach_the_courtyard_and_enter_homes_by_their_doors() {
     let surface = instance_of(world, AreaId::NivalisBasin);
     // The probes start just above each spot, so roofs and ledges overhead are not picked.
     let village = |x: f32, z: f32| Vec3::new(x, 0.6, z);
-    let courtyard = ground(world, surface, COURTYARD_AUDITOR_POST.with_y(0.6));
+    let courtyard = ground(
+        world,
+        surface,
+        courtyard_auditor_post(&crate::content::test_areas()).with_y(0.6),
+    );
     for (name, from) in [
         ("overlook", Vec3::new(-117.0, 40.0, 76.0)),
         ("valley floor", Vec3::new(-103.0, 1.0, 58.0)),
@@ -321,7 +325,7 @@ fn saved_meshes_skip_generation_on_relaunch_and_recover_from_corruption() {
     let surface_goal = ground(
         first.world_mut(),
         surface,
-        COURTYARD_AUDITOR_POST.with_y(0.6),
+        courtyard_auditor_post(&crate::content::test_areas()).with_y(0.6),
     );
     let surface_route = route(
         first.world_mut(),
@@ -516,11 +520,16 @@ fn spawn_courtyard_walker(app: &mut App, surface: Entity) -> (Entity, Vec3) {
     const HEIGHT_M: f32 = 1.66;
     const SOLE_CLEARANCE_M: f32 = 0.035;
     let radius = crate::player::PLUTONIAN_COLLIDER_RADIUS_M;
-    let start = ground(app.world_mut(), surface, COURTYARD_AUDITOR_POST.with_y(0.6));
+    let start = ground(
+        app.world_mut(),
+        surface,
+        courtyard_auditor_post(&crate::content::test_areas()).with_y(0.6),
+    );
     let goal = ground(
         app.world_mut(),
         surface,
-        COURTYARD_AUDITOR_POST.with_y(0.6) + Vec3::new(0.0, 0.0, 4.0),
+        courtyard_auditor_post(&crate::content::test_areas()).with_y(0.6)
+            + Vec3::new(0.0, 0.0, 4.0),
     );
     let entity = app
         .world_mut()

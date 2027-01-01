@@ -1423,6 +1423,7 @@ pub(crate) fn live_world() -> World {
     let mut world = World::new();
     world.insert_resource(crate::content::test_placements().clone());
     world.insert_resource(crate::content::test_npcs());
+    world.insert_resource(crate::content::test_areas());
     world.init_resource::<LiveAreaRecords>();
     world.init_resource::<Hostility>();
     world.init_resource::<Messages<ActorDefeated>>();
@@ -1748,7 +1749,11 @@ pub(crate) fn stage_live_people(
             Health::new(55.0),
             HealthRecovery::character(2.0),
             FleeState::civilian(),
-            crate::crossing::village::Homebound::restore(NpcId::Vey, &vey_homebound),
+            crate::crossing::village::Homebound::restore(
+                &crate::content::test_areas(),
+                NpcId::Vey,
+                &vey_homebound,
+            ),
             Collider::sphere(0.5),
         ))
         .id();
