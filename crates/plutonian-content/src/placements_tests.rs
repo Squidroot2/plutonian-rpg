@@ -217,7 +217,7 @@ fn invalid_guard_posts_are_rejected_naming_the_post() {
         (
             |placements| post(placements, GuardPost::West).facing_xz = [f32::INFINITY, 0.0],
             "guard_west",
-            "finite facing",
+            "facing_xz",
         ),
         (
             |placements| post(placements, GuardPost::East).consequential = false,
@@ -613,7 +613,7 @@ fn invalid_sawjaw_chambers_and_placements_are_rejected() {
                 let entry = &mut placements.sawjaw_chambers_mut()[0];
                 entry.floor_y_local = entry.min_y_local;
             },
-            &["bat_cave", "floor_y_local < min_y_local < max_y_local"],
+            &["bat_cave", "floor_y_local", "min_y_local"],
         ),
         (
             "min_y not below max_y",
@@ -621,14 +621,14 @@ fn invalid_sawjaw_chambers_and_placements_are_rejected() {
                 let entry = &mut placements.sawjaw_chambers_mut()[0];
                 entry.min_y_local = entry.max_y_local;
             },
-            &["bat_cave", "floor_y_local < min_y_local < max_y_local"],
+            &["bat_cave", "min_y_local", "max_y_local"],
         ),
         (
             "non-finite bound",
             |placements| {
                 placements.sawjaw_chambers_mut()[0].max_y_local = f32::NAN;
             },
-            &["bat_cave", "non-finite"],
+            &["bat_cave", "max_y_local", "finite"],
         ),
     ];
 
@@ -655,7 +655,12 @@ fn sawjaw_limits_that_collapse_in_world_space_are_rejected() {
     unused.max_y_local = unused.min_y_local.next_up();
     placements.sawjaw_chambers_mut().push(unused);
     let error = rejection(&placements, &test_npcs());
-    for needle in ["collapsed_chamber", "world bounds"] {
+    for needle in [
+        "collapsed_chamber",
+        "world bounds",
+        "min_y_local",
+        "max_y_local",
+    ] {
         assert!(error.contains(needle), "{needle}: {error}");
     }
 }
@@ -671,6 +676,115 @@ fn unused_sawjaw_chamber_with_an_unknown_area_is_rejected() {
         .validate_area_references(&test_areas())
         .expect_err("unknown owner must be rejected");
     for needle in ["unused_chamber", "missing_area"] {
+        assert!(error.contains(needle), "{needle}: {error}");
+    }
+}
+
+#[test]
+fn coordinate_validation_names_the_nested_field() {
+    // A pickup's non-finite position is reported on its own, standalone.
+    let mut placements = test_placements().clone();
+    placements.pickups[0].position_local[0] = f32::NAN;
+    let id = placements.pickups[0].id;
+    let error = rejection(&placements, &test_npcs());
+    for needle in [id.as_str(), "position_local"] {
+        assert!(error.contains(needle), "{needle}: {error}");
+    }
+
+    // An encounter's bad yaw is distinguished from a bad position.
+    let mut placements = test_placements().clone();
+    placements.encounters[0].yaw_degrees = f32::NAN;
+    let id = placements.encounters[0].id;
+    let error = rejection(&placements, &test_npcs());
+    for needle in [id.as_str(), "yaw_degrees"] {
+        assert!(error.contains(needle), "{needle}: {error}");
+    }
+    assert!(!error.contains("position_local"), "{error}");
+
+    let mut placements = test_placements().clone();
+    placements.encounters[0].position_local[0] = f32::NAN;
+    let id = placements.encounters[0].id;
+    let error = rejection(&placements, &test_npcs());
+    for needle in [id.as_str(), "position_local"] {
+        assert!(error.contains(needle), "{needle}: {error}");
+    }
+    assert!(!error.contains("yaw_degrees"), "{error}");
+
+    // Guard posts and NPC placements name position_local standalone.
+    let mut placements = test_placements().clone();
+    placements.guard_posts_mut()[0].position_local[1] = f32::INFINITY;
+    let id = placements.guard_posts_mut()[0].id;
+    let error = rejection(&placements, &test_npcs());
+    for needle in [id.as_str(), "position_local"] {
+        assert!(error.contains(needle), "{needle}: {error}");
+    }
+
+    let mut placements = test_placements().clone();
+    placements.npc_placements[0].position_local[2] = f32::NAN;
+    let id = placements.npc_placements[0].id;
+    let error = rejection(&placements, &test_npcs());
+    for needle in [id.as_str(), "position_local"] {
+        assert!(error.contains(needle), "{needle}: {error}");
+    }
+
+    // A patrol point beyond the first stop uses its zero-based index.
+    let mut placements = test_placements().clone();
+    *placements.npc_routes_mut() = vec![route_with(
+        vec![
+            NpcRouteStopDefinition::Home { pause_seconds: 1.0 },
+            point([f32::NAN, 0.0], [1.0, 0.0], 1.0),
+        ],
+        0,
+    )];
+    let error = rejection(&placements, &test_npcs());
+    for needle in ["test_rounds", "stops[1].position_local"] {
+        assert!(error.contains(needle), "{needle}: {error}");
+    }
+
+    // Sawjaw chambers name the failing corner or height standalone.
+    let mut placements = test_placements().clone();
+    placements.sawjaw_chambers_mut()[0].chamber_local.min[0] = f32::NAN;
+    let id = placements.sawjaw_chambers_mut()[0].id;
+    let error = rejection(&placements, &test_npcs());
+    for needle in [id.as_str(), "chamber_local.min"] {
+        assert!(error.contains(needle), "{needle}: {error}");
+    }
+
+    let mut placements = test_placements().clone();
+    placements.sawjaw_chambers_mut()[0].floor_y_local = f32::NAN;
+    let id = placements.sawjaw_chambers_mut()[0].id;
+    let error = rejection(&placements, &test_npcs());
+    for needle in [id.as_str(), "floor_y_local"] {
+        assert!(error.contains(needle), "{needle}: {error}");
+    }
+
+    // Resolve names a corner or height whose finite inputs overflow.
+    let mut areas = test_areas();
+    for area in &mut areas.areas {
+        area.origin = [f32::MAX; 3];
+    }
+    let mut chamber = test_placements().sawjaw_chambers()[0];
+    chamber.chamber_local.min = [f32::MAX, f32::MAX];
+    let error = chamber
+        .resolve(&areas)
+        .expect_err("overflowing chamber corner must be rejected");
+    for needle in [chamber.id.as_str(), "chamber_local.min"] {
+        assert!(error.contains(needle), "{needle}: {error}");
+    }
+
+    let mut chamber = test_placements().sawjaw_chambers()[0];
+    chamber.chamber_local = Footprint {
+        min: [0.0, 0.0],
+        max: [1.0, 1.0],
+    };
+    chamber.flight_xz_local = chamber.chamber_local;
+    chamber.min_y_local = f32::MAX;
+    chamber.max_y_local = f32::MAX;
+    chamber.floor_y_local = 0.0;
+    let error = chamber
+        .resolve(&areas)
+        .expect_err("overflowing chamber height must be rejected");
+    for needle in [chamber.id.as_str(), "min_y_local"] {
         assert!(error.contains(needle), "{needle}: {error}");
     }
 }

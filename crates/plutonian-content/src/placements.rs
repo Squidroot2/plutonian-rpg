@@ -144,10 +144,6 @@ impl Footprint {
             && point[1] <= self.max[1]
     }
 
-    fn is_finite(self) -> bool {
-        all_finite(&self.min) && all_finite(&self.max)
-    }
-
     fn is_ordered(self) -> bool {
         self.min[0] < self.max[0] && self.min[1] < self.max[1]
     }
@@ -178,19 +174,31 @@ pub struct SawjawChamber {
 impl SawjawChamber {
     /// The world bounds this authored chamber gives its bats.
     pub fn resolve(&self, areas: &Areas) -> Result<ResolvedSawjawChamber, String> {
-        let footprint = |local: Footprint| -> Result<Footprint, String> {
+        let footprint = |field: &str, local: Footprint| -> Result<Footprint, String> {
             Ok(Footprint {
-                min: areas.local_xz_to_world(self.area, local.min)?,
-                max: areas.local_xz_to_world(self.area, local.max)?,
+                min: areas
+                    .local_xz_to_world(self.area, local.min)
+                    .map_err(|error| {
+                        format!("Sawjaw chamber {} field {field}.min: {error}", self.id)
+                    })?,
+                max: areas
+                    .local_xz_to_world(self.area, local.max)
+                    .map_err(|error| {
+                        format!("Sawjaw chamber {} field {field}.max: {error}", self.id)
+                    })?,
             })
         };
-        let height = |local: f32| areas.local_y_to_world(self.area, local);
+        let height = |field: &str, local: f32| {
+            areas
+                .local_y_to_world(self.area, local)
+                .map_err(|error| format!("Sawjaw chamber {} field {field}: {error}", self.id))
+        };
         Ok(ResolvedSawjawChamber {
-            chamber: footprint(self.chamber_local)?,
-            flight_xz: footprint(self.flight_xz_local)?,
-            min_y: height(self.min_y_local)?,
-            max_y: height(self.max_y_local)?,
-            floor_y: height(self.floor_y_local)?,
+            chamber: footprint("chamber_local", self.chamber_local)?,
+            flight_xz: footprint("flight_xz_local", self.flight_xz_local)?,
+            min_y: height("min_y_local", self.min_y_local)?,
+            max_y: height("max_y_local", self.max_y_local)?,
+            floor_y: height("floor_y_local", self.floor_y_local)?,
         })
     }
 }
@@ -522,19 +530,33 @@ impl Placements {
                 entry.area,
                 &format!("Sawjaw chamber {} field area", entry.id),
             )?;
-            let resolved = entry
-                .resolve(areas)
-                .map_err(|error| format!("Sawjaw chamber {} bounds: {error}", entry.id))?;
+            let resolved = entry.resolve(areas)?;
             // Translation rounds, so ordered local limits can still collapse.
-            if !resolved.chamber.is_ordered()
-                || !resolved.flight_xz.is_ordered()
-                || resolved.floor_y >= resolved.min_y
-                || resolved.min_y >= resolved.max_y
-            {
-                return Err(format!(
-                    "Sawjaw chamber {} has collapsed or reversed world bounds",
-                    entry.id
-                ));
+            let collapsed = [
+                (
+                    "chamber_local.min and chamber_local.max",
+                    !resolved.chamber.is_ordered(),
+                ),
+                (
+                    "flight_xz_local.min and flight_xz_local.max",
+                    !resolved.flight_xz.is_ordered(),
+                ),
+                (
+                    "floor_y_local and min_y_local",
+                    resolved.floor_y >= resolved.min_y,
+                ),
+                (
+                    "min_y_local and max_y_local",
+                    resolved.min_y >= resolved.max_y,
+                ),
+            ];
+            for (fields, is_collapsed) in collapsed {
+                if is_collapsed {
+                    return Err(format!(
+                        "Sawjaw chamber {} fields {fields} have collapsed or reversed world bounds",
+                        entry.id
+                    ));
+                }
             }
         }
         Ok(())
@@ -587,9 +609,14 @@ impl Placements {
                         facing_xz,
                         pause_seconds,
                     } => {
-                        if !all_finite(&position_local) || !is_facing(facing_xz) {
+                        if !all_finite(&position_local) {
                             return Err(format!(
-                                "Patrol route {id} field stops[{index}] requires a finite position_local and a nonzero finite facing_xz"
+                                "Patrol route {id} field stops[{index}].position_local must be finite"
+                            ));
+                        }
+                        if !is_facing(facing_xz) {
+                            return Err(format!(
+                                "Patrol route {id} field stops[{index}].facing_xz must be nonzero and finite"
                             ));
                         }
                         pause_seconds
@@ -619,13 +646,34 @@ impl Placements {
                     entry.id
                 ));
             }
-            if !entry.chamber_local.is_finite()
-                || !entry.flight_xz_local.is_finite()
-                || !entry.min_y_local.is_finite()
-                || !entry.max_y_local.is_finite()
-                || !entry.floor_y_local.is_finite()
-            {
-                return Err(format!("Sawjaw chamber {} has non-finite bounds", entry.id));
+            for (field, footprint) in [
+                ("chamber_local", entry.chamber_local),
+                ("flight_xz_local", entry.flight_xz_local),
+            ] {
+                if !all_finite(&footprint.min) {
+                    return Err(format!(
+                        "Sawjaw chamber {} field {field}.min must be finite",
+                        entry.id
+                    ));
+                }
+                if !all_finite(&footprint.max) {
+                    return Err(format!(
+                        "Sawjaw chamber {} field {field}.max must be finite",
+                        entry.id
+                    ));
+                }
+            }
+            for (field, height) in [
+                ("floor_y_local", entry.floor_y_local),
+                ("min_y_local", entry.min_y_local),
+                ("max_y_local", entry.max_y_local),
+            ] {
+                if !height.is_finite() {
+                    return Err(format!(
+                        "Sawjaw chamber {} field {field} must be finite",
+                        entry.id
+                    ));
+                }
             }
             if !entry.chamber_local.is_ordered() {
                 return Err(format!(
@@ -648,9 +696,15 @@ impl Placements {
                     entry.id
                 ));
             }
-            if entry.floor_y_local >= entry.min_y_local || entry.min_y_local >= entry.max_y_local {
+            if entry.floor_y_local >= entry.min_y_local {
                 return Err(format!(
-                    "Sawjaw chamber {} must satisfy floor_y_local < min_y_local < max_y_local",
+                    "Sawjaw chamber {} fields floor_y_local and min_y_local must be ordered",
+                    entry.id
+                ));
+            }
+            if entry.min_y_local >= entry.max_y_local {
+                return Err(format!(
+                    "Sawjaw chamber {} fields min_y_local and max_y_local must be ordered",
                     entry.id
                 ));
             }
@@ -713,12 +767,19 @@ impl Placements {
             if !guards.insert(npc) {
                 return Err(format!("Guard post {id} repeats guard assignment {npc}"));
             }
-            if !all_finite(&entry.position_local)
-                || !is_facing(entry.facing_xz)
-                || !entry.interaction_height_m.is_finite()
-            {
+            if !all_finite(&entry.position_local) {
                 return Err(format!(
-                    "Guard post {id} requires a finite position, nonzero finite facing, and finite interaction height"
+                    "Guard post {id} field position_local must be finite"
+                ));
+            }
+            if !is_facing(entry.facing_xz) {
+                return Err(format!(
+                    "Guard post {id} field facing_xz must be nonzero and finite"
+                ));
+            }
+            if !entry.interaction_height_m.is_finite() {
+                return Err(format!(
+                    "Guard post {id} field interaction_height_m must be finite"
                 ));
             }
             npcs.validate_loadout(npc, items).map_err(|error| {
@@ -782,12 +843,19 @@ impl Placements {
             if !placed_npcs.insert(npc) {
                 return Err(format!("NPC placement {id} repeats NPC {npc}"));
             }
-            if !all_finite(&entry.position_local)
-                || !is_facing(entry.facing_xz)
-                || !entry.interaction_height_m.is_finite()
-            {
+            if !all_finite(&entry.position_local) {
                 return Err(format!(
-                    "NPC placement {id} requires a finite position_local, nonzero finite facing, and finite interaction height"
+                    "NPC placement {id} field position_local must be finite"
+                ));
+            }
+            if !is_facing(entry.facing_xz) {
+                return Err(format!(
+                    "NPC placement {id} field facing_xz must be nonzero and finite"
+                ));
+            }
+            if !entry.interaction_height_m.is_finite() {
+                return Err(format!(
+                    "NPC placement {id} field interaction_height_m must be finite"
                 ));
             }
         }
@@ -880,10 +948,13 @@ impl Placements {
             if let Some(speaker) = entry.speaker {
                 validate_encounter_speaker(entry, speaker, enemy.archetype(), npcs, &mut speakers)?;
             }
-            if !all_finite(&entry.position_local) || !entry.yaw_degrees.is_finite() {
+            if !all_finite(&entry.position_local) {
                 return Err(format!(
-                    "Encounter {id} has a non-finite position or rotation"
+                    "Encounter {id} field position_local must be finite"
                 ));
+            }
+            if !entry.yaw_degrees.is_finite() {
+                return Err(format!("Encounter {id} field yaw_degrees must be finite"));
             }
             if enemy.archetype() == EnemyArchetype::Sawjaw {
                 let Some(chamber_id) = entry.chamber else {
@@ -917,10 +988,11 @@ impl Placements {
         let mut lantern_pickups = 0_usize;
         for entry in &self.pickups {
             let id = entry.id;
-            if !pickups.insert(id) || !all_finite(&entry.position_local) {
-                return Err(format!(
-                    "Pickup {id} has a duplicate ID or non-finite position_local"
-                ));
+            if !pickups.insert(id) {
+                return Err(format!("Pickup {id} has a duplicate ID in field id"));
+            }
+            if !all_finite(&entry.position_local) {
+                return Err(format!("Pickup {id} field position_local must be finite"));
             }
             if entry.stack.item == ItemKind::IlosLantern {
                 items
