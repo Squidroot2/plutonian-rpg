@@ -269,7 +269,7 @@ fn visit(drive: &mut Drive, npc: NpcId) -> Result<(), String> {
         NpcId::Innkeeper => {
             let post = drive
                 .placements
-                .npc_post(npc)
+                .npc_post(npc, &drive.areas)
                 .ok_or("placements have no innkeeper post")?;
             (INNKEEPER_APPROACH_SPOT, post, 0.0)
         }

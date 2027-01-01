@@ -110,7 +110,7 @@ fn shipped_crossing_opens_settles_and_restores_from_a_bed_checkpoint() {
     assert_villager_appearances(app.world_mut());
 }
 
-fn reenter_surface(app: &mut App) {
+pub(super) fn reenter_surface(app: &mut App) {
     use super::super::{use_portal, wait_for_transfer};
     use_portal(app, crate::world::AreaId::NivalisBasin, "hatch");
     wait_for_transfer(app, crate::world::AreaId::OldRelay);

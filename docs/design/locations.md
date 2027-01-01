@@ -126,6 +126,7 @@ All Landmark, Location, and Region definitions — coordinates, radii, kinds, an
 live in `data/locations/catalog.location.ron`.
 A Location's discovery center is authored in its Area's local metres,
 so it moves with the Area's `origin`.
+Region bounds and height limits (`bounds_local`, `min_y_local`, `max_y_local`) are local the same way.
 The discovered Location set is saved in [bed checkpoints](saves.md),
 so discoveries made after the last save are lost on combat death just like XP.
 The set of Areas the player has entered is saved beside it and follows the same rule.

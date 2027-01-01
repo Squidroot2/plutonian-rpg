@@ -111,11 +111,14 @@ pub struct RegionDefinition {
     pub label: String,
     #[serde(default)]
     pub area: AreaId,
+    /// Inclusive height floor in `area`'s local metres.
     #[serde(default)]
-    pub min_y: Option<f32>,
+    pub min_y_local: Option<f32>,
+    /// Inclusive height ceiling in `area`'s local metres.
     #[serde(default)]
-    pub max_y: Option<f32>,
-    pub bounds: RegionBounds,
+    pub max_y_local: Option<f32>,
+    /// Horizontal footprint in `area`'s local metres.
+    pub bounds_local: RegionBounds,
 }
 
 #[derive(Clone, Deserialize)]
@@ -125,16 +128,17 @@ pub enum RegionBounds {
 }
 
 impl RegionDefinition {
-    pub fn contains(&self, area: AreaId, position: [f32; 3]) -> bool {
+    /// Whether this region of `area` holds a position in `area`'s local metres.
+    pub fn contains_local(&self, area: AreaId, position: [f32; 3]) -> bool {
         if self.area != area {
             return false;
         }
-        if self.min_y.is_some_and(|min_y| position[1] < min_y)
-            || self.max_y.is_some_and(|max_y| position[1] > max_y)
+        if self.min_y_local.is_some_and(|min_y| position[1] < min_y)
+            || self.max_y_local.is_some_and(|max_y| position[1] > max_y)
         {
             return false;
         }
-        match &self.bounds {
+        match &self.bounds_local {
             RegionBounds::Box { min, max } => {
                 (min[0]..=max[0]).contains(&position[0]) && (min[1]..=max[1]).contains(&position[2])
             }
@@ -142,9 +146,9 @@ impl RegionDefinition {
         }
     }
 
-    /// Axis-aligned XZ bounding box covering this region's bounds.
-    pub fn xz_bounds(&self) -> Option<([f32; 2], [f32; 2])> {
-        match &self.bounds {
+    /// Axis-aligned local XZ bounding box covering this region's bounds.
+    pub fn xz_bounds_local(&self) -> Option<([f32; 2], [f32; 2])> {
+        match &self.bounds_local {
             RegionBounds::Box { min, max } => Some((*min, *max)),
             RegionBounds::Polygon(points) => {
                 let first = *points.first()?;
@@ -184,23 +188,31 @@ impl Locations {
         self.locations.iter().any(|location| location.id == id)
     }
 
-    /// Returns the first Region matching `area` and `position` in catalog order.
-    pub fn region_at(&self, area: AreaId, position: [f32; 3]) -> Option<&RegionDefinition> {
+    /// Returns the first Region of `area` holding the world-space `position`, in
+    /// catalog order. A position that does not translate into `area`'s local
+    /// space matches nothing.
+    pub fn region_at(
+        &self,
+        areas: &Areas,
+        area: AreaId,
+        position: [f32; 3],
+    ) -> Option<&RegionDefinition> {
+        let local = areas.world_to_local(area, position).ok()?;
         self.regions
             .iter()
-            .find(|region| region.contains(area, position))
+            .find(|region| region.contains_local(area, local))
     }
 
-    /// Resolves the HUD current-place label from `area` and `position`, falling back to the
-    /// Area catalog's label for `area`.
+    /// Resolves the HUD current-place label from `area` and the world-space `position`,
+    /// falling back to the Area catalog's label for `area`.
     pub fn hud_label<'a>(&'a self, areas: &'a Areas, area: AreaId, position: [f32; 3]) -> &'a str {
-        self.region_at(area, position)
+        self.region_at(areas, area, position)
             .map_or_else(|| areas.hud_label(area), |region| region.label.as_str())
     }
 
     /// Every location, landmark and region must name a defined Area,
-    /// and every location center and landmark vertex must translate
-    /// into world space.
+    /// and every location center, landmark vertex and region bound must
+    /// translate into world space.
     pub fn validate_area_references(&self, areas: &Areas) -> Result<(), String> {
         for location in &self.locations {
             areas.require(
@@ -227,6 +239,7 @@ impl Locations {
         }
         for region in &self.regions {
             areas.require(region.area, &format!("Region {} field area", region.id))?;
+            validate_region_translation(areas, region)?;
         }
         Ok(())
     }
@@ -268,6 +281,35 @@ impl Locations {
     }
 }
 
+fn validate_region_translation(areas: &Areas, region: &RegionDefinition) -> Result<(), String> {
+    let heights = [
+        ("min_y_local", region.min_y_local),
+        ("max_y_local", region.max_y_local),
+    ];
+    for (field, height) in heights {
+        if let Some(height) = height {
+            areas
+                .local_y_to_world(region.area, height)
+                .map_err(|error| format!("Region {} field {field}: {error}", region.id))?;
+        }
+    }
+    let points: &[[f32; 2]] = match &region.bounds_local {
+        RegionBounds::Box { min, max } => &[*min, *max],
+        RegionBounds::Polygon(points) => points,
+    };
+    for (index, point) in points.iter().enumerate() {
+        areas
+            .local_xz_to_world(region.area, *point)
+            .map_err(|error| {
+                format!(
+                    "Region {} vertex {index} field bounds_local: {error}",
+                    region.id
+                )
+            })?;
+    }
+    Ok(())
+}
+
 fn validate_regions(regions: &[RegionDefinition]) -> Result<(), String> {
     let mut ids = BTreeSet::new();
     for region in regions {
@@ -275,13 +317,16 @@ fn validate_regions(regions: &[RegionDefinition]) -> Result<(), String> {
             return Err(format!("Duplicate region ID {}", region.id));
         }
         if region.label.trim().is_empty()
-            || region.min_y.is_some_and(|y| !y.is_finite())
-            || region.max_y.is_some_and(|y| !y.is_finite())
-            || matches!((region.min_y, region.max_y), (Some(min), Some(max)) if min > max)
+            || region.min_y_local.is_some_and(|y| !y.is_finite())
+            || region.max_y_local.is_some_and(|y| !y.is_finite())
+            || matches!(
+                (region.min_y_local, region.max_y_local),
+                (Some(min), Some(max)) if min > max
+            )
         {
             return Err(format!("Invalid region {}", region.id));
         }
-        let valid_bounds = match &region.bounds {
+        let valid_bounds = match &region.bounds_local {
             RegionBounds::Box { min, max } => {
                 is_finite_array(*min) && is_finite_array(*max) && min[0] < max[0] && min[1] < max[1]
             }
@@ -370,6 +415,22 @@ mod tests {
                 &["missing_area", "unknown area"],
             ),
             (
+                "non-finite region vertex",
+                Box::new(|catalog| {
+                    let region = &mut catalog.regions[0];
+                    region.bounds_local =
+                        RegionBounds::Polygon(vec![[0.0, 0.0], [1.0, f32::INFINITY], [1.0, 1.0]]);
+                }),
+                true,
+                &["hushcap_caverns", "vertex 1", "bounds_local"],
+            ),
+            (
+                "non-finite region height",
+                Box::new(|catalog| catalog.regions[0].max_y_local = Some(f32::INFINITY)),
+                true,
+                &["hushcap_caverns", "max_y_local"],
+            ),
+            (
                 "non-finite landmark vertex",
                 Box::new(|catalog| {
                     let landmark = catalog
@@ -421,9 +482,9 @@ mod tests {
                     id: ContentId::new("cavern"),
                     label: "CAVERN".to_owned(),
                     area: AreaId::NivalisBasin,
-                    min_y: None,
-                    max_y: Some(5.0),
-                    bounds: RegionBounds::Box {
+                    min_y_local: None,
+                    max_y_local: Some(5.0),
+                    bounds_local: RegionBounds::Box {
                         min: [0.0, 20.0],
                         max: [20.0, 40.0],
                     },
@@ -432,9 +493,9 @@ mod tests {
                     id: ContentId::new("flats"),
                     label: "FLATS".to_owned(),
                     area: AreaId::NivalisBasin,
-                    min_y: None,
-                    max_y: None,
-                    bounds: RegionBounds::Polygon(vec![
+                    min_y_local: None,
+                    max_y_local: None,
+                    bounds_local: RegionBounds::Polygon(vec![
                         [-30.0, 10.0],
                         [-10.0, 10.0],
                         [-10.0, 30.0],
@@ -445,9 +506,9 @@ mod tests {
                     id: ContentId::new("settlement"),
                     label: "SETTLEMENT".to_owned(),
                     area: AreaId::NivalisBasin,
-                    min_y: None,
-                    max_y: None,
-                    bounds: RegionBounds::Box {
+                    min_y_local: None,
+                    max_y_local: None,
+                    bounds_local: RegionBounds::Box {
                         min: [-12.0, -10.0],
                         max: [12.0, 15.0],
                     },
@@ -494,9 +555,9 @@ mod tests {
                 id: ContentId::new("inner"),
                 label: "INNER".to_owned(),
                 area: AreaId::NivalisBasin,
-                min_y: None,
-                max_y: None,
-                bounds: RegionBounds::Box {
+                min_y_local: None,
+                max_y_local: None,
+                bounds_local: RegionBounds::Box {
                     min: [-2.0, -2.0],
                     max: [2.0, 2.0],
                 },

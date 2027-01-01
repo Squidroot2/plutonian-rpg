@@ -65,6 +65,22 @@ pub(crate) fn playing_game() -> App {
     app
 }
 
+/// [`playing_game`] with the Nivalis Basin origin moved by `delta` before
+/// loading, so every resolved fixture sits at its translated world position.
+pub(crate) fn shifted_playing_game(delta: Vec3) -> App {
+    let mut app = game();
+    step_until(&mut app, 10_000, |world| {
+        *world.resource::<State<crate::GameState>>().get() == crate::GameState::Title
+    });
+    crate::content::shift_area_origin(
+        &mut app.world_mut().resource_mut::<crate::content::Areas>(),
+        AreaId::NivalisBasin,
+        delta,
+    );
+    load_session(&mut app);
+    app
+}
+
 /// Resolves a point written in `area`'s local metres against the running
 /// world's Area catalog.
 pub(crate) fn area_point(world: &World, area: AreaId, local: Vec3) -> Vec3 {

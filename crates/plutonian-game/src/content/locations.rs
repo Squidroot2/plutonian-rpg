@@ -80,7 +80,7 @@ impl RegionIndex {
     fn build(regions: &[RegionDefinition]) -> Self {
         let mut bounds: BTreeMap<AreaId, ([f32; 2], [f32; 2])> = BTreeMap::new();
         for region in regions {
-            let Some((r_min, r_max)) = region.xz_bounds() else {
+            let Some((r_min, r_max)) = region.xz_bounds_local() else {
                 continue;
             };
             let slot = bounds.entry(region.area).or_insert((r_min, r_max));
@@ -94,7 +94,7 @@ impl RegionIndex {
             .map(|(area, (min, max))| (area, AreaRegionGrid::new(min, max)))
             .collect();
         for (region_idx, region) in regions.iter().enumerate() {
-            let Some((r_min, r_max)) = region.xz_bounds() else {
+            let Some((r_min, r_max)) = region.xz_bounds_local() else {
                 continue;
             };
             if let Some(grid) = areas.get_mut(&region.area) {
@@ -127,13 +127,18 @@ impl RegionCache {
         self.last_query = None;
     }
 
-    /// Returns the first matching region in catalog order using the spatial index and last-query cache.
+    /// Returns the first region holding the world-space `position`, in catalog order,
+    /// using the spatial index and last-query cache. The index and cache hold `area`'s
+    /// local coordinates. A position that does not translate matches nothing.
     pub fn region_at<'a>(
         &mut self,
+        areas: &Areas,
         locations: &'a Locations,
         area: AreaId,
         position: Vec3,
     ) -> Option<&'a RegionDefinition> {
+        let local = areas.world_to_local(area, position.to_array()).ok()?;
+        let position = Vec3::from_array(local);
         if let Some((cached_area, cached_pos, cached_idx)) = self.last_query
             && cached_area == area
             && cached_pos == position
@@ -143,18 +148,17 @@ impl RegionCache {
         let index = self
             .index
             .get_or_insert_with(|| RegionIndex::build(&locations.regions));
-        let coords = position.to_array();
         let matched = index
             .candidates(area, position)
             .iter()
             .copied()
-            .find(|&idx| locations.regions[idx].contains(area, coords));
+            .find(|&idx| locations.regions[idx].contains_local(area, local));
         self.last_query = Some((area, position, matched));
         matched.map(|idx| &locations.regions[idx])
     }
 
-    /// Resolves the HUD current-place label from `area` and `position`, falling back to the
-    /// Area catalog's label for `area`.
+    /// Resolves the HUD current-place label from `area` and the world-space `position`,
+    /// falling back to the Area catalog's label for `area`.
     pub fn hud_label<'a>(
         &mut self,
         areas: &'a Areas,
@@ -162,7 +166,7 @@ impl RegionCache {
         area: AreaId,
         position: Vec3,
     ) -> &'a str {
-        self.region_at(locations, area, position)
+        self.region_at(areas, locations, area, position)
             .map_or_else(|| areas.hud_label(area), |region| region.label.as_str())
     }
 }
@@ -202,8 +206,10 @@ mod tests {
                         );
                         // Repeat same query to exercise stationary cache hit.
                         assert_eq!(
-                            cache.region_at(catalog, area, pos).map(|r| r.id),
-                            catalog.region_at(area, pos.to_array()).map(|r| r.id),
+                            cache.region_at(&areas, catalog, area, pos).map(|r| r.id),
+                            catalog
+                                .region_at(&areas, area, pos.to_array())
+                                .map(|r| r.id),
                             "stationary hit mismatch at {area:?} {pos}"
                         );
                     }
@@ -237,9 +243,9 @@ mod tests {
                     id: ContentId::new("distant"),
                     label: "DISTANT".to_owned(),
                     area: AreaId::NivalisBasin,
-                    min_y: None,
-                    max_y: None,
-                    bounds: RegionBounds::Box {
+                    min_y_local: None,
+                    max_y_local: None,
+                    bounds_local: RegionBounds::Box {
                         min: [99.0, 99.0],
                         max: [101.0, 101.0],
                     },
@@ -248,9 +254,9 @@ mod tests {
                     id: ContentId::new("center"),
                     label: "CENTER".to_owned(),
                     area: AreaId::NivalisBasin,
-                    min_y: None,
-                    max_y: None,
-                    bounds: RegionBounds::Box {
+                    min_y_local: None,
+                    max_y_local: None,
+                    bounds_local: RegionBounds::Box {
                         min: [-1.0, -1.0],
                         max: [1.0, 1.0],
                     },
@@ -280,9 +286,9 @@ mod tests {
                 id: ContentId::new("override_center"),
                 label: "OVERRIDE".to_owned(),
                 area: AreaId::NivalisBasin,
-                min_y: None,
-                max_y: None,
-                bounds: RegionBounds::Box {
+                min_y_local: None,
+                max_y_local: None,
+                bounds_local: RegionBounds::Box {
                     min: [-2.0, -2.0],
                     max: [2.0, 2.0],
                 },
@@ -293,5 +299,78 @@ mod tests {
             cache.hud_label(&areas, &catalog, AreaId::NivalisBasin, position),
             catalog.hud_label(&areas, AreaId::NivalisBasin, position.to_array())
         );
+    }
+
+    #[test]
+    fn region_cache_matches_linear_scan_when_only_the_area_origin_moves() {
+        let region = |id: &'static str, max_y_local, bounds_local| RegionDefinition {
+            id: ContentId::new(id),
+            label: id.to_uppercase(),
+            area: AreaId::NivalisBasin,
+            min_y_local: None,
+            max_y_local,
+            bounds_local,
+        };
+        let catalog = Locations {
+            locations: Vec::new(),
+            landmarks: Vec::new(),
+            regions: vec![
+                region(
+                    "vault",
+                    Some(4.0),
+                    RegionBounds::Box {
+                        min: [0.0, 0.0],
+                        max: [10.0, 10.0],
+                    },
+                ),
+                region(
+                    "yard",
+                    None,
+                    RegionBounds::Polygon(vec![
+                        [-5.0, -5.0],
+                        [15.0, -5.0],
+                        [15.0, 15.0],
+                        [-5.0, 15.0],
+                    ]),
+                ),
+            ],
+        };
+        let vault = Some(ContentId::new("vault"));
+        let yard = Some(ContentId::new("yard"));
+        let mut cache = RegionCache::default();
+
+        // World point, origin shift, then the Region before and after it.
+        for (point, delta, before, after) in [
+            (
+                Vec3::new(2.0, 1.0, 2.0),
+                Vec3::new(0.0, -6.0, 0.0),
+                vault,
+                yard,
+            ),
+            (
+                Vec3::new(2.0, 1.0, 2.0),
+                Vec3::new(100.0, 0.0, 0.0),
+                vault,
+                None,
+            ),
+            (
+                Vec3::new(30.0, 1.0, 30.0),
+                Vec3::new(25.0, 0.0, 25.0),
+                None,
+                vault,
+            ),
+        ] {
+            let mut areas = crate::content::test_areas();
+            let mut check = |areas: &Areas, point: Vec3, expected| {
+                let linear = catalog.region_at(areas, AreaId::NivalisBasin, point.to_array());
+                assert_eq!(linear.map(|r| r.id), expected, "linear at {point}");
+                let cached = cache.region_at(areas, &catalog, AreaId::NivalisBasin, point);
+                assert_eq!(cached.map(|r| r.id), expected, "cached at {point}");
+            };
+            check(&areas, point, before);
+            crate::content::shift_area_origin(&mut areas, AreaId::NivalisBasin, delta);
+            check(&areas, point, after);
+            check(&areas, point + delta, before);
+        }
     }
 }

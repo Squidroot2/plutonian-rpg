@@ -20,7 +20,8 @@ use crate::{
     GameState,
     combat::Dead,
     content::{
-        NpcId, NpcRouteId, Placements, WorldRuleId, WorldRules, composition::register_modular,
+        Areas, NpcId, NpcRouteId, Placements, WorldRuleId, WorldRules,
+        composition::register_modular,
     },
     crossing::village,
     enemy::GroundMovement,
@@ -88,7 +89,11 @@ fn remove_owned_route(entity: Entity, commands: &mut Commands) {
 /// and is left alone.
 pub(crate) fn sync_route_rules(
     journal: Res<QuestJournal>,
-    (rules, placements): (Option<Res<WorldRules>>, Option<Res<Placements>>),
+    (rules, placements, areas): (
+        Option<Res<WorldRules>>,
+        Option<Res<Placements>>,
+        Option<Res<Areas>>,
+    ),
     added_speakers: Query<(), Added<NpcId>>,
     new_deaths: Query<(), (With<NpcId>, Added<Dead>)>,
     speakers: Query<(
@@ -101,7 +106,7 @@ pub(crate) fn sync_route_rules(
     )>,
     mut commands: Commands,
 ) {
-    let (Some(rules), Some(placements)) = (rules, placements) else {
+    let (Some(rules), Some(placements), Some(areas)) = (rules, placements, areas) else {
         return;
     };
     if !journal.is_changed()
@@ -141,7 +146,7 @@ pub(crate) fn sync_route_rules(
                     commands.entity(entity).insert(village::travel());
                 }
                 commands.entity(entity).insert((
-                    build_npc_route(definition, placement),
+                    build_npc_route(definition, placement, &areas),
                     RuleRoute {
                         rule: rule.id(),
                         route,
@@ -167,7 +172,7 @@ pub(crate) fn sync_route_rules(
                 commands.entity(entity).insert(village::travel());
             }
             commands.entity(entity).insert((
-                build_npc_route(definition, placement),
+                build_npc_route(definition, placement, &areas),
                 RuleRoute {
                     rule: rule.id(),
                     route,
@@ -187,10 +192,10 @@ mod tests {
             test_locations, test_npcs, test_placements,
         },
         crossing::{AuditorDoor, sync_auditor_door},
-        npc_route::NpcRoute,
+        npc_route::{NpcRoute, RouteStop},
         quest::{FactId, QuestAction, test_journal},
         test_app::{STEP, base_app, finish_app},
-        world::AreaId,
+        world::{AreaId, SpawnAreaContent, WorldLayout},
     };
 
     fn test_door() -> AuditorDoor {
@@ -272,6 +277,7 @@ mod tests {
         app.insert_resource(fixture_catalog(ilo_id, ilo_when));
         app.insert_resource(test_journal());
         app.insert_resource(test_placements().clone());
+        app.insert_resource(crate::content::test_areas());
         app.add_systems(Update, (sync_route_rules, sync_auditor_door));
         let ilo = app
             .world_mut()
@@ -318,7 +324,7 @@ mod tests {
             .iter_mut()
             .find(|entry| entry.npc == NpcId::Ilo)
             .expect("Ilo is placed");
-        camp.position = [-100.0, -1.46, 150.0];
+        camp.position_local = [-100.0, -1.46, 150.0];
         camp.facing_xz = [1.0, 0.0];
         app.insert_resource(placements);
 
@@ -334,6 +340,97 @@ mod tests {
             .stops()[0];
         assert_eq!(camp_stop.position, Vec2::new(-100.0, 150.0));
         assert_eq!(camp_stop.facing, Vec3::X);
+        assert_eq!(
+            app.world()
+                .get::<NpcRoute>(ilo)
+                .expect("rounds under way")
+                .stops()[1..],
+            shipped_ilo_stops(&crate::content::test_areas())[1..],
+            "moving the placement leaves the authored points alone"
+        );
+    }
+
+    fn shipped_ilo_stops(areas: &Areas) -> Vec<RouteStop> {
+        let placements = test_placements();
+        build_npc_route(
+            placements
+                .npc_route(NpcRouteId::new("ilo_waystone_rounds"))
+                .expect("the shipped route definition"),
+            placements.npc_placement(NpcId::Ilo).expect("Ilo is placed"),
+            areas,
+        )
+        .stops()
+        .to_vec()
+    }
+
+    /// The standing speaker, Home and every Point resolve through the
+    /// supplied catalog once, however often the route is rebuilt.
+    #[test]
+    fn a_moved_area_carries_the_speaker_and_the_whole_patrol_together() {
+        let delta = Vec3::new(30.0, 2.0, -40.0);
+        let authored = crate::content::test_areas();
+        let mut shifted = authored.clone();
+        crate::content::shift_area_origin(&mut shifted, AreaId::NivalisBasin, delta);
+
+        let items = crate::content::test_items();
+        let mut models = Assets::<bevy::gltf::Gltf>::default();
+        let character = models.add(crate::loading::test_gltf());
+        let mut app = base_app(STEP);
+        app.insert_resource(crate::loading::GameAssets::test_stub(items, character))
+            .insert_resource(models)
+            .insert_resource(items.clone())
+            .insert_resource(test_npcs().clone())
+            .insert_resource(crate::content::test_shops().clone())
+            .insert_resource(WorldLayout::Campaign)
+            .insert_resource(fixture_catalog("fixture_rounds", COMPLETED_WAYSTONE))
+            .insert_resource(test_journal())
+            .insert_resource(test_placements().clone())
+            .insert_resource(shifted)
+            .add_observer(crate::crossing::spawn_npc_placements)
+            .add_systems(Update, sync_route_rules);
+        finish_app(&mut app, 1);
+        app.world_mut().trigger(SpawnAreaContent {
+            area: AreaId::NivalisBasin,
+            seed_pickups: false,
+        });
+        record_fact(&mut app, FactId::new("accepted_waystone_repair"));
+        record(&mut app, QuestAction::LitRoadWaystones);
+        record_fact(&mut app, FactId::new("reported_waystone_repair"));
+        app.update();
+
+        let (ilo, standing) = app
+            .world_mut()
+            .query::<(Entity, &NpcId, &Transform)>()
+            .iter(app.world())
+            .find_map(|(entity, &id, transform)| {
+                (id == NpcId::Ilo).then_some((entity, transform.translation))
+            })
+            .expect("Ilo's placement spawns");
+        let expected: Vec<_> = shipped_ilo_stops(&authored)
+            .into_iter()
+            .map(|stop| RouteStop {
+                position: stop.position + delta.xz(),
+                ..stop
+            })
+            .collect();
+        let stops = |app: &App| {
+            app.world()
+                .get::<NpcRoute>(ilo)
+                .expect("rounds under way")
+                .stops()
+                .to_vec()
+        };
+        assert_eq!(standing.xz(), expected[0].position, "speaker and Home");
+        assert_eq!(stops(&app), expected);
+
+        // Take the route away and assign it again: the rebuild starts from
+        // the authored points, not the previously resolved ones.
+        app.world_mut()
+            .entity_mut(ilo)
+            .remove::<(NpcRoute, RuleRoute)>();
+        replace_catalog(&mut app, "fixture_rounds", COMPLETED_WAYSTONE);
+        app.update();
+        assert_eq!(stops(&app), expected);
     }
 
     /// The shipped route definition is reusable data: a second rule
@@ -348,7 +445,7 @@ mod tests {
             .iter_mut()
             .find(|entry| entry.npc == NpcId::Innkeeper)
             .expect("the innkeeper is placed");
-        innkeeper.position = [-100.0, -1.46, 150.0];
+        innkeeper.position_local = [-100.0, -1.46, 150.0];
         innkeeper.facing_xz = [1.0, 0.0];
 
         let rules = parse(
@@ -375,6 +472,7 @@ mod tests {
         app.insert_resource(rules);
         app.insert_resource(test_journal());
         app.insert_resource(placements);
+        app.insert_resource(crate::content::test_areas());
         app.add_systems(Update, sync_route_rules);
         let innkeeper_entity = app
             .world_mut()
@@ -433,7 +531,7 @@ mod tests {
             stops: vec![
                 NpcRouteStopDefinition::Home { pause_seconds: 3.0 },
                 NpcRouteStopDefinition::Point {
-                    position: [0.0, 5.0],
+                    position_local: [0.0, 5.0],
                     facing_xz: [0.0, 1.0],
                     pause_seconds: 7.0,
                 },
@@ -452,6 +550,7 @@ mod tests {
         app.insert_resource(catalog("fixture_rounds", "ilo_waystone_rounds"));
         app.insert_resource(test_journal());
         app.insert_resource(placements);
+        app.insert_resource(crate::content::test_areas());
         app.add_systems(Update, sync_route_rules);
         let ilo = app
             .world_mut()
@@ -522,6 +621,7 @@ mod tests {
                 .npc_route(NpcRouteId::new("ilo_waystone_rounds"))
                 .expect("the shipped route definition"),
             placements.npc_placement(NpcId::Ilo).expect("Ilo is placed"),
+            &crate::content::test_areas(),
         );
         app.world_mut().entity_mut(ilo).remove::<RuleRoute>();
         app.world_mut().entity_mut(ilo).insert(unowned);
@@ -670,6 +770,7 @@ mod tests {
                 .npc_route(NpcRouteId::new("ilo_waystone_rounds"))
                 .expect("the shipped route definition"),
             placements.npc_placement(NpcId::Ilo).expect("Ilo is placed"),
+            &crate::content::test_areas(),
         );
         app.world_mut().entity_mut(ilo).insert(unowned);
         replace_catalog(&mut app, "renamed_ilo_rounds", COMPLETED_WAYSTONE);

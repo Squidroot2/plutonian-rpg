@@ -1017,9 +1017,6 @@ fn refresh_hud(
             (Some((_, pose)), Some(locations), Some(areas)) => region_cache
                 .hud_label(areas, locations, area, pose.translation)
                 .to_owned(),
-            (Some((_, pose)), Some(locations), None) => locations
-                .region_at(area, pose.translation.to_array())
-                .map_or_else(|| fallback(area), |region| region.label.clone()),
             _ => fallback(area),
         },
     };
@@ -2482,9 +2479,9 @@ mod tests {
                     id: plutonian_game::content::ContentId::new("vault"),
                     label: "VAULT".to_owned(),
                     area: AreaId::NivalisBasin,
-                    min_y: None,
-                    max_y: Some(4.0),
-                    bounds: plutonian_game::content::RegionBounds::Box {
+                    min_y_local: None,
+                    max_y_local: Some(4.0),
+                    bounds_local: plutonian_game::content::RegionBounds::Box {
                         min: [10.0, 20.0],
                         max: [20.0, 30.0],
                     },
@@ -2493,9 +2490,9 @@ mod tests {
                     id: plutonian_game::content::ContentId::new("town"),
                     label: "TOWN".to_owned(),
                     area: AreaId::NivalisBasin,
-                    min_y: None,
-                    max_y: None,
-                    bounds: plutonian_game::content::RegionBounds::Box {
+                    min_y_local: None,
+                    max_y_local: None,
+                    bounds_local: plutonian_game::content::RegionBounds::Box {
                         min: [-5.0, -5.0],
                         max: [5.0, 5.0],
                     },
