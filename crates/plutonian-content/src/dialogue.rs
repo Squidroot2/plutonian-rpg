@@ -85,10 +85,6 @@ impl NoticeId {
     pub const BeaconRestored: Self = Self::new("beacon_restored");
     pub const BeaconSocketEmpty: Self = Self::new("beacon_socket_empty");
     pub const OldRelaySurveyLog: Self = Self::new("old_relay_survey_log");
-    pub const OldRelayAirlockSlate: Self = Self::new("old_relay_airlock_slate");
-    pub const OldRelayWatchLedger: Self = Self::new("old_relay_watch_ledger");
-    pub const OldRelayMaintenanceLog: Self = Self::new("old_relay_maintenance_log");
-    pub const OldRelayCalibrationNote: Self = Self::new("old_relay_calibration_note");
     pub const OldRelayHatchMarkings: Self = Self::new("old_relay_hatch_markings");
     pub const OldRelaySealedHatch: Self = Self::new("old_relay_sealed_hatch");
     pub const OldRelayArchiveGateOpen: Self = Self::new("old_relay_archive_gate_open");
@@ -121,10 +117,6 @@ impl NoticeId {
         Self::BeaconRestored,
         Self::BeaconSocketEmpty,
         Self::OldRelaySurveyLog,
-        Self::OldRelayAirlockSlate,
-        Self::OldRelayWatchLedger,
-        Self::OldRelayMaintenanceLog,
-        Self::OldRelayCalibrationNote,
         Self::OldRelayHatchMarkings,
         Self::OldRelaySealedHatch,
         Self::OldRelayArchiveGateOpen,
