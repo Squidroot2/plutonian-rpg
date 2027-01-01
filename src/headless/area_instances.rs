@@ -1212,6 +1212,361 @@ fn interior_fixture_snapshot(world: &mut World, instance: Entity) -> Vec<(String
     rows
 }
 
+/// The Relay sites a shifted origin must carry with it, plus the named
+/// region holding the encounter home and the unchanged neighbor bed.
+struct RelaySiteSnapshot {
+    encounter: CatalogSite,
+    pickup: CatalogSite,
+    neighbor_bed_position: Vec3,
+    region: (ContentId, String),
+}
+
+const SHIFTED_SITE_TOLERANCE_M: f32 = 0.15;
+
+fn relay_campaign(delta: Option<Vec3>) -> App {
+    let mut app = game();
+    step_until(&mut app, 10_000, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::Title
+    });
+    if let Some(delta) = delta {
+        crate::content::shift_area_origin(
+            &mut app.world_mut().resource_mut::<crate::content::Areas>(),
+            AreaId::OldRelay,
+            delta,
+        );
+    }
+    load_session(&mut app);
+    app
+}
+
+fn enter_relay(app: &mut App) {
+    power_relay(app.world_mut());
+    use_portal(app, AreaId::NivalisBasin, "hatch");
+    wait_for_transfer(app, AreaId::OldRelay);
+}
+
+fn neighbor_bed_position(app: &mut App) -> Vec3 {
+    let world = app.world_mut();
+    let bed = tent_bed(world);
+    world
+        .get::<Transform>(bed)
+        .expect("neighbor bed pose")
+        .translation
+}
+
+fn relay_site_snapshot(
+    app: &mut App,
+    encounter_id: ContentId,
+    pickup_id: ContentId,
+    neighbor_bed_position: Vec3,
+) -> RelaySiteSnapshot {
+    use bevy::ecs::system::RunSystemOnce;
+
+    let world = app.world_mut();
+    let origin = area_origin(world, AreaId::OldRelay);
+    let encounter_entity = encounter_entity(world, EncounterId::Added(encounter_id));
+    let encounter = CatalogSite {
+        key: format!("encounter:{encounter_id}"),
+        position: world
+            .get::<Transform>(encounter_entity)
+            .expect("encounter pose")
+            .translation,
+        origin,
+        name: world
+            .get::<Name>(encounter_entity)
+            .expect("encounter label")
+            .as_str()
+            .to_owned(),
+        owner_area: catalog_site_owner_area(world, encounter_entity),
+    };
+    let (placement, pickup) = {
+        let mut query = world.query::<(Entity, &PlacedPickup, &Transform, Option<&Name>)>();
+        let (entity, placement, position, name) = query
+            .iter(world)
+            .find_map(|(entity, placed, transform, name)| {
+                (placed.id == pickup_id).then_some((
+                    entity,
+                    *placed,
+                    transform.translation,
+                    name.expect("placed pickup label").as_str().to_owned(),
+                ))
+            })
+            .unwrap_or_else(|| panic!("{pickup_id} must spawn in the Relay"));
+        let owner_area = catalog_site_owner_area(world, entity);
+        (
+            placement,
+            CatalogSite {
+                key: format!("pickup:{pickup_id}"),
+                position,
+                origin,
+                name,
+                owner_area,
+            },
+        )
+    };
+    world
+        .run_system_once(
+            move |spatial: SpatialQuery, locations: Res<Locations>, areas: Res<Areas>| {
+                assert_pickup_grounded(&spatial, &locations, &areas, placement, pickup.position);
+            },
+        )
+        .expect("the pickup grounding probe must run");
+
+    let areas = world.resource::<Areas>().clone();
+    let locations = world.resource::<Locations>().clone();
+    let placements = world.resource::<Placements>().clone();
+    let authored_home = Vec3::from_array(
+        placements
+            .encounters()
+            .find(|entry| entry.id == encounter_id)
+            .expect("the encounter resolves in the placements catalog")
+            .position_world(&areas)
+            .expect("the encounter home resolves against the Areas")
+            .to_owned(),
+    );
+    assert!(
+        (encounter.position - authored_home).length() < SHIFTED_SITE_TOLERANCE_M,
+        "fresh rooted encounter spawns at its authored home {authored_home}, got {}",
+        encounter.position
+    );
+    let region = locations
+        .region_at(&areas, AreaId::OldRelay, encounter.position.to_array())
+        .map(|region| (region.id, region.label.clone()))
+        .expect("the encounter home stands in a named Relay region");
+
+    RelaySiteSnapshot {
+        encounter,
+        pickup,
+        neighbor_bed_position,
+        region,
+    }
+}
+
+fn assert_relay_sites_moved(before: &RelaySiteSnapshot, after: &RelaySiteSnapshot, delta: Vec3) {
+    for (before_site, after_site) in [
+        (&before.encounter, &after.encounter),
+        (&before.pickup, &after.pickup),
+    ] {
+        assert_catalog_site_moved(
+            before_site,
+            after_site,
+            delta,
+            AreaId::OldRelay,
+            SHIFTED_SITE_TOLERANCE_M,
+        );
+    }
+    assert_eq!(
+        before.region, after.region,
+        "the world region query follows the shifted site"
+    );
+    assert!(
+        (after.neighbor_bed_position - before.neighbor_bed_position).length() < 0.01,
+        "the neighboring Nivalis bed stays in its own frame: {} vs {}",
+        before.neighbor_bed_position,
+        after.neighbor_bed_position
+    );
+}
+
+/// Fresh unshifted and fresh shifted campaigns agree on the Relay's rooted
+/// encounter, grounded pickup, discovery and region once the shifted
+/// catalog is in place before loading, and a checkpoint created in the
+/// shifted campaign reloads to the same shifted sites.
+fn assert_shifted_relay_sites_follow_origin() {
+    let delta = Vec3::new(120.0, 35.0, -240.0);
+
+    let mut baseline_app = relay_campaign(None);
+    let encounter_id = {
+        let placements = baseline_app.world().resource::<Placements>().clone();
+        let enemies = baseline_app
+            .world()
+            .resource::<crate::content::Enemies>()
+            .clone();
+        // The archive hushcap is rooted (kinematic), so its fresh spawn
+        // stays at its authored home instead of wandering off it.
+        let entry = placements
+            .encounters()
+            .find(|entry| {
+                entry.area == AreaId::OldRelay && entry.id.as_str() == "relay_archive_hushcap"
+            })
+            .expect("the Relay catalogs an archive hushcap encounter");
+        assert_eq!(
+            enemies
+                .get(entry.enemy)
+                .expect("the encounter enemy resolves")
+                .archetype(),
+            crate::content::EnemyArchetype::Hushcap,
+            "the chosen encounter is the rooted hushcap"
+        );
+        entry.id
+    };
+    let pickup_id = {
+        let placements = baseline_app.world().resource::<Placements>().clone();
+        // The control-deck healing consumable, selected by its stable
+        // placement ID and checked against its cataloged purpose.
+        let wanted = ContentId::new("relay_control_potion");
+        let entry = placements
+            .pickups()
+            .find(|entry| entry.id == wanted)
+            .unwrap_or_else(|| panic!("{wanted} resolves in the placements catalog"));
+        assert_eq!(
+            entry.area,
+            AreaId::OldRelay,
+            "the pickup stands in the Relay"
+        );
+        assert_eq!(
+            entry.stack.item,
+            ItemKind::HealingPotion,
+            "the chosen pickup is the healing consumable"
+        );
+        entry.id
+    };
+    let discovery = {
+        let wanted = ContentId::new("old_relay");
+        let location = baseline_app
+            .world()
+            .resource::<Locations>()
+            .locations
+            .iter()
+            .find(|location| location.id == wanted)
+            .unwrap_or_else(|| panic!("{wanted} resolves in the locations catalog"))
+            .clone();
+        assert_eq!(
+            location.area,
+            AreaId::OldRelay,
+            "the chosen discovery stands in the Relay"
+        );
+        location
+    };
+    let baseline_center = {
+        let areas = baseline_app.world().resource::<Areas>().clone();
+        Vec3::from_array(
+            discovery
+                .position_world(&areas)
+                .expect("the discovery center resolves against the Areas"),
+        )
+    };
+    let neighbor_before = neighbor_bed_position(&mut baseline_app);
+    assert!(
+        !baseline_app
+            .world()
+            .resource::<QuestJournal>()
+            .is_location_discovered(discovery.id),
+        "the Relay location starts undiscovered"
+    );
+    enter_relay(&mut baseline_app);
+    step_until(&mut baseline_app, 200, |world| {
+        world
+            .resource::<QuestJournal>()
+            .is_location_discovered(discovery.id)
+    });
+    let before = relay_site_snapshot(&mut baseline_app, encounter_id, pickup_id, neighbor_before);
+
+    let mut shifted_app = relay_campaign(Some(delta));
+    let neighbor_after = neighbor_bed_position(&mut shifted_app);
+    assert!(
+        !shifted_app
+            .world()
+            .resource::<QuestJournal>()
+            .is_location_discovered(discovery.id),
+        "the shifted campaign starts with the Relay location undiscovered"
+    );
+    enter_relay(&mut shifted_app);
+    step_until(&mut shifted_app, 200, |world| {
+        world
+            .resource::<QuestJournal>()
+            .is_location_discovered(discovery.id)
+    });
+    let after = relay_site_snapshot(&mut shifted_app, encounter_id, pickup_id, neighbor_after);
+    assert_relay_sites_moved(&before, &after, delta);
+    {
+        let world = shifted_app.world();
+        let areas = world.resource::<Areas>().clone();
+        let locations = world.resource::<Locations>().clone();
+        assert!(
+            locations
+                .region_at(
+                    &areas,
+                    AreaId::OldRelay,
+                    before.encounter.position.to_array()
+                )
+                .is_none_or(|region| region.id != before.region.0),
+            "the unshifted home no longer resolves to the shifted region"
+        );
+        let shifted_center = Vec3::from_array(
+            discovery
+                .position_world(&areas)
+                .expect("the discovery center resolves against the shifted Areas"),
+        );
+        assert!(
+            (shifted_center - (baseline_center + delta)).length() < 0.01,
+            "the discovery center moved by the Area shift from its \
+             unshifted world position {baseline_center} by {delta:?}, \
+             landing at {shifted_center}"
+        );
+    }
+
+    assert_shifted_relay_checkpoint_reloads(
+        &mut shifted_app,
+        &before,
+        delta,
+        encounter_id,
+        pickup_id,
+        discovery.id,
+    );
+}
+
+/// A checkpoint made under the shifted catalog (never a rebased old
+/// save) reloads beside the unchanged tent bed and re-enters the Relay
+/// at the same shifted sites.
+fn assert_shifted_relay_checkpoint_reloads(
+    app: &mut App,
+    before: &RelaySiteSnapshot,
+    delta: Vec3,
+    encounter_id: ContentId,
+    pickup_id: ContentId,
+    discovery_id: ContentId,
+) {
+    use_portal(app, AreaId::OldRelay, "exit");
+    wait_for_transfer(app, AreaId::NivalisBasin);
+    let (tent_arrival, tent_name) = {
+        let tent = app
+            .world()
+            .resource::<Areas>()
+            .bed(crate::content::STARTING_TENT_BED)
+            .expect("the starting tent bed resolves");
+        (tent.arrival, tent.name.to_owned())
+    };
+    crate::headless_harness::sleep_through_menu(
+        app,
+        Vec3::from_array(tent_arrival),
+        &tent_name,
+        SleepMenuChoice::SleepAndSave,
+    );
+    assert_eq!(
+        app.world()
+            .resource::<RunSave>()
+            .checkpoint()
+            .expect("Sleep and Save writes a checkpoint in the shifted campaign")
+            .checkpoint_bed(),
+        crate::content::STARTING_TENT_BED
+    );
+    load_session(app);
+    assert!(
+        app.world().resource::<QuestJournal>().beacon_powered(),
+        "the shifted checkpoint retains the powered hatch"
+    );
+    assert!(
+        app.world()
+            .resource::<QuestJournal>()
+            .is_location_discovered(discovery_id),
+        "the shifted checkpoint retains the Relay discovery"
+    );
+    let neighbor_reloaded = neighbor_bed_position(app);
+    enter_relay(app);
+    let reloaded = relay_site_snapshot(app, encounter_id, pickup_id, neighbor_reloaded);
+    assert_relay_sites_moved(before, &reloaded, delta);
+}
+
 #[test]
 fn shifted_interior_origins_move_fixtures_and_landing_probes_once() {
     for (area, delta) in [
@@ -1273,6 +1628,8 @@ fn shifted_interior_origins_move_fixtures_and_landing_probes_once() {
             );
         }
     }
+
+    assert_shifted_relay_sites_follow_origin();
 }
 
 #[test]
