@@ -1,4 +1,7 @@
-use super::{OutputDir, SETTLE_FRAMES, ShotStep, capture_to, place_player};
+use super::{
+    OutputDir, SETTLE_FRAMES, capture_to, place_player,
+    runner::{DriverSystems, track},
+};
 use crate::{
     camera::Orbit,
     content::Areas,
@@ -64,16 +67,26 @@ const SHOTS: [(&str, Vec3, Vec3, f32, f32); 7] = [
     ),
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Step {
+/// Progress through the Old Relay views. `WaitDescend` stays in place
+/// across the Loading state the hatch descent passes through, so the
+/// driver resumes here when gameplay returns in Playing.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    WaitPlaying,
     WaitDescend,
     Settle { index: usize, remaining: u8 },
     WaitCapture { index: usize, entity: Entity },
 }
 
+/// Installs the Old Relay driver and its typed progress.
+pub(super) fn install(app: &mut App) {
+    track(app, Step::WaitPlaying);
+    app.add_systems(PreUpdate, drive.in_set(DriverSystems::PlayingInput));
+}
+
 #[derive(SystemParam)]
-pub(super) struct RelayShotDrive<'w, 's> {
-    step: ResMut<'w, ShotStep>,
+struct RelayShotDrive<'w, 's> {
+    step: ResMut<'w, Step>,
     keys: ResMut<'w, ButtonInput<KeyCode>>,
     orbit: ResMut<'w, Orbit>,
     spatial: SpatialQuery<'w, 's>,
@@ -97,10 +110,10 @@ pub(super) struct RelayShotDrive<'w, 's> {
     exit: MessageWriter<'w, AppExit>,
 }
 
-pub(super) fn drive(mut drive: RelayShotDrive) {
+fn drive(mut drive: RelayShotDrive) {
     let filter = SpatialQueryFilter::from_excluded_entities([drive.player.0]);
     match *drive.step {
-        ShotStep::WaitPlaying => {
+        Step::WaitPlaying => {
             drive.keys.release(KeyCode::Enter);
             drive
                 .journal
@@ -117,40 +130,36 @@ pub(super) fn drive(mut drive: RelayShotDrive) {
                 .find_map(|(entity, mouth)| (mouth.key.as_str() == "hatch").then_some(entity))
                 .expect("the Nivalis Basin outpost has its Relay hatch");
             drive.commands.trigger(UseDungeonTarget(hatch));
-            *drive.step = ShotStep::Relay(Step::WaitDescend);
+            *drive.step = Step::WaitDescend;
         }
-        ShotStep::Relay(Step::WaitDescend)
-            if drive.player.1.area == AreaId::OldRelay && drive.player.1.grounded =>
-        {
+        Step::WaitDescend if drive.player.1.area == AreaId::OldRelay && drive.player.1.grounded => {
             place_shot(&mut drive, &filter, 0);
-            *drive.step = ShotStep::Relay(Step::Settle {
+            *drive.step = Step::Settle {
                 index: 0,
                 remaining: SETTLE_FRAMES,
-            });
+            };
         }
-        ShotStep::Relay(Step::Settle { index, remaining }) if remaining > 0 => {
-            *drive.step = ShotStep::Relay(Step::Settle {
+        Step::Settle { index, remaining } if remaining > 0 => {
+            *drive.step = Step::Settle {
                 index,
                 remaining: remaining - 1,
-            });
+            };
         }
-        ShotStep::Relay(Step::Settle {
+        Step::Settle {
             index,
             remaining: 0,
-        }) => {
+        } => {
             let entity = capture_to(&mut drive.commands, &drive.out_dir.0, SHOTS[index].0);
-            *drive.step = ShotStep::Relay(Step::WaitCapture { index, entity });
+            *drive.step = Step::WaitCapture { index, entity };
         }
-        ShotStep::Relay(Step::WaitCapture { index, entity })
-            if drive.captures.get(entity).is_err() =>
-        {
+        Step::WaitCapture { index, entity } if drive.captures.get(entity).is_err() => {
             if index + 1 < SHOTS.len() {
                 let next = index + 1;
                 place_shot(&mut drive, &filter, next);
-                *drive.step = ShotStep::Relay(Step::Settle {
+                *drive.step = Step::Settle {
                     index: next,
                     remaining: SETTLE_FRAMES,
-                });
+                };
             } else {
                 drive.exit.write(AppExit::Success);
             }
