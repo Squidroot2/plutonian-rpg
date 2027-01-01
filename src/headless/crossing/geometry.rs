@@ -509,7 +509,12 @@ fn colony_anchors(world: &World) -> Vec<(ContentId, Vec3)> {
         .filter(|entry| {
             entry.area == crate::world::AreaId::NivalisBasin && entry.enemy.as_str() == "sawjaw"
         })
-        .map(|entry| (entry.id, Vec3::from_array(entry.position)))
+        .map(|entry| {
+            let home = entry
+                .position_world(world.resource::<crate::content::Areas>())
+                .expect("authored home");
+            (entry.id, Vec3::from_array(home))
+        })
         .collect()
 }
 
@@ -640,6 +645,7 @@ fn check_colony_holds(
     spatial: SpatialQuery,
     placements: Res<Placements>,
     bats: Query<Entity, With<crate::sawjaw::Sawjaw>>,
+    areas: Res<crate::content::Areas>,
 ) {
     use crate::sawjaw::ROOST_FOOT_ANCHOR_OFFSET;
 
@@ -655,7 +661,8 @@ fn check_colony_holds(
             let chamber = placements
                 .sawjaw_chamber(chamber_id)
                 .expect("shipped Sawjaw chamber must exist");
-            (Vec3::from_array(entry.position), chamber)
+            let home = entry.position_world(&areas).expect("authored home");
+            (Vec3::from_array(home), chamber)
         })
         .collect();
     assert!(
@@ -675,7 +682,7 @@ fn check_colony_holds(
 
     let filter = SpatialQueryFilter::from_excluded_entities(bats.iter());
     for (anchor, chamber) in &anchors {
-        let bounds = sawjaw_bounds(chamber);
+        let bounds = sawjaw_bounds(chamber, &areas);
         assert!(
             bounds.max_y < anchor.y - 0.69,
             "the flight ceiling must reserve the wingbeat band below hold {anchor}"
@@ -694,7 +701,10 @@ fn check_colony_holds(
         );
         // Connect each launch point to a common clear lane through its room.
         // The gallery columns can interrupt the box on either side of that lane.
-        let flight_xz = chamber.resolve().flight_xz;
+        let flight_xz = chamber
+            .resolve(&areas)
+            .expect("shipped bounds resolve")
+            .flight_xz;
         let center = Vec2::from_array(flight_xz.min).midpoint(Vec2::from_array(flight_xz.max));
         let height = bounds.max_y - bounds.min_y;
         for (start, end) in [
