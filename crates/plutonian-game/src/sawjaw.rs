@@ -2014,60 +2014,127 @@ mod tests {
         });
     }
 
+    fn two_chamber_placements() -> crate::content::Placements {
+        use crate::{
+            content::{
+                ContentId, GuardPostPlacement, NpcPlacement, PlacedEncounter, Placements,
+                test_items, test_npcs,
+            },
+            storage::ChestId,
+        };
+
+        let mut placements = Placements::default();
+        placements.set_starter_stock(vec![
+            (ChestId::Lamp, Vec::new()),
+            (ChestId::Supply, Vec::new()),
+            (ChestId::Gear, Vec::new()),
+        ]);
+        placements.sawjaw_chambers_mut().extend([
+            SawjawChamber {
+                id: ContentId::new("west_chamber"),
+                area: AreaId::NivalisBasin,
+                chamber_local: Footprint {
+                    min: [-16.0, -8.0],
+                    max: [-0.5, 8.0],
+                },
+                flight_xz_local: Footprint {
+                    min: [-12.0, -5.0],
+                    max: [-2.0, 5.0],
+                },
+                min_y_local: 0.55,
+                max_y_local: 4.7,
+                floor_y_local: 0.0,
+            },
+            SawjawChamber {
+                id: ContentId::new("east_chamber"),
+                area: AreaId::NivalisBasin,
+                chamber_local: Footprint {
+                    min: [0.5, -8.0],
+                    max: [16.0, 8.0],
+                },
+                flight_xz_local: Footprint {
+                    min: [2.0, -5.0],
+                    max: [12.0, 5.0],
+                },
+                min_y_local: 0.55,
+                max_y_local: 4.7,
+                floor_y_local: 0.0,
+            },
+        ]);
+        placements.encounters_mut().extend([
+            PlacedEncounter {
+                id: ContentId::new("west_bat"),
+                enemy: ContentId::new("sawjaw"),
+                area: AreaId::NivalisBasin,
+                position_local: [-6.0, 6.0, 0.0],
+                yaw_degrees: 0.0,
+                consequential: false,
+                chamber: Some(ContentId::new("west_chamber")),
+                defense_group: None,
+                speaker: None,
+            },
+            PlacedEncounter {
+                id: ContentId::new("east_bat"),
+                enemy: ContentId::new("sawjaw"),
+                area: AreaId::NivalisBasin,
+                position_local: [6.0, 6.0, 0.0],
+                yaw_degrees: 0.0,
+                consequential: false,
+                chamber: Some(ContentId::new("east_chamber")),
+                defense_group: None,
+                speaker: None,
+            },
+        ]);
+        placements.guard_posts_mut().extend([
+            GuardPostPlacement {
+                id: ContentId::new("guard_west"),
+                npc: crate::content::NpcId::Sella,
+                position_local: [-4.0, 0.0, -8.0],
+                facing_xz: [1.0, 0.0],
+                interaction_height_m: 0.4,
+                consequential: true,
+            },
+            GuardPostPlacement {
+                id: ContentId::new("guard_east"),
+                npc: crate::content::NpcId::Orren,
+                position_local: [-4.0, 0.0, -11.0],
+                facing_xz: [1.0, 0.0],
+                interaction_height_m: 0.4,
+                consequential: true,
+            },
+        ]);
+        placements.npc_placements_mut().extend([
+            NpcPlacement {
+                id: ContentId::new("inn_counter"),
+                npc: crate::content::NpcId::Innkeeper,
+                area: AreaId::NivalisBasin,
+                position_local: [0.0, 0.0, 0.0],
+                facing_xz: [0.0, 1.0],
+                interaction_height_m: plutonian_content::SPEAKER_HEIGHT_M,
+            },
+            NpcPlacement {
+                id: ContentId::new("road_camp"),
+                npc: crate::content::NpcId::Ilo,
+                area: AreaId::NivalisBasin,
+                position_local: [2.0, 0.0, 0.0],
+                facing_xz: [0.0, 1.0],
+                interaction_height_m: plutonian_content::SPEAKER_HEIGHT_M,
+            },
+        ]);
+        placements
+            .validate(test_items(), test_enemies(), &test_npcs())
+            .expect("two-chamber fixture validates");
+        placements
+    }
+
     /// Two adjacent chambers, with their Area's origin and the whole test room
     /// moved by `delta`.
     fn setup_two_chamber_app(
         delta: Vec3,
     ) -> (App, Entity, (Entity, SawjawBounds), (Entity, SawjawBounds)) {
-        use crate::content::{ContentId, Placements, test_items, test_npcs};
+        use crate::content::ContentId;
 
-        let placements: Placements = ron::from_str(
-            r#"(
-                starter_stock: [
-                    (chest: Lamp, stacks: []),
-                    (chest: Supply, stacks: []),
-                    (chest: Gear, stacks: []),
-                ],
-                pickups: [],
-                sawjaw_chambers: [
-                    (
-                        id: "west_chamber",
-                        area: "nivalis_basin",
-                        chamber_local: (min: (-16.0, -8.0), max: (-0.5, 8.0)),
-                        flight_xz_local: (min: (-12.0, -5.0), max: (-2.0, 5.0)),
-                        min_y_local: 0.55,
-                        max_y_local: 4.7,
-                        floor_y_local: 0.0,
-                    ),
-                    (
-                        id: "east_chamber",
-                        area: "nivalis_basin",
-                        chamber_local: (min: (0.5, -8.0), max: (16.0, 8.0)),
-                        flight_xz_local: (min: (2.0, -5.0), max: (12.0, 5.0)),
-                        min_y_local: 0.55,
-                        max_y_local: 4.7,
-                        floor_y_local: 0.0,
-                    ),
-                ],
-                encounters: [
-                    (id: "west_bat", enemy: "sawjaw", area: "nivalis_basin", position_local: (-6.0, 6.0, 0.0), chamber: Some("west_chamber")),
-                    (id: "east_bat", enemy: "sawjaw", area: "nivalis_basin", position_local: (6.0, 6.0, 0.0), chamber: Some("east_chamber")),
-                ],
-                guard_posts: [
-                    (id: "guard_west", npc: "sella", position_local: (-4.0, 0.0, -8.0), facing_xz: (1.0, 0.0), interaction_height_m: 0.4, consequential: true),
-                    (id: "guard_east", npc: "orren", position_local: (-4.0, 0.0, -11.0), facing_xz: (1.0, 0.0), interaction_height_m: 0.4, consequential: true),
-                ],
-                npc_placements: [
-                    (id: "inn_counter", npc: "innkeeper", area: "nivalis_basin", position_local: (0.0, 0.0, 0.0), facing_xz: (0.0, 1.0)),
-                    (id: "road_camp", npc: "ilo", area: "nivalis_basin", position_local: (2.0, 0.0, 0.0), facing_xz: (0.0, 1.0)),
-                ],
-            )"#,
-        )
-        .expect("two-chamber fixture parses");
-        placements
-            .validate(test_items(), test_enemies(), &test_npcs())
-            .expect("two-chamber fixture validates");
-
+        let placements = two_chamber_placements();
         let mut app = test_app();
         app.world_mut()
             .resource_mut::<NextState<GameState>>()

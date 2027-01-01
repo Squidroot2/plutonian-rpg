@@ -40,12 +40,6 @@ pub(super) const COURTYARD_AUDITOR_POST_LOCAL: Vec3 = Vec3::new(3.86, 0.0, 0.58)
 /// until it is placed; resolved with the Basin so it stays offstage
 /// relative to the shifted terrain.
 const OFFSTAGE_LOCAL: Vec3 = Vec3::new(-145.0, 0.0, 70.0);
-/// Sealed cellar hatch floor center and interaction anchor inside the east storeroom.
-pub const INN_CELLAR_HATCH: Vec3 = Vec3::new(-92.5, -1.46, 512.2);
-/// Safe return landing north of the sealed cellar hatch, facing north (`yaw = 0.0`) into the storeroom.
-/// Probes targeting this landing must start below the `Y = 2.54` storeroom ceiling (for example `+ 2.6 m`).
-pub const INN_CELLAR_HATCH_RETURN: Vec3 = Vec3::new(-92.5, -1.46, 509.8);
-
 // Matches the center opening in scripts/blender/crossing.py. The leaf
 // shifts into the partition in one step, taking its collision with it.
 const DOOR_SIZE: Vec3 = Vec3::new(2.4, 2.9, 0.16);

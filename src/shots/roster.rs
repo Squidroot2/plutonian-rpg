@@ -6,7 +6,11 @@
 //! and label-free, and their answers go to a separate file.
 //!
 //! The swatch review stages its own people the same way.
-use super::{OutputDir, ShotStep, ShotSuite, capture_to, fail, place_player, swatches};
+use super::{
+    OutputDir, capture_to, fail, place_player,
+    runner::{DriverSystems, track},
+    swatches,
+};
 use crate::{
     appearance::bind_actor_appearance,
     content::{AppearanceChoices, BodyBuild, ItemKind, Items, NpcId, Npcs, PlutonianAppearance},
@@ -79,11 +83,41 @@ pub(super) struct Shot {
     pub(super) walking: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Step {
+/// Which review the selected installer bound.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Residents,
+    Outfits,
+    Swatches,
+}
+
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    WaitPlaying,
     AwaitScenes,
     Settle { index: usize, remaining: u8 },
     WaitCapture { index: usize, entity: Entity },
+}
+
+/// Installs the resident recognition review and its typed progress.
+pub(super) fn install_residents(app: &mut App) {
+    install(app, Mode::Residents);
+}
+
+/// Installs the outfit comparison and its typed progress.
+pub(super) fn install_outfits(app: &mut App) {
+    install(app, Mode::Outfits);
+}
+
+/// Installs the swatch review and its typed progress.
+pub(super) fn install_swatches(app: &mut App) {
+    install(app, Mode::Swatches);
+}
+
+fn install(app: &mut App, mode: Mode) {
+    track(app, Step::WaitPlaying);
+    app.insert_resource(mode);
+    app.add_systems(PreUpdate, drive.in_set(DriverSystems::PlayingInput));
 }
 
 #[derive(Default)]
@@ -173,9 +207,9 @@ fn answer_key(subjects: &[Subject], shots: &[Shot]) -> String {
 }
 
 #[derive(SystemParam)]
-pub(super) struct RosterShotDrive<'w, 's> {
-    step: ResMut<'w, ShotStep>,
-    suite: Res<'w, ShotSuite>,
+struct RosterShotDrive<'w, 's> {
+    step: ResMut<'w, Step>,
+    mode: Res<'w, Mode>,
     journal: ResMut<'w, QuestJournal>,
     facts: Res<'w, FactCatalog>,
     keys: ResMut<'w, ButtonInput<KeyCode>>,
@@ -204,36 +238,34 @@ pub(super) struct RosterShotDrive<'w, 's> {
     exit: MessageWriter<'w, AppExit>,
 }
 
-pub(super) fn drive(mut drive: RosterShotDrive, mut roster: Local<Roster>) {
+fn drive(mut drive: RosterShotDrive, mut roster: Local<Roster>) {
     match *drive.step {
-        ShotStep::WaitPlaying => {
+        Step::WaitPlaying => {
             drive.keys.release(KeyCode::Enter);
             if let Err(error) = stage(&mut drive, &mut roster) {
                 fail(&mut drive.exit, error);
                 return;
             }
-            *drive.step = ShotStep::Roster(Step::AwaitScenes);
+            *drive.step = Step::AwaitScenes;
         }
-        ShotStep::Roster(Step::AwaitScenes) if drive.pending.is_empty() => {
+        Step::AwaitScenes if drive.pending.is_empty() => {
             show(&mut drive, &roster, 0);
         }
-        ShotStep::Roster(Step::Settle { index, remaining }) if remaining > 0 => {
-            *drive.step = ShotStep::Roster(Step::Settle {
+        Step::Settle { index, remaining } if remaining > 0 => {
+            *drive.step = Step::Settle {
                 index,
                 remaining: remaining - 1,
-            });
+            };
         }
-        ShotStep::Roster(Step::Settle { index, .. }) => {
+        Step::Settle { index, .. } => {
             let entity = capture_to(
                 &mut drive.commands,
                 &drive.out_dir.0,
                 &roster.shots[index].file,
             );
-            *drive.step = ShotStep::Roster(Step::WaitCapture { index, entity });
+            *drive.step = Step::WaitCapture { index, entity };
         }
-        ShotStep::Roster(Step::WaitCapture { index, entity })
-            if drive.captures.get(entity).is_err() =>
-        {
+        Step::WaitCapture { index, entity } if drive.captures.get(entity).is_err() => {
             if index + 1 < roster.shots.len() {
                 show(&mut drive, &roster, index + 1);
             } else {
@@ -260,19 +292,19 @@ fn stage(drive: &mut RosterShotDrive, roster: &mut Roster) -> Result<(), String>
         .journal
         .record_declared_fact(&drive.facts, crate::quest::TALKED_TO_NEMI)
         .expect("shipped fact");
-    if *drive.suite == ShotSuite::Outfits {
-        return stage_outfits(drive, roster);
+    match *drive.mode {
+        Mode::Outfits => stage_outfits(drive, roster),
+        Mode::Swatches => {
+            let (looks, shots) = swatches::plan();
+            roster.shots = shots;
+            roster.actors = looks
+                .into_iter()
+                .map(|look| spawn_stand_in(drive, Equipment::default(), look))
+                .collect();
+            Ok(())
+        }
+        Mode::Residents => stage_residents(drive, roster),
     }
-    if *drive.suite == ShotSuite::Swatches {
-        let (looks, shots) = swatches::plan();
-        roster.shots = shots;
-        roster.actors = looks
-            .into_iter()
-            .map(|look| spawn_stand_in(drive, Equipment::default(), look))
-            .collect();
-        return Ok(());
-    }
-    stage_residents(drive, roster)
 }
 
 pub(super) fn lineup(shots: &mut Vec<Shot>, label: &str, subjects: std::ops::Range<usize>) {
@@ -430,10 +462,10 @@ fn show(drive: &mut RosterShotDrive, roster: &Roster, index: usize) {
         ));
         offset += right * LINEUP_SPACING_M;
     }
-    *drive.step = ShotStep::Roster(Step::Settle {
+    *drive.step = Step::Settle {
         index,
         remaining: SETTLE_FRAMES,
-    });
+    };
 }
 
 /// Steps from the middle of a row of `count` to its first place.

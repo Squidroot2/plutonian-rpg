@@ -150,6 +150,21 @@ appearance is independent of permission,
 and what a gate requires is decided in Rust.
 Writing both ends together means a border cannot lead out without leading back.
 
+Authoring and simulation deliberately use different frames.
+Outdoor Areas share one world frame for borders, compass and map,
+so a neighbor stands where the terrain would run on to.
+Within that shared world, each Area's content is authored in metres
+local to that Area's origin, outdoors exactly as indoors,
+and resolved against the origin once at the world boundary —
+when it spawns, is discovered, labels a Region, or builds navigation.
+Authors never pre-add an origin,
+so moving one Area's origin moves its terrain and content together
+while its neighbors' authored coordinates stay put.
+A transition landing is the deliberate exception that proves the ownership:
+it is authored in the destination Area, because it is a probe
+for ground there, not a fixture at the mouth.
+The contributor guides carry the worked example and its ownership rules.
+
 Other catalogs keep their own content and refer to an Area by key:
 Locations, Landmarks and Regions, placements, and NPC homes.
 Quiet-day renewal applies to every Area, so a definition does not mention it.

@@ -21,7 +21,9 @@ with `AreaId` constants the catalog must supply.
 2. Add one definition to `areas` in the Area catalog:
    a stable lowercase `id`, the `hud_label`,
    `kind: Outdoor` or `kind: Interior` (interiors also name `entrance_area`),
-   the world-space `origin` its scenes are placed at,
+   the world-space `origin` its scenes are placed at
+   (the one world-space value an author writes;
+   every other coordinate in the catalogs is local to its Area),
    the aligned `scenes` pairs, an optional visual-only `backdrop`,
    the default `lighting` profile and optional `sheltered_lighting`,
    and `map_sheet: true` for outdoor Areas.
@@ -35,6 +37,8 @@ with `AreaId` constants the catalog must supply.
    and the arrival `yaw` in radians.
    Resolved routes add the destination Area's `origin` to `landing_local`
    to produce the world-space landing probe.
+   Author `landing_local` in the destination's local metres only;
+   never pre-add that `origin` yourself.
    For example, entering The Old Relay (origin `(0.0, -10.0, -8.0)`)
    from Nivalis Basin uses `landing_local: (0.0, 2.6, -2.65)`,
    which resolves to world probe `(0.0, -7.4, -10.65)`.
@@ -82,8 +86,11 @@ with `AreaId` constants the catalog must supply.
    and each NPC's Area in `data/npcs/catalog.npc.ron`.
    Pickups, encounters, guard posts, Sawjaw chambers, NPC placements, patrol `Point` stops,
    Location discovery centers, Landmark geometry, Region bounds and heights,
-   and Area fixture records use local metres and add the Area's `origin`.
-   See [placing content](world-placements.md) for the coordinate distinction.
+   and Area fixture records are all authored in their owning Area's local metres,
+   outdoor Areas included;
+   shared code adds the `origin` once when the content is placed.
+   See [placing content](world-placements.md) for ownership, heights and offsets,
+   and its nonzero-origin worked example to copy.
    Renewal applies to every Area by key, so nothing per-Area is declared there.
 6. Place both landings on clear, level ground a few steps from each mouth,
    facing away from it, clear of encounters.
@@ -124,10 +131,13 @@ Put the first record in the `areas` list.
 ),
 ```
 
-Add the Area's origin to each local fixture coordinate.
+Author every coordinate in its owning Area's local metres;
+do not add the Area's `origin` yourself.
+The resolved world points below are for debugging only,
+so a log line or test failure can be matched to the authored value.
 For the bed, anchor `(88.8, 7.64, -26.0)` resolves to
-world position `(488.8, 7.64, 455.0)`.
-Its arrival offset `(1.2, 0.6, 0.6)` resolves to
+world position `(488.8, 7.64, 455.0)`,
+and its arrival offset `(1.2, 0.6, 0.6)` then resolves to
 `(490.0, 8.24, 455.6)`.
 
 Put the second record in the `transitions` list.
@@ -168,11 +178,15 @@ to a hatch in Example Reach.
 ),
 ```
 
-Each end's `anchor_local` uses the origin of the Area named on that end.
-Its `landing_local` uses the origin of the opposite Area.
-Travel from Nivalis Basin probes for ground at `(400.0, 3.0, 481.0)` in Example Reach,
-where the return hatch stands at `(394.6, 0.0, 481.0)`.
-The return trip probes at `(-87.4, 1.54, 476.4)` because Nivalis Basin's origin is zero.
+Each end's `anchor_local` is in the Area named on that end.
+Its `landing_local` is in the opposite Area, the destination.
+Author both as written; neither `origin` is added by the author.
+For debugging, travel from Nivalis Basin probes for ground
+at world `(400.0, 3.0, 481.0)` in Example Reach,
+where the return hatch stands at world `(394.6, 0.0, 481.0)`.
+The return trip resolves its probe to world `(-87.4, 1.54, 476.4)`,
+because Nivalis Basin's shipped `origin` is zero —
+the authored `landing_local` still reads the same either way.
 
 `Scene` uses the existing mast as the visual marker.
 `Hatch` adds a lid, ring and handle.
@@ -186,6 +200,8 @@ Run `cargo run --locked -p plutonian-validate`:
 a definition missing a required fact fails there,
 naming the Area and the field, before the game ever starts.
 Run `cargo run --locked -p plutonian-assets` for the scene and landing checks.
+After a geometry or `origin` change, regenerate the navigation meshes
+and verify them as described in [placing content](world-placements.md#navigation-data).
 Then walk both directions of every new transition and check arrival headings,
 blocked-landing rollback, checkpoint load at each bed in the Area,
 and sleep renewal.

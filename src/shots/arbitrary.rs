@@ -1,4 +1,7 @@
-use super::{FRAME_STEP, OutputDir, SETTLE_FRAMES, ShotStep, capture_to, fail, place_player};
+use super::{
+    FRAME_STEP, OutputDir, SETTLE_FRAMES, capture_to, fail, place_player,
+    runner::{DriverSystems, track},
+};
 use crate::{
     attributes::MAX_RANK,
     content::{ItemKind, Items},
@@ -86,11 +89,22 @@ impl ArbitraryView {
 #[derive(Resource, Default, Debug, Clone, PartialEq)]
 pub(super) struct ArbitraryViews(pub(super) Vec<ArbitraryView>);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Step {
+/// Progress through the views of one run, in flag order. The first
+/// action places the first view; a saved start reaches it through
+/// startup's one checkpoint load, so re-entering Playing never
+/// restarts the tour.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    WaitPlaying,
     Settle { index: usize, remaining: Duration },
     Measure { index: usize, remaining: u32 },
     WaitCapture { index: usize, entity: Entity },
+}
+
+/// Installs the arbitrary-view driver and its typed progress.
+pub(super) fn install(app: &mut App) {
+    track(app, Step::WaitPlaying);
+    app.add_systems(PreUpdate, drive.in_set(DriverSystems::PlayingInput));
 }
 
 pub(super) fn default_settle() -> Duration {
@@ -387,8 +401,8 @@ fn parse_player(value: &str, spec: &str) -> Result<PlayerDisplay, String> {
 }
 
 #[derive(SystemParam)]
-pub(super) struct ArbitraryShotDrive<'w, 's> {
-    step: ResMut<'w, ShotStep>,
+struct ArbitraryShotDrive<'w, 's> {
+    step: ResMut<'w, Step>,
     keys: ResMut<'w, ButtonInput<KeyCode>>,
     orbit: ResMut<'w, crate::camera::Orbit>,
     spatial: SpatialQuery<'w, 's>,
@@ -415,14 +429,14 @@ pub(super) struct ArbitraryShotDrive<'w, 's> {
     exit: MessageWriter<'w, AppExit>,
 }
 
-pub(super) fn drive(
+fn drive(
     mut drive: ArbitraryShotDrive,
     mut last_sample: Local<Option<Instant>>,
     mut samples_ms: Local<Vec<f64>>,
 ) {
     let filter = SpatialQueryFilter::from_excluded_entities([drive.player.0]);
     match *drive.step {
-        ShotStep::WaitPlaying => {
+        Step::WaitPlaying => {
             drive.keys.release(KeyCode::Enter);
             if drive.views.0.is_empty() {
                 fail(
@@ -432,45 +446,45 @@ pub(super) fn drive(
                 return;
             }
             place_view(&mut drive, &filter, 0);
-            *drive.step = ShotStep::Arbitrary(Step::Settle {
+            *drive.step = Step::Settle {
                 index: 0,
                 remaining: drive.views.0[0].settle,
-            });
+            };
         }
-        ShotStep::Arbitrary(Step::Settle { index, remaining }) if remaining > Duration::ZERO => {
-            *drive.step = ShotStep::Arbitrary(Step::Settle {
+        Step::Settle { index, remaining } if remaining > Duration::ZERO => {
+            *drive.step = Step::Settle {
                 index,
                 remaining: remaining.saturating_sub(FRAME_STEP),
-            });
+            };
         }
-        ShotStep::Arbitrary(Step::Settle { index, .. }) => {
+        Step::Settle { index, .. } => {
             let frames = drive.views.0[index].measure_frames;
             if frames > 0 {
                 samples_ms.clear();
                 *last_sample = Some(Instant::now());
-                *drive.step = ShotStep::Arbitrary(Step::Measure {
+                *drive.step = Step::Measure {
                     index,
                     remaining: frames,
-                });
+                };
             } else {
                 let entity = capture_to(
                     &mut drive.commands,
                     &drive.out_dir.0,
                     &drive.views.0[index].file,
                 );
-                *drive.step = ShotStep::Arbitrary(Step::WaitCapture { index, entity });
+                *drive.step = Step::WaitCapture { index, entity };
             }
         }
-        ShotStep::Arbitrary(Step::Measure { index, remaining }) => {
+        Step::Measure { index, remaining } => {
             let now = Instant::now();
             if let Some(previous) = last_sample.replace(now) {
                 samples_ms.push(now.duration_since(previous).as_secs_f64() * 1_000.0);
             }
             if remaining > 1 {
-                *drive.step = ShotStep::Arbitrary(Step::Measure {
+                *drive.step = Step::Measure {
                     index,
                     remaining: remaining - 1,
-                });
+                };
             } else {
                 log_frame_stats(&drive.views.0[index].file, &samples_ms);
                 samples_ms.clear();
@@ -480,19 +494,17 @@ pub(super) fn drive(
                     &drive.out_dir.0,
                     &drive.views.0[index].file,
                 );
-                *drive.step = ShotStep::Arbitrary(Step::WaitCapture { index, entity });
+                *drive.step = Step::WaitCapture { index, entity };
             }
         }
-        ShotStep::Arbitrary(Step::WaitCapture { index, entity })
-            if drive.captures.get(entity).is_err() =>
-        {
+        Step::WaitCapture { index, entity } if drive.captures.get(entity).is_err() => {
             if index + 1 < drive.views.0.len() {
                 let next = index + 1;
                 place_view(&mut drive, &filter, next);
-                *drive.step = ShotStep::Arbitrary(Step::Settle {
+                *drive.step = Step::Settle {
                     index: next,
                     remaining: drive.views.0[next].settle,
-                });
+                };
             } else {
                 drive.exit.write(AppExit::Success);
             }
