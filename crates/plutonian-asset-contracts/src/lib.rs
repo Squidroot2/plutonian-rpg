@@ -11,4 +11,5 @@
 pub mod crossing;
 pub mod geometry;
 pub mod models;
+pub mod rig;
 pub mod timing;

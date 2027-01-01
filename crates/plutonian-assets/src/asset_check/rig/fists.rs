@@ -7,11 +7,10 @@ use super::sample_frame;
 use super::{PoseTracks, parents};
 use glam::{Mat4, Vec3};
 use plutonian_asset_contracts::models::CHARACTER_MODEL;
-use plutonian_asset_contracts::timing::{ATTACK_CLIP_FPS, fist_timing};
-use plutonian_game::runtime::{
-    equipment::{LEFT_SWORD_GRIP, RIGHT_SWORD_GRIP, SPINE_BONE},
-    player::WEAPON_ARM_BONES,
+use plutonian_asset_contracts::rig::{
+    LEFT_SWORD_GRIP, RIGHT_SWORD_GRIP, SPINE_BONE, WEAPON_ARM_BONES,
 };
+use plutonian_asset_contracts::timing::{ATTACK_CLIP_FPS, fist_timing};
 
 const DIRECTIONAL_WALK_START: usize = 4;
 const LOCOMOTION_LEN: usize = 11;

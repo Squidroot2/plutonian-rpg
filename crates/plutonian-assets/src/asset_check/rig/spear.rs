@@ -4,11 +4,9 @@ use super::{PoseTracks, attack_frames, socket};
 use crate::asset_check::{expectations::*, geometry::world_bounds};
 use glam::Vec3;
 use plutonian_asset_contracts::models::CHARACTER_MODEL;
+use plutonian_asset_contracts::rig::{HOLSTER_ROOT_BONE, SPINE_BONE, WEAPON_ARM_BONES};
 use plutonian_content::{EquipmentSlot, Handedness, WeaponKind};
-use plutonian_game::runtime::{
-    equipment::{HOLSTER_ROOT_BONE, SPINE_BONE},
-    player::{CLIPS, WEAPON_ARM_BONES, profile_clips},
-};
+use plutonian_game::runtime::player::{CLIPS, profile_clips};
 use std::collections::BTreeMap;
 
 type Worn<'a> = (&'a str, &'a Model);
