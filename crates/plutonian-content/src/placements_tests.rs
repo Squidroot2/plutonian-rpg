@@ -436,7 +436,7 @@ fn placements_in_an_unknown_area_are_rejected_naming_the_record_and_field() {
 }
 
 #[test]
-fn npc_translations_that_overflow_name_the_record_and_field() {
+fn placed_translations_that_overflow_name_the_record_and_field() {
     let mut areas = test_areas();
     for area in &mut areas.areas {
         area.origin = [f32::MAX; 3];
@@ -444,6 +444,17 @@ fn npc_translations_that_overflow_name_the_record_and_field() {
     let mut placements = test_placements().clone();
     // Pickups are translated first and would report before the NPC records.
     placements.pickups.clear();
+
+    let mut posts = placements.clone();
+    let post = &mut posts.guard_posts_mut()[0];
+    post.position_local = [f32::MAX; 3];
+    let id = post.id;
+    let error = posts
+        .validate_area_references(&areas)
+        .expect_err("an overflowing guard post must be rejected");
+    for needle in [id.as_str(), "field position_local"] {
+        assert!(error.contains(needle), "{needle}: {error}");
+    }
 
     let mut homes = placements.clone();
     homes.npc_placements[0].position_local = [f32::MAX; 3];

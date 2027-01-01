@@ -92,6 +92,61 @@ pub(crate) fn area_origin(world: &World, area: AreaId) -> Vec3 {
     area_point(world, area, Vec3::ZERO)
 }
 
+/// One catalog site snapshot from a fresh campaign: its stable placement
+/// identity, live label and owning Area with its world position and the
+/// Area origin it resolved against.
+pub(crate) struct CatalogSite {
+    pub(crate) key: String,
+    pub(crate) position: Vec3,
+    pub(crate) origin: Vec3,
+    pub(crate) name: String,
+    pub(crate) owner_area: AreaId,
+}
+
+/// The Area that owns a catalog site entity through its live build.
+pub(crate) fn catalog_site_owner_area(world: &World, entity: Entity) -> AreaId {
+    let owner = world
+        .get::<crate::world::AreaMember>(entity)
+        .expect("the site is owned by a live Area build");
+    world
+        .get::<crate::world::AreaInstance>(owner.0)
+        .expect("the owning instance is an Area")
+        .area
+}
+
+/// Assert one catalog site followed an Area origin shift: same stable
+/// identity, label and owner, moved by exactly the shift, with its
+/// Area-local offset unchanged.
+pub(crate) fn assert_catalog_site_moved(
+    before: &CatalogSite,
+    after: &CatalogSite,
+    shift: Vec3,
+    area: AreaId,
+    tolerance_m: f32,
+) {
+    assert_eq!(before.key, after.key, "stable placement identity");
+    assert_eq!(
+        before.name, after.name,
+        "{} label follows its stable placement",
+        before.key
+    );
+    assert_eq!(before.owner_area, area, "{} owner", before.key);
+    assert_eq!(after.owner_area, area, "{} owner", after.key);
+    let moved = after.position - before.position;
+    assert!(
+        (moved - shift).length() < tolerance_m,
+        "{} moved by {moved:?}, expected the Area shift {shift:?}",
+        before.key
+    );
+    let local_before = before.position - before.origin;
+    let local_after = after.position - after.origin;
+    assert!(
+        (local_after - local_before).length() < tolerance_m,
+        "{} local offset changed across the shift: {local_before:?} vs {local_after:?}",
+        before.key
+    );
+}
+
 fn fresh_background_app(background: BackgroundId) -> App {
     let mut app = game();
     step_until(&mut app, 10_000, |world| {
@@ -1767,7 +1822,10 @@ fn assert_restored_encounters(world: &mut World) {
     );
     let placements = world.resource::<Placements>();
     for (_, post, pose, is_full) in &guards {
-        let home = guard_home(placements.guard_post(*post));
+        let home = guard_home(
+            world.resource::<plutonian_game::content::Areas>(),
+            placements.guard_post(*post),
+        );
         assert!(*is_full, "restored guard must be at full health");
         assert!(pose.translation.xz().distance(home.translation.xz()) < 0.05);
         assert!(

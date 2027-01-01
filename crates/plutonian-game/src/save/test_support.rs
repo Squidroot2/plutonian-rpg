@@ -227,7 +227,7 @@ pub fn bed_world_with_placements(
             Guard(entry.post()),
             AreaId::NivalisBasin,
             entry.class(),
-            guard_home(entry),
+            guard_home(&areas, entry),
             140.0,
             ItemKind::Scrap,
             None,

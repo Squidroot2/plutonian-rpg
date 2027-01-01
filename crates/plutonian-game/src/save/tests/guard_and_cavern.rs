@@ -63,7 +63,10 @@ fn guard_checkpoint_restores_hostility_full_health_and_the_unlooted_corpse() {
     assert_eq!(health.current(), health.maximum());
     assert_eq!(
         *rebuilt.get::<Transform>(west).expect("west pose"),
-        guard_home(placements.guard_post(GuardPost::West))
+        guard_home(
+            &crate::content::test_areas(),
+            placements.guard_post(GuardPost::West)
+        )
     );
     assert!(
         rebuilt

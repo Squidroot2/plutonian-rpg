@@ -9,10 +9,9 @@ A pickup's height is only where the ground probe starts.
 A Clan encounter's height is its floor, and the spawner adds the fighter's ground offset.
 Sawjaw chambers are authored the same way,
 in `chamber_local`, `flight_xz_local`, `min_y_local`, `max_y_local` and `floor_y_local`.
-Other placement positions in this catalog are already in world space,
-so the Area's `origin` is not added to them.
+A guard post's `position_local` is always relative to the Nivalis Basin's `origin`.
 Beds, stations, point lights, transition mouth anchors, and destination landing
-probes in the Area catalog instead use local metres relative to their Area's origin.
+probes in the Area catalog also use local metres relative to their Area's origin.
 See the [Area guide](adding-an-area.md) for an example of the conversion.
 For example, a new entry in `pickups` can look like this:
 
@@ -23,7 +22,7 @@ For example, a new entry in `pickups` can look like this:
 
 Check ground clearance in the game.
 Keep the ID when adjusting the position.
-Guard posts use their Nivalis Basin home and share the encounter ID namespace.
+Guard posts always belong to Nivalis Basin and share the encounter ID namespace.
 A consequential Clan encounter in a non-aggro story camp may set `speaker: Some("profile_id")`
 so approaching opens a confrontation dialogue profile from `data/dialogue/`
 without registering a civilian NPC entry in `data/npcs/catalog.npc.ron`.
