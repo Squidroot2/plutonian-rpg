@@ -1,6 +1,8 @@
 pub mod ambient;
 mod area_point_lights;
+mod beacon;
 pub use area_point_lights::spawn_outpost_preview_lights;
+pub use beacon::Beacon;
 mod instances;
 pub mod lighting;
 pub mod sky;

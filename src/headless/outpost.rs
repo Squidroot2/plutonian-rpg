@@ -12,13 +12,13 @@ use crate::{
     inventory::{Inventory, ItemKind},
     loading::PendingScene,
     player::{Player, PlayerWorldExt},
-    quest::{QuestAction, QuestJournal, SpawnBeaconLens},
+    quest::{QuestAction, QuestJournal},
     save::LiveRestoreMode,
     storage::{
         ChestId, ChestStorage, RACK_POSITION, RackDisplay, WeaponRack, WeaponRackStorage,
         rack_display_transform,
     },
-    world::{AreaId, AreaInstance, build_area, remove_area},
+    world::{AreaId, AreaInstance, Beacon, build_area, remove_area},
     worm::{GROUND_OFFSET, Worm},
 };
 use crate::{headless_harness::campaign_site, world::WorldSite};
@@ -211,7 +211,7 @@ fn the_barracks_rack_opens_from_the_aisle_and_shows_only_deposited_weapons() {
 }
 
 #[derive(Resource, Default)]
-struct LensRequests(Vec<Vec3>);
+struct BeaconSpawns(Vec<Vec3>);
 
 /// Campaign fixtures follow the Basin's catalog origin when the Area is rebuilt.
 fn rebuild_shifted_basin(app: &mut App) {
@@ -226,11 +226,12 @@ fn rebuild_shifted_basin(app: &mut App) {
         .single(world)
         .expect("one resident Area");
     remove_area(world, surface);
-    // Grounding later moves the lens onto the scene's spindle, so observe the requested point.
-    world.init_resource::<LensRequests>();
+    // Grounding later moves the beacon onto the scene's spindle, so observe the spawn point.
+    world.init_resource::<BeaconSpawns>();
     world.add_observer(
-        |event: On<SpawnBeaconLens>, mut requests: ResMut<LensRequests>| {
-            requests.0.push(event.0);
+        |event: On<Add<Beacon>>, poses: Query<&Transform>, mut spawns: ResMut<BeaconSpawns>| {
+            let pose = poses.get(event.entity).expect("beacons spawn with a pose");
+            spawns.0.push(pose.translation);
         },
     );
     let rebuilt = build_area(world, AreaId::NivalisBasin, LiveRestoreMode::Reentry)
@@ -241,9 +242,10 @@ fn rebuild_shifted_basin(app: &mut App) {
             .is_some_and(AreaInstance::ready)
     });
 
+    // One light and one lens.
     assert_eq!(
-        app.world().resource::<LensRequests>().0,
-        [campaign_site(app.world(), WorldSite::Beacon)]
+        app.world().resource::<BeaconSpawns>().0,
+        [campaign_site(app.world(), WorldSite::Beacon); 2]
     );
     let world = app.world_mut();
     let (rack, position) = world

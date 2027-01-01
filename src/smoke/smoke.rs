@@ -27,7 +27,7 @@ use crate::{
     player::{DODGE_KEY, Dodge, Pace, Player, PlayerWrite},
     player_menu::{MenuTab, PlayerMenu},
     powers::{KnownPowers, power_cast_context, quote_power_cost},
-    quest::{Beacon, LAST_LIGHT, QuestAction, QuestJournal, QuestStatus},
+    quest::{LAST_LIGHT, QuestAction, QuestJournal, QuestStatus},
     skills::{SkillModifiers, SkillRanks},
     statuses::ActorStatuses,
     ui::consumable_hud::{ConsumableHudCount, ConsumableHudSlot},
@@ -43,7 +43,7 @@ use crate::{
     ui::tutorial::{TipId, TipPriority, TipRequest, TutorialTips},
     ui::tutorial_popup::{TutorialPopupRow, TutorialPopupText},
     weapon::WeaponStance,
-    world::{ARENA_BOULDER_SITES, ARENA_WALL, SmokeRun, WorldLayout},
+    world::{ARENA_BOULDER_SITES, ARENA_WALL, Beacon, SmokeRun, WorldLayout},
 };
 use avian3d::prelude::*;
 use bevy::{
