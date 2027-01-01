@@ -28,9 +28,9 @@ const PLACED_CONTENT: &str = r#"
         stack: (item: "relay_pike", quantity: 1))],
     encounters: [
         (id: "basin_roach_site", enemy: "basin_roach", area: "nivalis_basin",
-            position: (7.0, 2.0, 110.0)),
+            position_local: (7.0, 2.0, 110.0)),
         (id: "basin_roach_queen", enemy: "basin_roach", area: "nivalis_basin",
-            position: (9.0, 2.0, 110.0), consequential: true),
+            position_local: (9.0, 2.0, 110.0), consequential: true),
     ],
     guard_posts: [
         (id: "guard_west", npc: "sella", position: (-4.0, 0.0, -8.0),

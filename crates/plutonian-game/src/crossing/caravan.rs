@@ -1,5 +1,7 @@
 //! The two wagon parties share a route and carry their own pose and animation state.
-use super::{CrossingGate, gate_center, inn_auditor_post, village};
+use super::{
+    CrossingGate, courtyard_auditor_post, gate_center, inn_auditor_post, offstage_post, village,
+};
 #[cfg(test)]
 use crate::trading::Merchant;
 use crate::{
@@ -62,11 +64,6 @@ pub(crate) fn pet_crown_lean_weight(elapsed_s: f32) -> f32 {
 }
 
 pub(crate) const OVERLOOK_LOCATION_ID: LocationId = LocationId::new("overlook");
-// Keep a saveable actor outside the playable surface until the light moves first.
-pub(super) const OFFSTAGE: Vec3 = Vec3::new(-145.0, 0.0, 70.0);
-/// The auditor's standing post in Nivalis on the meeting day, facing Nemi
-/// at conversational distance (feet origin, grounded by probe).
-pub const COURTYARD_AUDITOR_POST: Vec3 = Vec3::new(3.86, 0.0, 0.58);
 pub(crate) const COURTYARD_AUDITOR_FACING: Vec3 = Vec3::new(-0.86, 0.0, -1.58);
 /// Shared caravan-villager body size for colliders and settled poses.
 pub const VILLAGER_BODY_SIZE: Vec3 = Vec3::new(0.67, 1.66, 2.0 * PLUTONIAN_COLLIDER_RADIUS_M);
@@ -102,10 +99,13 @@ pub(crate) enum AuditorPost {
 }
 
 impl AuditorPost {
+    /// Resolve this post into world space through the Basin definition.
+    /// Both `spawn_auditor` and `place_auditor` go through here, and the
+    /// inn arm reuses the same post as the `InnAuditorStation` entity.
     fn pose(self, areas: &Areas) -> (Vec3, Vec3) {
         match self {
-            Self::Offstage => (OFFSTAGE, Vec3::Z),
-            Self::Courtyard => (COURTYARD_AUDITOR_POST, COURTYARD_AUDITOR_FACING),
+            Self::Offstage => (offstage_post(areas), Vec3::Z),
+            Self::Courtyard => (courtyard_auditor_post(areas), COURTYARD_AUDITOR_FACING),
             Self::Inn => (inn_auditor_post(areas), Vec3::NEG_Z),
         }
     }
@@ -117,6 +117,14 @@ impl AuditorPost {
 #[derive(Component)]
 pub(super) struct AuditorPlacement {
     applied: Option<AuditorPost>,
+}
+
+impl AuditorPlacement {
+    /// Record that the auditor has been dismissed offstage, so placement
+    /// does not immediately re-apply a post the overlook just undid.
+    pub(super) fn mark_offstage(&mut self) {
+        self.applied = Some(AuditorPost::Offstage);
+    }
 }
 
 /// Pure residency rule: the meeting day gates on days slept, so any sleep
@@ -145,6 +153,7 @@ pub(super) fn place_auditor(
     mut journal: ResMut<QuestJournal>,
     layout: Res<WorldLayout>,
     areas: Res<Areas>,
+    npcs: Res<Npcs>,
     mut auditors: Query<(
         Entity,
         &mut Transform,
@@ -190,8 +199,10 @@ pub(super) fn place_auditor(
             continue;
         }
         if desired == AuditorPost::Offstage {
-            transform.translation = OFFSTAGE;
-            placement.applied = Some(desired);
+            transform.translation = post;
+            visible.set_if_neq(Visibility::Hidden);
+            commands.entity(entity).remove::<Speaker>();
+            placement.mark_offstage();
             continue;
         }
         if desired == AuditorPost::Courtyard {
@@ -208,20 +219,25 @@ pub(super) fn place_auditor(
                 }
                 commands
                     .entity(entity)
-                    .insert(village::Homebound::new(NpcId::Auditor));
+                    .insert(village::Homebound::new(&areas, NpcId::Auditor));
                 placement.applied = Some(desired);
                 continue;
             }
         }
         // Exclude the auditor too: after a restore it may already stand at
         // this post, and the ray would otherwise land on its own capsule.
-        let origin = Vec3::new(post.x, post.y.max(0.0) + AUDITOR_PROBE_LIFT_M, post.z);
+        let origin = post + Vec3::Y * AUDITOR_PROBE_LIFT_M;
         let filter = SpatialQueryFilter::from_excluded_entities(player.into_iter().chain([entity]));
         let y = walkable_height(&spatial, &filter, origin, AUDITOR_PROBE_RANGE_M, 0.0)
             .unwrap_or(transform.translation.y);
         transform.translation = Vec3::new(post.x, y, post.z);
         transform.rotation = ground_heading(facing);
         visible.set_if_neq(Visibility::Inherited);
+        // Appearing at a post makes the auditor speakable again; the
+        // courtyard walk grants the same speaker when it settles.
+        commands
+            .entity(entity)
+            .insert(village::speaker(&npcs, NpcId::Auditor));
         flee.set_residence(transform.translation);
         if let Some(mut walk) = movement {
             walk.destination = None;
@@ -259,13 +275,13 @@ pub(super) fn spawn_auditor(
         .expect("the validated character rig must remain loaded")
         .scenes[0]
         .clone();
-    let (post, facing) = auditor_post_for(
+    let desired = auditor_post_for(
         journal.is_complete(AUDITOR_MEETING),
         clock.auditor_meeting_day(),
         clock.day(),
-    )
-    .pose(&areas);
-    spawn_stationed_speaker(
+    );
+    let (post, facing) = desired.pose(&areas);
+    let entity = spawn_stationed_speaker(
         &mut commands,
         &npcs,
         &items,
@@ -276,6 +292,17 @@ pub(super) fn spawn_auditor(
         facing,
         &journal,
     );
+    commands
+        .entity(entity)
+        .insert(AuditorPlacement { applied: None });
+    if desired == AuditorPost::Offstage {
+        // Explicit offstage state: hidden and silent until placement or
+        // the overlook brings the auditor onstage.
+        commands
+            .entity(entity)
+            .insert(Visibility::Hidden)
+            .remove::<Speaker>();
+    }
 }
 
 /// Spawn civilian (and optionally merchant) NPCs authored in
@@ -321,7 +348,10 @@ pub(crate) fn spawn_npc_placements(
             )
         } else {
             (
-                crate::content::world_point(&areas, entry.area, entry.position_local.into()),
+                entry
+                    .position_world(&areas)
+                    .expect("NPC placements are validated against the Areas")
+                    .into(),
                 Vec3::new(entry.facing_xz[0], 0.0, entry.facing_xz[1]),
             )
         };
@@ -383,9 +413,10 @@ pub fn spawn_stationed_speaker(
     if let Some(merchant) = crate::content::npc_merchant(npcs, id, shops) {
         speaker.insert(merchant);
     }
-    if post != OFFSTAGE {
-        speaker.insert(village::speaker(npcs, id));
-    }
+    // Ordinary placed speakers always stand speakable on their
+    // already-resolved world post; hiding an offstage auditor is the
+    // auditor's own spawn/placement state, not a coordinate test here.
+    speaker.insert(village::speaker(npcs, id));
     if items
         .ids()
         .any(|item| items[item].initial_holder() == Some(id))
@@ -397,12 +428,6 @@ pub fn spawn_stationed_speaker(
             scrip: 0,
             area: AreaId::NivalisBasin,
         });
-    }
-    if id == NpcId::Auditor {
-        speaker.insert(AuditorPlacement { applied: None });
-        if post == OFFSTAGE {
-            speaker.insert(Visibility::Hidden);
-        }
     }
     speaker.with_children(|parent| {
         parent
@@ -1037,7 +1062,7 @@ pub(super) fn settle_villagers(
     )>,
     players: Query<Entity, With<Player>>,
     spatial: SpatialQuery,
-    (run, npcs, shops): (Res<RunSave>, Res<Npcs>, Res<Shops>),
+    (run, npcs, shops, areas): (Res<RunSave>, Res<Npcs>, Res<Shops>, Res<Areas>),
     mut commands: Commands,
 ) {
     if !caravan.single().is_ok_and(Caravan::is_parked) {
@@ -1068,7 +1093,7 @@ pub(super) fn settle_villagers(
             if let Some(saved) = checkpoint.caravan_speaker(id) {
                 saved.restore(&mut pose, &mut health, &mut flee, &mut entity);
             }
-            let home = residence.pose(pose, &spatial, player);
+            let home = residence.pose(&areas, pose, &spatial, player);
             if health.current() > 0.0 {
                 if flee.can_talk() {
                     pose = home;
@@ -1077,7 +1102,7 @@ pub(super) fn settle_villagers(
             }
             entity.insert(village::speaker(&npcs, id));
         } else {
-            entity.insert((village::Homebound::new(id), village::travel()));
+            entity.insert((village::Homebound::new(&areas, id), village::travel()));
         }
         if let Some(mut merchant) = crate::content::npc_merchant(&npcs, id, &shops) {
             if let Some(saved) = checkpoint.and_then(|save| save.merchant(merchant.id())) {
@@ -1218,6 +1243,58 @@ mod tests {
         skills::SkillRanks,
         trading::{Scrip, ShopUnlocks, item_prices},
     };
+
+    #[test]
+    fn auditor_posts_translate_with_the_basin() {
+        let delta = Vec3::new(120.0, 35.0, -240.0);
+        let mut shifted = crate::content::test_areas();
+        crate::content::shift_area_origin(&mut shifted, AreaId::NivalisBasin, delta);
+        let base = crate::content::test_areas();
+        for post in [
+            AuditorPost::Offstage,
+            AuditorPost::Courtyard,
+            AuditorPost::Inn,
+        ] {
+            assert_eq!(
+                post.pose(&shifted).0,
+                post.pose(&base).0 + delta,
+                "{post:?}"
+            );
+        }
+        // The inn post the auditor is placed at is the station's post.
+        assert_eq!(
+            AuditorPost::Inn.pose(&shifted).0,
+            inn_auditor_post(&shifted)
+        );
+    }
+
+    #[test]
+    fn a_civilian_at_the_offstage_point_still_speaks_and_shows() {
+        let mut world = World::new();
+        let entity = {
+            let mut commands = world.commands();
+            spawn_stationed_speaker(
+                &mut commands,
+                &crate::content::test_npcs(),
+                crate::content::test_items(),
+                crate::content::test_shops(),
+                &Handle::default(),
+                NpcId::Isera,
+                offstage_post(&crate::content::test_areas()),
+                Vec3::Z,
+                &QuestJournal::default(),
+            )
+        };
+        world.flush();
+        assert!(
+            world.get::<Speaker>(entity).is_some(),
+            "a civilian's voice never depends on sharing the offstage coordinate"
+        );
+        assert!(
+            matches!(world.get::<Visibility>(entity), Some(Visibility::Inherited)),
+            "a civilian at the offstage coordinate stays visible"
+        );
+    }
 
     #[test]
     fn auditor_post_gates_on_the_meeting_day() {

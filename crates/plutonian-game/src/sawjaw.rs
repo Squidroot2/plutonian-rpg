@@ -1,4 +1,4 @@
-use crate::content::{Footprint, SawjawChamber};
+use crate::content::{Areas, Footprint, SawjawChamber};
 use crate::{
     GameState,
     combat::{CombatSystems, ConfirmedHit, Dead, Hit},
@@ -95,8 +95,10 @@ pub struct SawjawBounds {
 }
 
 /// The world bounds an authored chamber confines its bats to.
-pub fn sawjaw_bounds(chamber: &SawjawChamber) -> SawjawBounds {
-    let chamber = chamber.resolve();
+pub fn sawjaw_bounds(chamber: &SawjawChamber, areas: &Areas) -> SawjawBounds {
+    let chamber = chamber
+        .resolve(areas)
+        .expect("validated Sawjaw chamber must resolve");
     let bounds = |footprint: Footprint| ChamberBounds {
         min_xz: Vec2::from_array(footprint.min),
         max_xz: Vec2::from_array(footprint.max),
@@ -2012,7 +2014,11 @@ mod tests {
         });
     }
 
-    fn setup_two_chamber_app() -> (App, Entity, (Entity, SawjawBounds), (Entity, SawjawBounds)) {
+    /// Two adjacent chambers, with their Area's origin and the whole test room
+    /// moved by `delta`.
+    fn setup_two_chamber_app(
+        delta: Vec3,
+    ) -> (App, Entity, (Entity, SawjawBounds), (Entity, SawjawBounds)) {
         use crate::content::{ContentId, Placements, test_items, test_npcs};
 
         let placements: Placements = ron::from_str(
@@ -2027,25 +2033,25 @@ mod tests {
                     (
                         id: "west_chamber",
                         area: "nivalis_basin",
-                        chamber: (min: (-16.0, -8.0), max: (-0.5, 8.0)),
-                        flight_xz: (min: (-12.0, -5.0), max: (-2.0, 5.0)),
-                        min_y: 0.55,
-                        max_y: 4.7,
-                        floor_y: 0.0,
+                        chamber_local: (min: (-16.0, -8.0), max: (-0.5, 8.0)),
+                        flight_xz_local: (min: (-12.0, -5.0), max: (-2.0, 5.0)),
+                        min_y_local: 0.55,
+                        max_y_local: 4.7,
+                        floor_y_local: 0.0,
                     ),
                     (
                         id: "east_chamber",
                         area: "nivalis_basin",
-                        chamber: (min: (0.5, -8.0), max: (16.0, 8.0)),
-                        flight_xz: (min: (2.0, -5.0), max: (12.0, 5.0)),
-                        min_y: 0.55,
-                        max_y: 4.7,
-                        floor_y: 0.0,
+                        chamber_local: (min: (0.5, -8.0), max: (16.0, 8.0)),
+                        flight_xz_local: (min: (2.0, -5.0), max: (12.0, 5.0)),
+                        min_y_local: 0.55,
+                        max_y_local: 4.7,
+                        floor_y_local: 0.0,
                     ),
                 ],
                 encounters: [
-                    (id: "west_bat", enemy: "sawjaw", area: "nivalis_basin", position: (-6.0, 6.0, 0.0), chamber: Some("west_chamber")),
-                    (id: "east_bat", enemy: "sawjaw", area: "nivalis_basin", position: (6.0, 6.0, 0.0), chamber: Some("east_chamber")),
+                    (id: "west_bat", enemy: "sawjaw", area: "nivalis_basin", position_local: (-6.0, 6.0, 0.0), chamber: Some("west_chamber")),
+                    (id: "east_bat", enemy: "sawjaw", area: "nivalis_basin", position_local: (6.0, 6.0, 0.0), chamber: Some("east_chamber")),
                 ],
                 guard_posts: [
                     (id: "guard_west", npc: "sella", position: (-4.0, 0.0, -8.0), facing_xz: (1.0, 0.0), interaction_height_m: 0.4, consequential: true),
@@ -2066,22 +2072,27 @@ mod tests {
         app.world_mut()
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Playing);
+        crate::content::shift_area_origin(
+            &mut app.world_mut().resource_mut::<Areas>(),
+            AreaId::NivalisBasin,
+            delta,
+        );
         app.world_mut().spawn((
             RigidBody::Static,
             Collider::cuboid(40.0, 0.4, 30.0),
-            Transform::from_xyz(0.0, TEST_FLOOR_Y - 0.2, 0.0),
+            Transform::from_translation(delta + Vec3::Y * (TEST_FLOOR_Y - 0.2)),
         ));
         app.world_mut().spawn((
             RigidBody::Static,
             Collider::cuboid(40.0, 0.4, 30.0),
-            Transform::from_xyz(0.0, TEST_CEILING_Y + 0.2, 0.0),
+            Transform::from_translation(delta + Vec3::Y * (TEST_CEILING_Y + 0.2)),
         ));
         let player = app
             .world_mut()
             .spawn((
                 Player::default(),
                 Health::new(200.0),
-                Transform::from_xyz(0.0, TEST_PLAYER_Y, 12.0),
+                Transform::from_translation(delta + Vec3::new(0.0, TEST_PLAYER_Y, 12.0)),
             ))
             .id();
         let visuals = EnemyVisuals::test_stub(&MODEL);
@@ -2096,14 +2107,16 @@ mod tests {
                 &mut app.world_mut().commands(),
                 &visuals,
                 definition,
-                Transform::from_translation(Vec3::from_array(entry.position)),
+                Transform::from_translation(Vec3::from_array(
+                    entry.position_world(&areas).expect("fixture position"),
+                )),
                 entry.area,
                 crate::save::EncounterId::Added(entry.id),
                 enemy::EncounterClass::Disposable,
                 Some(chamber),
                 &areas,
             );
-            spawned.push((entry.id, entity, sawjaw_bounds(chamber)));
+            spawned.push((entry.id, entity, sawjaw_bounds(chamber, &areas)));
         }
         for _ in 0..3 {
             app.update();
@@ -2121,9 +2134,39 @@ mod tests {
     }
 
     #[test]
+    fn a_translated_sawjaw_flies_inside_its_translated_volume() {
+        let delta = Vec3::new(200.0, 30.0, -150.0);
+        let (mut app, player, (bat, bounds), _) = setup_two_chamber_app(delta);
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player")
+            .translation = delta + Vec3::new(-6.0, TEST_PLAYER_Y, 3.0);
+        advance_until(&mut app, 80, |world| {
+            sawjaw_phase(world, bat) == SawjawPhase::Pursuing
+        });
+        assert_eq!(bounds.floor_y, delta.y + TEST_FLOOR_Y);
+        for _ in 0..120 {
+            app.update();
+            let position = app
+                .world()
+                .get::<Transform>(bat)
+                .expect("bat pose")
+                .translation;
+            assert!(
+                bounds.chamber.contains(position.xz()),
+                "escaped: {position}"
+            );
+            assert!(
+                (bounds.min_y..=bounds.max_y).contains(&position.y),
+                "left the translated altitude band: {position}"
+            );
+        }
+    }
+
+    #[test]
     fn adjacent_chambers_isolate_waking_fighting_hits_and_leaving() {
         let (mut app, player, (west_bat, west_bounds), (east_bat, east_bounds)) =
-            setup_two_chamber_app();
+            setup_two_chamber_app(Vec3::ZERO);
         let east_home = *app.world().get::<Transform>(east_bat).expect("east home");
         let east_full = app
             .world()

@@ -1,7 +1,7 @@
 use crate::{
     GameState,
     combat::Dead,
-    content::{NpcId, Npcs},
+    content::{Areas, NpcId, Npcs, world_point},
     dialogue::{Dialogue, Speaker},
     enemy::{self, GroundMovement},
     navigation::{
@@ -25,31 +25,45 @@ const ACTOR_PROBE_RANGE_M: f32 = 3.0;
 pub(crate) use plutonian_content::SPEAKER_HEIGHT_M;
 
 pub(super) struct Residence {
-    home: Vec2,
+    /// Home in Nivalis-Basin-local horizontal metres (`x`, `z`).
+    home_local: Vec2,
     delay_seconds: f32,
     pub(super) facing: Vec3,
 }
 
 impl Residence {
-    fn at_height(&self, y: f32) -> Vec3 {
-        Vec3::new(self.home.x, y, self.home.y)
+    /// The home resolved into world space through the Basin definition.
+    /// The local height is zero, so the world Y is the Basin origin's Y:
+    /// probes cast down from just above it find the shifted floor.
+    pub(super) fn world_home(&self, areas: &Areas) -> Vec3 {
+        world_point(
+            areas,
+            AreaId::NivalisBasin,
+            Vec3::new(self.home_local.x, 0.0, self.home_local.y),
+        )
     }
 
     /// The standing position on the floor, if there is one.
-    fn standing_point(&self, spatial: &SpatialQuery, filter: &SpatialQueryFilter) -> Option<Vec3> {
-        standing_point_near(spatial, filter, self.at_height(0.0))
+    fn standing_point(
+        &self,
+        areas: &Areas,
+        spatial: &SpatialQuery,
+        filter: &SpatialQueryFilter,
+    ) -> Option<Vec3> {
+        standing_point_near(spatial, filter, self.world_home(areas))
     }
 
     pub(super) fn pose(
         &self,
+        areas: &Areas,
         pose: Transform,
         spatial: &SpatialQuery,
         player: Option<Entity>,
     ) -> Transform {
         let filter = SpatialQueryFilter::from_excluded_entities(player);
         let point = self
-            .standing_point(spatial, &filter)
-            .unwrap_or_else(|| self.at_height(pose.translation.y));
+            .standing_point(areas, spatial, &filter)
+            .unwrap_or_else(|| self.world_home(areas).with_y(pose.translation.y));
         pose.with_translation(point)
             .with_rotation(ground_heading(self.facing))
     }
@@ -66,34 +80,34 @@ pub(crate) fn standing_point_near(
 }
 
 const ISERA: Residence = Residence {
-    home: Vec2::new(-8.15, -1.0),
+    home_local: Vec2::new(-8.15, -1.0),
     delay_seconds: 1.45,
     facing: Vec3::new(1.0, 0.0, 0.4),
 };
 
 const VEY: Residence = Residence {
-    home: Vec2::new(-5.8, -2.65),
+    home_local: Vec2::new(-5.8, -2.65),
     delay_seconds: 0.25,
     facing: Vec3::new(0.7, 0.0, 1.0),
 };
 
 const TOVAN: Residence = Residence {
-    home: Vec2::new(-11.70, 7.22),
+    home_local: Vec2::new(-11.70, 7.22),
     delay_seconds: 1.05,
     facing: Vec3::new(1.0, 0.0, 0.35),
 };
 
 const ORLA: Residence = Residence {
-    home: Vec2::new(8.55, 9.0),
+    home_local: Vec2::new(8.55, 9.0),
     delay_seconds: 0.65,
     facing: Vec3::new(-1.0, 0.0, 0.25),
 };
 
 /// The auditor's walk-in ends at the courtyard post rather than a home.
 const AUDITOR: Residence = Residence {
-    home: Vec2::new(
-        super::caravan::COURTYARD_AUDITOR_POST.x,
-        super::caravan::COURTYARD_AUDITOR_POST.z,
+    home_local: Vec2::new(
+        super::crossing::COURTYARD_AUDITOR_POST_LOCAL.x,
+        super::crossing::COURTYARD_AUDITOR_POST_LOCAL.z,
     ),
     delay_seconds: 0.0,
     facing: super::caravan::COURTYARD_AUDITOR_FACING,
@@ -129,11 +143,13 @@ pub struct Homebound {
 }
 
 impl Homebound {
-    pub fn new(id: NpcId) -> Self {
+    /// Start a walk home, resolving the residence through the Basin
+    /// definition into the world-space home the walk targets.
+    pub fn new(areas: &Areas, id: NpcId) -> Self {
         let residence = residence(id);
         Self::new_at(
             AreaId::NivalisBasin,
-            residence.at_height(0.0),
+            residence.world_home(areas),
             residence.facing,
             residence.delay_seconds,
         )
@@ -157,11 +173,13 @@ impl Homebound {
         }
     }
 
-    /// Resume a captured walk, planning afresh from wherever the NPC now stands.
-    pub fn restore(id: NpcId, saved: &SavedHomebound) -> Self {
+    /// Resume a captured walk, planning afresh from wherever the NPC now
+    /// stands. Only the remaining delay is saved, so the restored walk
+    /// resolves its home and cached goal again in current world space.
+    pub fn restore(areas: &Areas, id: NpcId, saved: &SavedHomebound) -> Self {
         Self {
             delay_seconds: saved.delay_seconds,
-            ..Self::new(id)
+            ..Self::new(areas, id)
         }
     }
 
@@ -320,4 +338,69 @@ pub fn travel() -> GroundMovement {
 
 pub(crate) fn speaker(npcs: &Npcs, id: NpcId) -> Speaker {
     Speaker::new(id, npcs.area(id), SPEAKER_HEIGHT_M)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+
+    fn shifted_areas(delta: Vec3) -> Areas {
+        let mut areas = crate::content::test_areas();
+        crate::content::shift_area_origin(&mut areas, AreaId::NivalisBasin, delta);
+        areas
+    }
+
+    #[test]
+    fn shifted_basin_moves_residence_homes_and_restored_walks() {
+        let delta = Vec3::new(120.0, 35.0, -240.0);
+        let shifted = shifted_areas(delta);
+        let base = crate::content::test_areas();
+        for id in [
+            NpcId::Isera,
+            NpcId::Vey,
+            NpcId::Tovan,
+            NpcId::Orla,
+            NpcId::Auditor,
+        ] {
+            let expected = residence(id).world_home(&base) + delta;
+            assert_eq!(residence(id).world_home(&shifted), expected, "{id:?}");
+            let saved = SavedHomebound { delay_seconds: 2.0 };
+            let restored = Homebound::restore(&shifted, id, &saved);
+            assert_eq!(restored.home, expected, "{id:?}");
+            assert_eq!(restored.delay_seconds, saved.delay_seconds, "{id:?}");
+            assert!(
+                restored.goal.is_none(),
+                "{id:?}: a restored walk recomputes its goal in world space"
+            );
+            assert_eq!(
+                Homebound::new(&shifted, id).home,
+                expected,
+                "{id:?}: a fresh walk and a restored walk share the home"
+            );
+        }
+    }
+
+    #[test]
+    fn settled_pose_fallback_keeps_the_grounded_world_y() {
+        let delta = Vec3::new(120.0, 35.0, -240.0);
+        let shifted = shifted_areas(delta);
+        let grounded_y = 7.0;
+        let expected = residence(NpcId::Vey)
+            .world_home(&shifted)
+            .with_y(grounded_y);
+        let mut app = crate::enemy::tests::test_app();
+        let pose = app
+            .world_mut()
+            .run_system_once(move |spatial: SpatialQuery| {
+                residence(NpcId::Vey).pose(
+                    &shifted,
+                    Transform::from_translation(Vec3::new(1.0, grounded_y, 2.0)),
+                    &spatial,
+                    None,
+                )
+            })
+            .expect("settled pose query runs");
+        assert_eq!(pose.translation, expected);
+    }
 }

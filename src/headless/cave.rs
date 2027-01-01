@@ -64,6 +64,7 @@ fn check_geometry(
     parents: Query<&ChildOf>,
     placements: Res<Placements>,
     enemies: Res<Enemies>,
+    areas: Res<crate::content::Areas>,
 ) {
     let filter = SpatialQueryFilter::from_excluded_entities(actors.iter());
     let entrance = placements
@@ -73,7 +74,7 @@ fn check_geometry(
         .get(entrance.enemy)
         .expect("the entrance Hushcap has a catalog definition")
         .spit();
-    let home = Vec3::from_array(entrance.position);
+    let home = Vec3::from_array(entrance.position_world(&areas).expect("authored home"));
     let covered = Vec3::new(15.3, -4.6, 102.5);
     // The enemy turns to face its target before spawning the catalogued muzzle offset.
     let origin = home + ground_heading(covered - home) * Vec3::from(spit.muzzle);
@@ -98,7 +99,7 @@ fn check_geometry(
         .filter(|entry| entry.id.as_str().starts_with("cave_"))
     {
         let id = entry.id;
-        let home = Vec3::from_array(entry.position);
+        let home = Vec3::from_array(entry.position_world(&areas).expect("authored home"));
         let (_, pose, body) = encounters
             .iter()
             .find(|(encounter, ..)| **encounter == EncounterId::Added(id))
@@ -224,7 +225,11 @@ fn wait_for_entrance_spit(app: &mut App) {
         .resource::<Placements>()
         .encounter(ENTRANCE_HUSHCAP)
         .expect("the first chamber has an authored west Hushcap");
-    let authored = Vec3::from_array(entrance.position);
+    let authored = Vec3::from_array(
+        entrance
+            .position_world(world.resource::<crate::content::Areas>())
+            .expect("authored home"),
+    );
     assert!(world.get::<Hushcap>(source).is_some());
     let mut projectiles = world.query::<&SpitProjectile>();
     step_until(app, 180, |world| {

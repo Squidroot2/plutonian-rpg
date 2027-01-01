@@ -252,7 +252,7 @@ fn encounter_speaker_validation_rejects_invalid_configurations() {
         id: ContentId::new(id),
         enemy: EnemyArchetype::ClanCaster.id(),
         area: AreaId::ClaraAbbey,
-        position: [0.0, 0.0, 0.0],
+        position_local: [0.0, 0.0, 0.0],
         yaw_degrees: 0.0,
         consequential: true,
         chamber: None,
@@ -266,7 +266,7 @@ fn encounter_speaker_validation_rejects_invalid_configurations() {
                 id: ContentId::new("test_speaker_worm"),
                 enemy: EnemyArchetype::Worm.id(),
                 area: AreaId::NivalisBasin,
-                position: [0.0, 0.0, 0.0],
+                position_local: [0.0, 0.0, 0.0],
                 yaw_degrees: 0.0,
                 consequential: true,
                 chamber: None,
@@ -322,7 +322,7 @@ fn encounter_speaker_validation_rejects_invalid_configurations() {
         id: ContentId::new("test_speaker_aggro_consequential"),
         enemy: EnemyArchetype::ClanCaster.id(),
         area: AreaId::NivalisBasin,
-        position: [0.0, 0.0, 0.0],
+        position_local: [0.0, 0.0, 0.0],
         yaw_degrees: 0.0,
         consequential: true,
         chamber: None,
@@ -535,13 +535,13 @@ fn invalid_sawjaw_chambers_and_placements_are_rejected() {
         (
             "sawjaw position outside chamber",
             |placements| {
-                let min_x = placements.sawjaw_chambers()[0].chamber.min[0];
+                let min_x = placements.sawjaw_chambers()[0].chamber_local.min[0];
                 placements
                     .encounters_mut()
                     .iter_mut()
                     .find(|entry| entry.id == ContentId::new("bat_cave_west_sawjaw"))
                     .expect("west sawjaw")
-                    .position[0] = min_x - 5.0;
+                    .position_local[0] = min_x - 5.0;
             },
             &["bat_cave_west_sawjaw", "outside chamber", "bat_cave"],
         ),
@@ -576,46 +576,46 @@ fn invalid_sawjaw_chambers_and_placements_are_rejected() {
             "inverted chamber footprint",
             |placements| {
                 let entry = &mut placements.sawjaw_chambers_mut()[0];
-                entry.chamber.min[0] = entry.chamber.max[0];
+                entry.chamber_local.min[0] = entry.chamber_local.max[0];
             },
-            &["bat_cave", "chamber.min < chamber.max"],
+            &["bat_cave", "chamber_local.min < chamber_local.max"],
         ),
         (
             "inverted flight footprint",
             |placements| {
                 let entry = &mut placements.sawjaw_chambers_mut()[0];
-                entry.flight_xz.min[1] = entry.flight_xz.max[1];
+                entry.flight_xz_local.min[1] = entry.flight_xz_local.max[1];
             },
-            &["bat_cave", "flight_xz.min < flight_xz.max"],
+            &["bat_cave", "flight_xz_local.min < flight_xz_local.max"],
         ),
         (
             "flight_xz outside chamber",
             |placements| {
                 let entry = &mut placements.sawjaw_chambers_mut()[0];
-                entry.flight_xz.max[0] = entry.chamber.max[0] + 1.0;
+                entry.flight_xz_local.max[0] = entry.chamber_local.max[0] + 1.0;
             },
-            &["bat_cave", "within chamber"],
+            &["bat_cave", "within chamber_local"],
         ),
         (
             "floor_y not below min_y",
             |placements| {
                 let entry = &mut placements.sawjaw_chambers_mut()[0];
-                entry.floor_y = entry.min_y;
+                entry.floor_y_local = entry.min_y_local;
             },
-            &["bat_cave", "floor_y < min_y < max_y"],
+            &["bat_cave", "floor_y_local < min_y_local < max_y_local"],
         ),
         (
             "min_y not below max_y",
             |placements| {
                 let entry = &mut placements.sawjaw_chambers_mut()[0];
-                entry.min_y = entry.max_y;
+                entry.min_y_local = entry.max_y_local;
             },
-            &["bat_cave", "floor_y < min_y < max_y"],
+            &["bat_cave", "floor_y_local < min_y_local < max_y_local"],
         ),
         (
             "non-finite bound",
             |placements| {
-                placements.sawjaw_chambers_mut()[0].max_y = f32::NAN;
+                placements.sawjaw_chambers_mut()[0].max_y_local = f32::NAN;
             },
             &["bat_cave", "non-finite"],
         ),
@@ -631,6 +631,21 @@ fn invalid_sawjaw_chambers_and_placements_are_rejected() {
                 "{name}: expected {needle:?} in {error}"
             );
         }
+    }
+}
+
+#[test]
+fn sawjaw_limits_that_collapse_in_world_space_are_rejected() {
+    let mut placements = test_placements().clone();
+    // Ordered locally, but indistinct once rounded at the Relay's depth.
+    let mut unused = placements.sawjaw_chambers()[0];
+    unused.id = ContentId::new("collapsed_chamber");
+    unused.area = AreaId::OldRelay;
+    unused.max_y_local = unused.min_y_local.next_up();
+    placements.sawjaw_chambers_mut().push(unused);
+    let error = rejection(&placements, &test_npcs());
+    for needle in ["collapsed_chamber", "world bounds"] {
+        assert!(error.contains(needle), "{needle}: {error}");
     }
 }
 
