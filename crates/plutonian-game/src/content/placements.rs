@@ -187,12 +187,12 @@ mod tests {
     }
 
     fn point(
-        position: [f32; 2],
+        position_local: [f32; 2],
         facing_xz: [f32; 2],
         pause_seconds: f32,
     ) -> NpcRouteStopDefinition {
         NpcRouteStopDefinition::Point {
-            position,
+            position_local,
             facing_xz,
             pause_seconds,
         }
@@ -204,14 +204,21 @@ mod tests {
             .npc_placement(NpcId::Ilo)
             .expect("Ilo is placed");
         let home = NpcRouteStopDefinition::Home { pause_seconds: 1.0 };
+        let areas = crate::content::test_areas();
         let route = build_npc_route(
             &route_with(vec![point([1.0, 2.0], [1.0, 0.0], 1.0), home], 1),
             placement,
+            &areas,
         );
         assert_eq!(route.current_stop(), 1);
         assert_eq!(
             route.stops()[1].position,
-            Vec3::from(placement.position).xz()
+            Vec3::from(
+                placement
+                    .position_world(&areas)
+                    .expect("Ilo's home resolves")
+            )
+            .xz()
         );
     }
 

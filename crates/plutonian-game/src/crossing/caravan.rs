@@ -321,7 +321,7 @@ pub(crate) fn spawn_npc_placements(
             )
         } else {
             (
-                entry.position.into(),
+                crate::content::world_point(&areas, entry.area, entry.position_local.into()),
                 Vec3::new(entry.facing_xz[0], 0.0, entry.facing_xz[1]),
             )
         };

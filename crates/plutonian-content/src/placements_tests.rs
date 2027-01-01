@@ -42,9 +42,13 @@ fn route_with(stops: Vec<NpcRouteStopDefinition>, start_stop: usize) -> NpcRoute
     }
 }
 
-fn point(position: [f32; 2], facing_xz: [f32; 2], pause_seconds: f32) -> NpcRouteStopDefinition {
+fn point(
+    position_local: [f32; 2],
+    facing_xz: [f32; 2],
+    pause_seconds: f32,
+) -> NpcRouteStopDefinition {
     NpcRouteStopDefinition::Point {
-        position,
+        position_local,
         facing_xz,
         pause_seconds,
     }
@@ -65,7 +69,7 @@ fn broken_placement_references_name_the_record_and_field() {
             id: ContentId::new(id),
             npc,
             area,
-            position: [0.0, 0.0, 0.0],
+            position_local: [0.0, 0.0, 0.0],
             facing_xz: [0.0, 1.0],
             interaction_height_m: default_speaker_height(),
         }
@@ -428,6 +432,42 @@ fn placements_in_an_unknown_area_are_rejected_naming_the_record_and_field() {
         for needle in [record, "field area", "no_such_area"] {
             assert!(error.contains(needle), "{needle}: {error}");
         }
+    }
+}
+
+#[test]
+fn npc_translations_that_overflow_name_the_record_and_field() {
+    let mut areas = test_areas();
+    for area in &mut areas.areas {
+        area.origin = [f32::MAX; 3];
+    }
+    let mut placements = test_placements().clone();
+    // Pickups are translated first and would report before the NPC records.
+    placements.pickups.clear();
+
+    let mut homes = placements.clone();
+    homes.npc_placements[0].position_local = [f32::MAX; 3];
+    let id = homes.npc_placements[0].id;
+    let error = homes
+        .validate_area_references(&areas)
+        .expect_err("an overflowing home must be rejected");
+    for needle in [id.as_str(), "field position_local"] {
+        assert!(error.contains(needle), "{needle}: {error}");
+    }
+
+    placements.npc_placements.clear();
+    placements.npc_routes = vec![route_with(
+        vec![
+            NpcRouteStopDefinition::Home { pause_seconds: 1.0 },
+            point([f32::MAX; 2], [1.0, 0.0], 1.0),
+        ],
+        0,
+    )];
+    let error = placements
+        .validate_area_references(&areas)
+        .expect_err("an overflowing patrol point must be rejected");
+    for needle in ["test_rounds", "stops[1].position_local"] {
+        assert!(error.contains(needle), "{needle}: {error}");
     }
 }
 

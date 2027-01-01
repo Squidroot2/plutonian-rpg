@@ -61,8 +61,9 @@ pub enum NpcRouteStopDefinition {
     },
     /// An authored standing point in the route's Area.
     Point {
-        /// Horizontal ground point in world XZ coordinates.
-        position: [f32; 2],
+        /// Horizontal ground point, in metres relative to the route
+        /// Area's origin.
+        position_local: [f32; 2],
         /// Horizontal direction faced while paused here.
         facing_xz: [f32; 2],
         /// Seconds to wait here before walking to the next stop.
@@ -82,6 +83,18 @@ pub struct NpcRouteDefinition {
     #[serde(default)]
     pub start_stop: usize,
     pub stops: Vec<NpcRouteStopDefinition>,
+}
+
+impl NpcRouteDefinition {
+    /// A `Point` stop's authored `position_local` translated into world XZ
+    /// by this route's Area.
+    pub fn point_world_xz(
+        &self,
+        areas: &Areas,
+        position_local: [f32; 2],
+    ) -> Result<[f32; 2], String> {
+        areas.local_xz_to_world(self.area, position_local)
+    }
 }
 
 #[derive(Clone, Deserialize)]
@@ -266,10 +279,18 @@ pub struct NpcPlacement {
     pub id: ContentId,
     pub npc: NpcId,
     pub area: AreaId,
-    pub position: [f32; 3],
+    /// Metres relative to the Area's origin.
+    pub position_local: [f32; 3],
     pub facing_xz: [f32; 2],
     #[serde(default = "default_speaker_height")]
     pub interaction_height_m: f32,
+}
+
+impl NpcPlacement {
+    /// The authored position translated into world space.
+    pub fn position_world(&self, areas: &Areas) -> Result<[f32; 3], String> {
+        areas.local_to_world(self.area, self.position_local)
+    }
 }
 
 impl Catalog for Placements {
@@ -362,9 +383,20 @@ impl Placements {
         self.npc_placements().find(|entry| entry.npc == npc)
     }
 
-    /// Where the placed NPC stands.
-    pub fn npc_post(&self, npc: NpcId) -> Option<Vec3> {
-        self.npc_placement(npc).map(|entry| entry.position.into())
+    /// The world point where the placed NPC stands, resolved against
+    /// `areas`.
+    ///
+    /// # Panics
+    ///
+    /// If `areas` cannot translate the placement, which
+    /// [`Self::validate_area_references`] rejects.
+    pub fn npc_post(&self, npc: NpcId, areas: &Areas) -> Option<Vec3> {
+        self.npc_placement(npc).map(|entry| {
+            entry
+                .position_world(areas)
+                .expect("NPC placements are validated against the Areas")
+                .into()
+        })
     }
 
     /// The reusable patrol definition named `id`, if the catalog has one.
@@ -435,9 +467,24 @@ impl Placements {
                 entry.area,
                 &format!("NPC placement {} field area", entry.id),
             )?;
+            entry.position_world(areas).map_err(|error| {
+                format!("NPC placement {} field position_local: {error}", entry.id)
+            })?;
         }
         for entry in &self.npc_routes {
             areas.require(entry.area, &format!("Patrol route {} field area", entry.id))?;
+            for (index, stop) in entry.stops.iter().enumerate() {
+                if let NpcRouteStopDefinition::Point { position_local, .. } = *stop {
+                    entry
+                        .point_world_xz(areas, position_local)
+                        .map_err(|error| {
+                            format!(
+                                "Patrol route {} field stops[{index}].position_local: {error}",
+                                entry.id
+                            )
+                        })?;
+                }
+            }
         }
         for entry in &self.sawjaw_chambers {
             areas.require(
@@ -491,13 +538,13 @@ impl Placements {
                         pause_seconds
                     }
                     NpcRouteStopDefinition::Point {
-                        position,
+                        position_local,
                         facing_xz,
                         pause_seconds,
                     } => {
-                        if !all_finite(&position) || !is_facing(facing_xz) {
+                        if !all_finite(&position_local) || !is_facing(facing_xz) {
                             return Err(format!(
-                                "Patrol route {id} field stops[{index}] requires a finite position and a nonzero finite facing_xz"
+                                "Patrol route {id} field stops[{index}] requires a finite position_local and a nonzero finite facing_xz"
                             ));
                         }
                         pause_seconds
@@ -687,12 +734,12 @@ impl Placements {
             if !placed_npcs.insert(npc) {
                 return Err(format!("NPC placement {id} repeats NPC {npc}"));
             }
-            if !all_finite(&entry.position)
+            if !all_finite(&entry.position_local)
                 || !is_facing(entry.facing_xz)
                 || !entry.interaction_height_m.is_finite()
             {
                 return Err(format!(
-                    "NPC placement {id} requires a finite position, nonzero finite facing, and finite interaction height"
+                    "NPC placement {id} requires a finite position_local, nonzero finite facing, and finite interaction height"
                 ));
             }
         }

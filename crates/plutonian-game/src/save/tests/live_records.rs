@@ -183,7 +183,7 @@ fn reentry_resets_only_calm_assigned_patrollers_to_their_posts() {
         .expect("fixture world rules parse");
         world.insert_resource(rules);
         let post = test_placements()
-            .npc_post(npc)
+            .npc_post(npc, &crate::content::test_areas())
             .expect("the actor is placed");
         let offset = post + Vec3::new(3.0, 0.0, 4.0);
         let mut flee = FleeState::civilian();
