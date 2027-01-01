@@ -1212,36 +1212,16 @@ fn interior_fixture_snapshot(world: &mut World, instance: Entity) -> Vec<(String
     rows
 }
 
-/// One catalog site snapshot from a fresh campaign: its stable placement
-/// identity, live label and owning Area with its world position and the
-/// Area origin it resolved against.
-struct ShiftedSite {
-    position: Vec3,
-    origin: Vec3,
-    name: String,
-    owner_area: AreaId,
-}
-
 /// The Relay sites a shifted origin must carry with it, plus the named
 /// region holding the encounter home and the unchanged neighbor bed.
 struct RelaySiteSnapshot {
-    encounter: ShiftedSite,
-    pickup: ShiftedSite,
+    encounter: CatalogSite,
+    pickup: CatalogSite,
     neighbor_bed_position: Vec3,
     region: (ContentId, String),
 }
 
 const SHIFTED_SITE_TOLERANCE_M: f32 = 0.15;
-
-fn site_owner_area(world: &World, entity: Entity) -> AreaId {
-    let owner = world
-        .get::<AreaMember>(entity)
-        .expect("the site is owned by a live Area build");
-    world
-        .get::<AreaInstance>(owner.0)
-        .expect("the owning instance is an Area")
-        .area
-}
 
 fn relay_campaign(delta: Option<Vec3>) -> App {
     let mut app = game();
@@ -1285,7 +1265,8 @@ fn relay_site_snapshot(
     let world = app.world_mut();
     let origin = area_origin(world, AreaId::OldRelay);
     let encounter_entity = encounter_entity(world, EncounterId::Added(encounter_id));
-    let encounter = ShiftedSite {
+    let encounter = CatalogSite {
+        key: format!("encounter:{encounter_id}"),
         position: world
             .get::<Transform>(encounter_entity)
             .expect("encounter pose")
@@ -1296,28 +1277,26 @@ fn relay_site_snapshot(
             .expect("encounter label")
             .as_str()
             .to_owned(),
-        owner_area: site_owner_area(world, encounter_entity),
+        owner_area: catalog_site_owner_area(world, encounter_entity),
     };
     let (placement, pickup) = {
-        let mut query = world.query::<(&PlacedPickup, &Transform, &AreaMember, Option<&Name>)>();
-        let (placement, position, name, owner) = query
+        let mut query = world.query::<(Entity, &PlacedPickup, &Transform, Option<&Name>)>();
+        let (entity, placement, position, name) = query
             .iter(world)
-            .find_map(|(placed, transform, owner, name)| {
+            .find_map(|(entity, placed, transform, name)| {
                 (placed.id == pickup_id).then_some((
+                    entity,
                     *placed,
                     transform.translation,
                     name.expect("placed pickup label").as_str().to_owned(),
-                    owner.0,
                 ))
             })
             .unwrap_or_else(|| panic!("{pickup_id} must spawn in the Relay"));
-        let owner_area = world
-            .get::<AreaInstance>(owner)
-            .expect("the owning instance is an Area")
-            .area;
+        let owner_area = catalog_site_owner_area(world, entity);
         (
             placement,
-            ShiftedSite {
+            CatalogSite {
+                key: format!("pickup:{pickup_id}"),
                 position,
                 origin,
                 name,
@@ -1364,26 +1343,16 @@ fn relay_site_snapshot(
 }
 
 fn assert_relay_sites_moved(before: &RelaySiteSnapshot, after: &RelaySiteSnapshot, delta: Vec3) {
-    for (label, before_site, after_site) in [
-        ("encounter", &before.encounter, &after.encounter),
-        ("placed pickup", &before.pickup, &after.pickup),
+    for (before_site, after_site) in [
+        (&before.encounter, &after.encounter),
+        (&before.pickup, &after.pickup),
     ] {
-        assert_eq!(
-            before_site.name, after_site.name,
-            "{label} label follows its stable placement"
-        );
-        assert_eq!(before_site.owner_area, AreaId::OldRelay, "{label} owner");
-        assert_eq!(after_site.owner_area, AreaId::OldRelay, "{label} owner");
-        let moved = after_site.position - before_site.position;
-        assert!(
-            (moved - delta).length() < SHIFTED_SITE_TOLERANCE_M,
-            "{label} moved by {moved:?}, expected the Area shift {delta:?}"
-        );
-        let local_before = before_site.position - before_site.origin;
-        let local_after = after_site.position - after_site.origin;
-        assert!(
-            (local_after - local_before).length() < SHIFTED_SITE_TOLERANCE_M,
-            "{label} local offset changed across the shift: {local_before:?} vs {local_after:?}"
+        assert_catalog_site_moved(
+            before_site,
+            after_site,
+            delta,
+            AreaId::OldRelay,
+            SHIFTED_SITE_TOLERANCE_M,
         );
     }
     assert_eq!(
@@ -1432,27 +1401,50 @@ fn assert_shifted_relay_sites_follow_origin() {
     };
     let pickup_id = {
         let placements = baseline_app.world().resource::<Placements>().clone();
-        let healing: Vec<_> = placements
+        // The control-deck healing consumable, selected by its stable
+        // placement ID and checked against its cataloged purpose.
+        let wanted = ContentId::new("relay_control_potion");
+        let entry = placements
             .pickups()
-            .filter(|entry| {
-                entry.area == AreaId::OldRelay && entry.stack.item == ItemKind::HealingPotion
-            })
-            .collect();
+            .find(|entry| entry.id == wanted)
+            .unwrap_or_else(|| panic!("{wanted} resolves in the placements catalog"));
         assert_eq!(
-            healing.len(),
-            1,
-            "the Relay catalogs one healing consumable pickup to sample"
+            entry.area,
+            AreaId::OldRelay,
+            "the pickup stands in the Relay"
         );
-        healing[0].id
+        assert_eq!(
+            entry.stack.item,
+            ItemKind::HealingPotion,
+            "the chosen pickup is the healing consumable"
+        );
+        entry.id
     };
-    let discovery = baseline_app
-        .world()
-        .resource::<Locations>()
-        .locations
-        .iter()
-        .find(|location| location.area == AreaId::OldRelay)
-        .expect("the Relay catalogs a discovery location")
-        .clone();
+    let discovery = {
+        let wanted = ContentId::new("old_relay");
+        let location = baseline_app
+            .world()
+            .resource::<Locations>()
+            .locations
+            .iter()
+            .find(|location| location.id == wanted)
+            .unwrap_or_else(|| panic!("{wanted} resolves in the locations catalog"))
+            .clone();
+        assert_eq!(
+            location.area,
+            AreaId::OldRelay,
+            "the chosen discovery stands in the Relay"
+        );
+        location
+    };
+    let baseline_center = {
+        let areas = baseline_app.world().resource::<Areas>().clone();
+        Vec3::from_array(
+            discovery
+                .position_world(&areas)
+                .expect("the discovery center resolves against the Areas"),
+        )
+    };
     let neighbor_before = neighbor_bed_position(&mut baseline_app);
     assert!(
         !baseline_app
@@ -1506,12 +1498,10 @@ fn assert_shifted_relay_sites_follow_origin() {
                 .expect("the discovery center resolves against the shifted Areas"),
         );
         assert!(
-            (shifted_center
-                - (Vec3::from_array(discovery.position_local,)
-                    + area_origin(world, AreaId::OldRelay)))
-            .length()
-                < 0.01,
-            "the discovery center follows the shifted origin"
+            (shifted_center - (baseline_center + delta)).length() < 0.01,
+            "the discovery center moved by the Area shift from its \
+             unshifted world position {baseline_center} by {delta:?}, \
+             landing at {shifted_center}"
         );
     }
 
