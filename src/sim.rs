@@ -1137,251 +1137,22 @@ mod tests {
     };
     use bevy::{prelude::*, state::app::StatesPlugin};
 
-    fn fixture_items() -> Items {
-        ron::from_str(
-            r#"[
-                (
-                    id: "fixture_blade",
-                    name: "Fixture Blade",
-                    description: "Fixture weapon",
-                    weight_hg: 10,
-                    pickup_model: "models/shortsword.glb",
-                    pickup_size_m: (0.1, 0.1, 0.1),
-                    kind: Weapon(
-                        profile: Shortsword,
-                        worn_model: "models/shortsword_worn.glb",
-                        melee: Some((minimum_strength: 1, stats: (damage: 10, reach_m: 1.0, contact_radius_m: 0.1))),
-                        ranged: None,
-                    ),
+    fn worm_enemies(health: u32) -> Enemies {
+        ron::from_str(&format!(
+            r#"[(
+                id: "ice_worm",
+                level: 1,
+                name: "Fixture Worm",
+                health: {health},
+                xp: 35,
+                loot: [],
+                behavior: Worm(
+                    speed_mps: 1.0,
+                    bite: (range_m: 1.0, windup_seconds: 0.5, recovery_seconds: 0.5, damage: 10),
                 ),
-                (
-                    id: "fixture_armor",
-                    name: "Fixture Armor",
-                    description: "Fixture armor",
-                    weight_hg: 10,
-                    pickup_model: "models/shortsword.glb",
-                    pickup_size_m: (0.1, 0.1, 0.1),
-                    kind: Armor(slot: Body, defense: 1, minimum_strength: 1, worn_model: "models/shortsword_worn.glb"),
-                ),
-            ]"#,
-        )
-        .expect("fixture item catalog parses")
-    }
-
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one authored fixture catalog covering every archetype"
-    )]
-    fn fixture_enemies(worm_health: u16) -> Enemies {
-        let source = format!(
-            r#"[
-                (
-                    id: "ice_worm",
-                    level: 1,
-                    name: "Fixture Worm",
-                    health: {worm_health},
-                    xp: 35,
-                    loot: [],
-                    behavior: Worm(
-                        speed_mps: 1.0,
-                        bite: (range_m: 1.0, windup_seconds: 0.5, recovery_seconds: 0.5, damage: 10),
-                    ),
-                ),
-                (
-                    id: "centiworm",
-                    level: 2,
-                    name: "Fixture Centiworm",
-                    health: 26,
-                    xp: 40,
-                    loot: [],
-                    behavior: Centiworm(
-                        speed_mps: 4.1,
-                        bite: (range_m: 1.75, windup_seconds: 0.35, recovery_seconds: 0.65, damage: 18),
-                    ),
-                ),
-                (
-                    id: "gullet_moth",
-                    level: 2,
-                    name: "Fixture Gullet moth",
-                    health: 34,
-                    xp: 45,
-                    loot: [],
-                    behavior: GulletMoth(
-                        speed_mps: 3.4,
-                        bite: (range_m: 2.0, windup_seconds: 0.75, recovery_seconds: 0.75, damage: 22),
-                    ),
-                ),
-                (
-                    id: "sawjaw",
-                    level: 2,
-                    name: "Fixture Sawjaw",
-                    health: 30,
-                    xp: 45,
-                    loot: [],
-                    behavior: Sawjaw(
-                        speed_mps: 3.8,
-                        bite: (range_m: 2.0, windup_seconds: 0.7, recovery_seconds: 0.7, damage: 20),
-                    ),
-                ),
-                (
-                    id: "broodmother",
-                    level: 3,
-                    name: "Fixture Broodmother",
-                    health: 160,
-                    xp: 180,
-                    loot: [],
-                    behavior: Broodmother(
-                        speed_mps: 1.4,
-                        bite: (range_m: 4.8, windup_seconds: 1.25, recovery_seconds: 2.05, damage: 34),
-                        regeneration_delay_seconds: 6.0,
-                        regeneration_health_per_second: 4.0,
-                    ),
-                ),
-                (
-                    id: "relay_roach",
-                    level: 1,
-                    name: "Fixture Roach",
-                    health: 20,
-                    xp: 25,
-                    loot: [],
-                    behavior: Roach(
-                        speed_mps: 1.0,
-                        bite: (range_m: 1.0, windup_seconds: 0.5, recovery_seconds: 0.5, damage: 10),
-                    ),
-                ),
-                (
-                    id: "charger_roach",
-                    level: 2,
-                    name: "Fixture Charger",
-                    health: 34,
-                    xp: 40,
-                    loot: [],
-                    behavior: ChargerRoach(
-                        charge: (
-                            speed_mps: 1.0,
-                            rush_speed_mps: 2.0,
-                            range_m: 2.0,
-                            windup_seconds: 0.5,
-                            recovery_seconds: 0.5,
-                            wall_recovery_seconds: 1.0,
-                            damage: 15,
-                        ),
-                    ),
-                ),
-                (
-                    id: "spitter_roach",
-                    level: 2,
-                    name: "Fixture Spitter",
-                    health: 24,
-                    xp: 40,
-                    loot: [],
-                    behavior: SpitterRoach(
-                        speed_mps: 1.0,
-                        preferred_range_m: 4.0,
-                        spit: (
-                            sight_m: 6.0,
-                            windup_seconds: 0.8,
-                            recovery_seconds: 1.0,
-                            speed_mps: 8.0,
-                            travel_m: 7.0,
-                            radius_m: 0.14,
-                            damage: 18,
-                            muzzle: (0.0, 0.01, 0.71),
-                        ),
-                    ),
-                ),
-                (
-                    id: "hushcap",
-                    level: 2,
-                    name: "Fixture Hushcap",
-                    health: 42,
-                    xp: 45,
-                    loot: [],
-                    behavior: Hushcap(
-                        spit: (
-                            sight_m: 8.0,
-                            windup_seconds: 0.85,
-                            recovery_seconds: 1.25,
-                            speed_mps: 9.0,
-                            travel_m: 10.0,
-                            radius_m: 0.14,
-                            damage: 24,
-                            muzzle: (0.0, 1.0, 0.5),
-                        ),
-                    ),
-                ),
-                (
-                    id: "outpost_guard",
-                    level: 3,
-                    name: "Fixture Guard",
-                    xp: 100,
-                    behavior: Guard(speed_mps: 5.0),
-                ),
-                (
-                    id: "clan_caster",
-                    level: 4,
-                    name: "Fixture Clan Caster",
-                    xp: 140,
-                    behavior: ClanCaster(
-                        speed_mps: 4.5,
-                        preferred_range_m: 12.0,
-                        sight_m: 26.0,
-                        leash_m: 20.0,
-                        heal_below_health_fraction: 0.5,
-                        recovery_seconds: 1.0,
-                        attributes: (focus: 18),
-                        equipment: [
-                            (slot: Body, item: "fixture_armor"),
-                            (slot: MainHand, item: "fixture_blade"),
-                        ],
-                    ),
-                ),
-                (
-                    id: "clan_hunter",
-                    level: 4,
-                    name: "Fixture Clan Hunter",
-                    xp: 120,
-                    behavior: ClanHunter(
-                        speed_mps: 5.5,
-                        sight_m: 14.0,
-                        leash_m: 20.0,
-                        attributes: (vitality: 10),
-                        equipment: [
-                            (slot: Body, item: "fixture_armor"),
-                            (slot: MainHand, item: "fixture_blade"),
-                        ],
-                    ),
-                ),
-            ]"#
-        );
-        ron::from_str(&source).expect("fixture enemy catalog parses")
-    }
-
-    fn fixture_npcs() -> Npcs {
-        ron::from_str(
-            r#"[
-                (
-                    id: "sella",
-                    name: "Sella",
-                    role: guard,
-                    attributes: (vitality: 10, strength: 10),
-                    equipment: [(slot: MainHand, item: "fixture_blade")],
-                ),
-                (
-                    id: "orren",
-                    name: "Orren",
-                    role: guard,
-                    attributes: (vitality: 10, strength: 10),
-                    equipment: [(slot: MainHand, item: "fixture_blade")],
-                ),
-                (id: "nemi", name: "Nemi"),
-                (id: "isera", name: "Isera"),
-                (id: "vey", name: "Vey"),
-                (id: "tovan", name: "Tovan"),
-                (id: "orla", name: "Orla"),
-            ]"#,
-        )
-        .expect("fixture NPC catalog parses")
+            )]"#
+        ))
+        .expect("fixture worm parses")
     }
 
     fn weapon_row<'a>(table: &'a str, weapon: &str) -> &'a str {
@@ -1389,10 +1160,6 @@ mod tests {
             .lines()
             .find(|line| line.starts_with(&format!("| {weapon} |")))
             .expect("weapon row exists")
-    }
-
-    fn first_enemy_cell(row: &str) -> &str {
-        row.split('|').nth(5).expect("enemy cell exists").trim()
     }
 
     #[test]
@@ -1443,44 +1210,26 @@ mod tests {
     }
 
     #[test]
-    fn fixture_enemy_health_changes_the_sim_output() {
-        let items = fixture_items();
-        let npcs = fixture_npcs();
-        let ranks = AttributeRanks::default();
-        let baseline_enemies = fixture_enemies(30);
-        let baseline_stats = enemy_stats(&items, &baseline_enemies, &npcs, test_powers())
-            .expect("fixture enemy stats build");
-        let baseline = offense_table(&items, items.ids(), &baseline_stats, "fixture", &ranks);
-        let tougher_enemies = fixture_enemies(45);
-        let tougher_stats = enemy_stats(&items, &tougher_enemies, &npcs, test_powers())
-            .expect("tougher fixture stats build");
-        let tougher = offense_table(&items, items.ids(), &tougher_stats, "fixture", &ranks);
-
-        let weapon = WeaponAttack::new(
-            &items,
-            ItemKind::parse("fixture_blade").expect("fixture weapon ID is valid"),
-            &ranks,
-        )
-        .expect("fixture weapon has stats");
-        let expected = |stats: &[EnemyStats]| {
-            let worm = stats
-                .iter()
-                .find(|enemy| enemy.archetype == EnemyArchetype::Worm)
-                .expect("fixture worm exists");
-            let per_hit = u32::from(mitigated_damage(weapon.damage_per_hit, worm.defense));
-            worm.health.div_ceil(per_hit)
-        };
-        let baseline_cell = first_enemy_cell(weapon_row(&baseline, "Fixture Blade"));
-        let tougher_cell = first_enemy_cell(weapon_row(&tougher, "Fixture Blade"));
-        assert!(
-            baseline_cell.starts_with(&format!("{} (", expected(&baseline_stats))),
-            "{baseline_cell}"
-        );
-        assert!(
-            tougher_cell.starts_with(&format!("{} (", expected(&tougher_stats))),
-            "{tougher_cell}"
-        );
-        assert_ne!(baseline, tougher);
+    fn authored_enemy_health_changes_simulated_hits_to_kill() {
+        let items = test_items();
+        let weapon = WeaponAttack::new(items, ItemKind::Shortsword, &AttributeRanks::default())
+            .expect("shortsword has stats");
+        // The worm has no defense. The two healths straddle an exact
+        // multiple of one hit, so a tuning change cannot collapse them.
+        let per_hit = weapon.damage_against(0);
+        for (health, hits) in [(2 * per_hit, 2), (2 * per_hit + 1, 3)] {
+            let enemies = worm_enemies(health);
+            let worm = enemy_stats_for(
+                EnemyArchetype::Worm,
+                items,
+                &enemies,
+                &test_npcs(),
+                test_powers(),
+            )
+            .expect("fixture worm stats build");
+            assert_eq!(worm.health, health);
+            assert_eq!(weapon.hits_against(&worm), hits, "health {health}");
+        }
     }
 
     #[test]
