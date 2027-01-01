@@ -804,11 +804,13 @@ fn restore_npc_entity(
     if id == NpcId::Auditor
         && !dead
         && let Some(homebound) = &record.homebound
+        && let Some(restored) = world
+            .get_resource::<crate::content::Areas>()
+            .map(|areas| Homebound::restore(areas, id, homebound))
     {
-        world.entity_mut(entity).insert((
-            Homebound::restore(id, homebound),
-            crate::crossing::village::travel(),
-        ));
+        world
+            .entity_mut(entity)
+            .insert((restored, crate::crossing::village::travel()));
     }
     if id == NpcId::Hollis {
         if dead {
@@ -856,13 +858,15 @@ fn settle_restored_resident(world: &mut World, entity: Entity, id: NpcId, record
     commands
         .remove::<ChildOf>()
         .insert(settled_components(size));
+    let restored = record.homebound.as_ref().and_then(|homebound| {
+        world
+            .get_resource::<crate::content::Areas>()
+            .map(|areas| Homebound::restore(areas, id, homebound))
+    });
     let mut commands = world.entity_mut(entity);
-    if let Some(homebound) = &record.homebound {
-        commands.insert((
-            Homebound::restore(id, homebound),
-            crate::crossing::village::travel(),
-        ));
-    } else {
+    if let Some(restored) = restored {
+        commands.insert((restored, crate::crossing::village::travel()));
+    } else if record.homebound.is_none() {
         // Hit behaviors were ensured by the restore above; settling a
         // restored resident only grants the speaker.
         let speaker = crate::crossing::village::speaker(world.resource::<Npcs>(), id);
