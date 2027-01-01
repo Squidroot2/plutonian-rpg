@@ -220,7 +220,10 @@ impl Locations {
                 &format!("Location {} field area", location.id),
             )?;
             location.position_world(areas).map_err(|error| {
-                format!("Location {} field position_local: {error}", location.id)
+                format!(
+                    "Location {} field position_local found {:?}: {error}",
+                    location.id, location.position_local
+                )
             })?;
         }
         for landmark in &self.landmarks {
@@ -228,10 +231,12 @@ impl Locations {
                 landmark.area,
                 &format!("Landmark {} field area", landmark.id),
             )?;
-            for (index, point) in landmark.points_world(areas).enumerate() {
+            let translated = landmark.points_world(areas);
+            let authored = landmark.geometry_local.points().iter();
+            for (index, (local, point)) in authored.zip(translated).enumerate() {
                 point.map_err(|error| {
                     format!(
-                        "Landmark {} vertex {index} field geometry_local: {error}",
+                        "Landmark {} vertex {index} field geometry_local found {local:?}: {error}",
                         landmark.id
                     )
                 })?;
@@ -252,8 +257,8 @@ impl Locations {
             }
             if !is_finite_array(location.position_local) {
                 return Err(format!(
-                    "Location {} field position_local must be finite",
-                    location.id
+                    "Location {} field position_local must be finite, found {:?}",
+                    location.id, location.position_local
                 ));
             }
             if location.name.trim().is_empty()
@@ -281,7 +286,7 @@ impl Locations {
             for (index, point) in points.iter().enumerate() {
                 if !is_finite_array(*point) {
                     return Err(format!(
-                        "Landmark {} vertex {index} field geometry_local must be finite",
+                        "Landmark {} vertex {index} field geometry_local must be finite, found {point:?}",
                         landmark.id
                     ));
                 }
@@ -300,7 +305,12 @@ fn validate_region_translation(areas: &Areas, region: &RegionDefinition) -> Resu
         if let Some(height) = height {
             areas
                 .local_y_to_world(region.area, height)
-                .map_err(|error| format!("Region {} field {field}: {error}", region.id))?;
+                .map_err(|error| {
+                    format!(
+                        "Region {} field {field} found {height:?}: {error}",
+                        region.id
+                    )
+                })?;
         }
     }
     match &region.bounds_local {
@@ -309,7 +319,10 @@ fn validate_region_translation(areas: &Areas, region: &RegionDefinition) -> Resu
                 areas
                     .local_xz_to_world(region.area, *point)
                     .map_err(|error| {
-                        format!("Region {} field bounds_local.{corner}: {error}", region.id)
+                        format!(
+                            "Region {} field bounds_local.{corner} found {point:?}: {error}",
+                            region.id
+                        )
                     })?;
             }
         }
@@ -319,7 +332,7 @@ fn validate_region_translation(areas: &Areas, region: &RegionDefinition) -> Resu
                     .local_xz_to_world(region.area, *point)
                     .map_err(|error| {
                         format!(
-                            "Region {} vertex {index} field bounds_local: {error}",
+                            "Region {} vertex {index} field bounds_local found {point:?}: {error}",
                             region.id
                         )
                     })?;
@@ -339,8 +352,13 @@ fn validate_regions(regions: &[RegionDefinition]) -> Result<(), String> {
             ("min_y_local", region.min_y_local),
             ("max_y_local", region.max_y_local),
         ] {
-            if height.is_some_and(|y| !y.is_finite()) {
-                return Err(format!("Region {} field {field} must be finite", region.id));
+            if let Some(y) = height
+                && !y.is_finite()
+            {
+                return Err(format!(
+                    "Region {} field {field} must be finite, found {y:?}",
+                    region.id
+                ));
             }
         }
         if region.label.trim().is_empty() {
@@ -349,12 +367,11 @@ fn validate_regions(regions: &[RegionDefinition]) -> Result<(), String> {
                 region.id
             ));
         }
-        if matches!(
-            (region.min_y_local, region.max_y_local),
-            (Some(min), Some(max)) if min > max
-        ) {
+        if let (Some(min), Some(max)) = (region.min_y_local, region.max_y_local)
+            && min > max
+        {
             return Err(format!(
-                "Region {} fields min_y_local and max_y_local must be ordered",
+                "Region {} fields min_y_local and max_y_local must be ordered, found {min:?} and {max:?}",
                 region.id
             ));
         }
@@ -362,19 +379,19 @@ fn validate_regions(regions: &[RegionDefinition]) -> Result<(), String> {
             RegionBounds::Box { min, max } => {
                 if !is_finite_array(*min) {
                     return Err(format!(
-                        "Region {} field bounds_local.min must be finite",
+                        "Region {} field bounds_local.min must be finite, found {min:?}",
                         region.id
                     ));
                 }
                 if !is_finite_array(*max) {
                     return Err(format!(
-                        "Region {} field bounds_local.max must be finite",
+                        "Region {} field bounds_local.max must be finite, found {max:?}",
                         region.id
                     ));
                 }
                 if !(min[0] < max[0] && min[1] < max[1]) {
                     return Err(format!(
-                        "Region {} fields bounds_local.min and bounds_local.max must be ordered",
+                        "Region {} fields bounds_local.min and bounds_local.max must be ordered, found {min:?} and {max:?}",
                         region.id
                     ));
                 }
@@ -382,14 +399,15 @@ fn validate_regions(regions: &[RegionDefinition]) -> Result<(), String> {
             RegionBounds::Polygon(points) => {
                 if points.len() < 3 {
                     return Err(format!(
-                        "Region {} field bounds_local must name at least three vertices",
-                        region.id
+                        "Region {} field bounds_local must name at least three vertices, found {}",
+                        region.id,
+                        points.len()
                     ));
                 }
                 for (index, point) in points.iter().enumerate() {
                     if !is_finite_array(*point) {
                         return Err(format!(
-                            "Region {} vertex {index} field bounds_local must be finite",
+                            "Region {} vertex {index} field bounds_local must be finite, found {point:?}",
                             region.id
                         ));
                     }
@@ -525,13 +543,13 @@ mod tests {
                     points[1][0] = f32::NAN;
                 }),
                 false,
-                &["shelf_escarpment", "geometry_local", "vertex 1"],
+                &["shelf_escarpment", "geometry_local", "vertex 1", "NaN"],
             ),
             (
                 "non-finite region min height standalone",
                 Box::new(|catalog| catalog.regions[0].min_y_local = Some(f32::NAN)),
                 false,
-                &["hushcap_caverns", "min_y_local"],
+                &["hushcap_caverns", "min_y_local", "NaN"],
             ),
             (
                 "non-finite region box max standalone",

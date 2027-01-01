@@ -179,19 +179,28 @@ impl SawjawChamber {
                 min: areas
                     .local_xz_to_world(self.area, local.min)
                     .map_err(|error| {
-                        format!("Sawjaw chamber {} field {field}.min: {error}", self.id)
+                        format!(
+                            "Sawjaw chamber {} field {field}.min found {:?}: {error}",
+                            self.id, local.min
+                        )
                     })?,
                 max: areas
                     .local_xz_to_world(self.area, local.max)
                     .map_err(|error| {
-                        format!("Sawjaw chamber {} field {field}.max: {error}", self.id)
+                        format!(
+                            "Sawjaw chamber {} field {field}.max found {:?}: {error}",
+                            self.id, local.max
+                        )
                     })?,
             })
         };
         let height = |field: &str, local: f32| {
-            areas
-                .local_y_to_world(self.area, local)
-                .map_err(|error| format!("Sawjaw chamber {} field {field}: {error}", self.id))
+            areas.local_y_to_world(self.area, local).map_err(|error| {
+                format!(
+                    "Sawjaw chamber {} field {field} found {local:?}: {error}",
+                    self.id
+                )
+            })
         };
         Ok(ResolvedSawjawChamber {
             chamber: footprint("chamber_local", self.chamber_local)?,
@@ -501,19 +510,28 @@ impl Placements {
     pub fn validate_area_references(&self, areas: &Areas) -> Result<(), String> {
         for entry in &self.pickups {
             areas.require(entry.area, &format!("Pickup {} field area", entry.id))?;
-            entry
-                .position_world(areas)
-                .map_err(|error| format!("Pickup {} field position_local: {error}", entry.id))?;
+            entry.position_world(areas).map_err(|error| {
+                format!(
+                    "Pickup {} field position_local found {:?}: {error}",
+                    entry.id, entry.position_local
+                )
+            })?;
         }
         for entry in &self.encounters {
             areas.require(entry.area, &format!("Encounter {} field area", entry.id))?;
-            entry
-                .position_world(areas)
-                .map_err(|error| format!("Encounter {} field position_local: {error}", entry.id))?;
+            entry.position_world(areas).map_err(|error| {
+                format!(
+                    "Encounter {} field position_local found {:?}: {error}",
+                    entry.id, entry.position_local
+                )
+            })?;
         }
         for entry in &self.guard_posts {
             entry.position_world(areas).map_err(|error| {
-                format!("Guard post {} field position_local: {error}", entry.id)
+                format!(
+                    "Guard post {} field position_local found {:?}: {error}",
+                    entry.id, entry.position_local
+                )
             })?;
         }
         for entry in &self.npc_placements {
@@ -522,7 +540,10 @@ impl Placements {
                 &format!("NPC placement {} field area", entry.id),
             )?;
             entry.position_world(areas).map_err(|error| {
-                format!("NPC placement {} field position_local: {error}", entry.id)
+                format!(
+                    "NPC placement {} field position_local found {:?}: {error}",
+                    entry.id, entry.position_local
+                )
             })?;
         }
         for entry in &self.npc_routes {
@@ -533,7 +554,7 @@ impl Placements {
                         .point_world_xz(areas, position_local)
                         .map_err(|error| {
                             format!(
-                                "Patrol route {} field stops[{index}].position_local: {error}",
+                                "Patrol route {} field stops[{index}].position_local found {position_local:?}: {error}",
                                 entry.id
                             )
                         })?;
@@ -551,24 +572,31 @@ impl Placements {
                 (
                     "chamber_local.min and chamber_local.max",
                     !resolved.chamber.is_ordered(),
+                    format!("{:?} and {:?}", resolved.chamber.min, resolved.chamber.max),
                 ),
                 (
                     "flight_xz_local.min and flight_xz_local.max",
                     !resolved.flight_xz.is_ordered(),
+                    format!(
+                        "{:?} and {:?}",
+                        resolved.flight_xz.min, resolved.flight_xz.max
+                    ),
                 ),
                 (
                     "floor_y_local and min_y_local",
                     resolved.floor_y >= resolved.min_y,
+                    format!("{:?} and {:?}", resolved.floor_y, resolved.min_y),
                 ),
                 (
                     "min_y_local and max_y_local",
                     resolved.min_y >= resolved.max_y,
+                    format!("{:?} and {:?}", resolved.min_y, resolved.max_y),
                 ),
             ];
-            for (fields, is_collapsed) in collapsed {
+            for (fields, is_collapsed, found) in collapsed {
                 if is_collapsed {
                     return Err(format!(
-                        "Sawjaw chamber {} fields {fields} have collapsed or reversed world bounds",
+                        "Sawjaw chamber {} fields {fields} have collapsed or reversed world bounds, found {found}",
                         entry.id
                     ));
                 }
@@ -626,12 +654,12 @@ impl Placements {
                     } => {
                         if !all_finite(&position_local) {
                             return Err(format!(
-                                "Patrol route {id} field stops[{index}].position_local must be finite"
+                                "Patrol route {id} field stops[{index}].position_local must be finite, found {position_local:?}"
                             ));
                         }
                         if !is_facing(facing_xz) {
                             return Err(format!(
-                                "Patrol route {id} field stops[{index}].facing_xz must be nonzero and finite"
+                                "Patrol route {id} field stops[{index}].facing_xz must be nonzero and finite, found {facing_xz:?}"
                             ));
                         }
                         pause_seconds
@@ -667,14 +695,14 @@ impl Placements {
             ] {
                 if !all_finite(&footprint.min) {
                     return Err(format!(
-                        "Sawjaw chamber {} field {field}.min must be finite",
-                        entry.id
+                        "Sawjaw chamber {} field {field}.min must be finite, found {:?}",
+                        entry.id, footprint.min
                     ));
                 }
                 if !all_finite(&footprint.max) {
                     return Err(format!(
-                        "Sawjaw chamber {} field {field}.max must be finite",
-                        entry.id
+                        "Sawjaw chamber {} field {field}.max must be finite, found {:?}",
+                        entry.id, footprint.max
                     ));
                 }
             }
@@ -685,7 +713,7 @@ impl Placements {
             ] {
                 if !height.is_finite() {
                     return Err(format!(
-                        "Sawjaw chamber {} field {field} must be finite",
+                        "Sawjaw chamber {} field {field} must be finite, found {height:?}",
                         entry.id
                     ));
                 }
@@ -713,14 +741,14 @@ impl Placements {
             }
             if entry.floor_y_local >= entry.min_y_local {
                 return Err(format!(
-                    "Sawjaw chamber {} fields floor_y_local and min_y_local must be ordered",
-                    entry.id
+                    "Sawjaw chamber {} fields floor_y_local and min_y_local must be ordered, found {:?} and {:?}",
+                    entry.id, entry.floor_y_local, entry.min_y_local
                 ));
             }
             if entry.min_y_local >= entry.max_y_local {
                 return Err(format!(
-                    "Sawjaw chamber {} fields min_y_local and max_y_local must be ordered",
-                    entry.id
+                    "Sawjaw chamber {} fields min_y_local and max_y_local must be ordered, found {:?} and {:?}",
+                    entry.id, entry.min_y_local, entry.max_y_local
                 ));
             }
         }
@@ -784,17 +812,20 @@ impl Placements {
             }
             if !all_finite(&entry.position_local) {
                 return Err(format!(
-                    "Guard post {id} field position_local must be finite"
+                    "Guard post {id} field position_local must be finite, found {:?}",
+                    entry.position_local
                 ));
             }
             if !is_facing(entry.facing_xz) {
                 return Err(format!(
-                    "Guard post {id} field facing_xz must be nonzero and finite"
+                    "Guard post {id} field facing_xz must be nonzero and finite, found {:?}",
+                    entry.facing_xz
                 ));
             }
             if !entry.interaction_height_m.is_finite() {
                 return Err(format!(
-                    "Guard post {id} field interaction_height_m must be finite"
+                    "Guard post {id} field interaction_height_m must be finite, found {:?}",
+                    entry.interaction_height_m
                 ));
             }
             npcs.validate_loadout(npc, items).map_err(|error| {
@@ -860,17 +891,20 @@ impl Placements {
             }
             if !all_finite(&entry.position_local) {
                 return Err(format!(
-                    "NPC placement {id} field position_local must be finite"
+                    "NPC placement {id} field position_local must be finite, found {:?}",
+                    entry.position_local
                 ));
             }
             if !is_facing(entry.facing_xz) {
                 return Err(format!(
-                    "NPC placement {id} field facing_xz must be nonzero and finite"
+                    "NPC placement {id} field facing_xz must be nonzero and finite, found {:?}",
+                    entry.facing_xz
                 ));
             }
             if !entry.interaction_height_m.is_finite() {
                 return Err(format!(
-                    "NPC placement {id} field interaction_height_m must be finite"
+                    "NPC placement {id} field interaction_height_m must be finite, found {:?}",
+                    entry.interaction_height_m
                 ));
             }
         }
@@ -965,11 +999,15 @@ impl Placements {
             }
             if !all_finite(&entry.position_local) {
                 return Err(format!(
-                    "Encounter {id} field position_local must be finite"
+                    "Encounter {id} field position_local must be finite, found {:?}",
+                    entry.position_local
                 ));
             }
             if !entry.yaw_degrees.is_finite() {
-                return Err(format!("Encounter {id} field yaw_degrees must be finite"));
+                return Err(format!(
+                    "Encounter {id} field yaw_degrees must be finite, found {:?}",
+                    entry.yaw_degrees
+                ));
             }
             if enemy.archetype() == EnemyArchetype::Sawjaw {
                 let Some(chamber_id) = entry.chamber else {
@@ -1007,7 +1045,10 @@ impl Placements {
                 return Err(format!("Pickup {id} has a duplicate ID in field id"));
             }
             if !all_finite(&entry.position_local) {
-                return Err(format!("Pickup {id} field position_local must be finite"));
+                return Err(format!(
+                    "Pickup {id} field position_local must be finite, found {:?}",
+                    entry.position_local
+                ));
             }
             if entry.stack.item == ItemKind::IlosLantern {
                 items

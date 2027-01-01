@@ -244,22 +244,29 @@ fn validated_callbacks_fire_only_after_the_complete_selected_request_succeeds() 
 
 #[test]
 fn shared_validation_names_the_exact_landmark_vertex_without_a_duplicate_prefix() {
-    // The second shelf vertex is non-finite: the shared common stage runs
-    // the standalone locations check first, so its specific diagnostic
-    // must survive with the locations catalog named exactly once.
+    // The second landmark vertex is non-finite: the shared common stage
+    // runs the standalone locations check first, so its specific
+    // diagnostic must survive with the locations catalog named exactly
+    // once. A minimal authored catalog keeps the test independent of
+    // shipped geometry.
     let temp = TempDataRoot::copy_shipped("coordinate-vertex");
     let path = catalog_relative_path::<Locations>();
-    let file = temp.path().join(path);
-    let text = std::fs::read_to_string(&file).expect("shipped locations read");
-    let from = "Escarpment([(-37.3, 0.0, 27.0), (-46.0, 0.0, 27.0)";
-    let to = "Escarpment([(-37.3, 0.0, 27.0), (NaN, 0.0, 27.0)";
-    assert!(text.contains(from), "{path} lacks the shelf escarpment");
-    std::fs::write(&file, text.replacen(from, to, 1)).expect("broken locations write");
+    std::fs::write(
+        temp.path().join(path),
+        r#"(
+            locations: [(id: "nivalis", name: "Nivalis", kind: Settlement,
+                position_local: (0.0, 0.0, 5.0), radius_m: 45.0, xp: 0)],
+            landmarks: [(id: "test_escarpment", geometry_local: Escarpment([
+                (0.0, 0.0, 0.0), (NaN, 0.0, 1.0), (1.0, 0.0, 1.0)]))],
+            regions: [],
+        )"#,
+    )
+    .expect("broken locations write");
 
     let error = validate_data_root(temp.path()).expect_err("the broken vertex is rejected");
     assert!(error.starts_with(&format!("{path}: ")), "{error}");
     assert_eq!(error.matches(".ron").count(), 1, "{error}");
-    for needle in ["shelf_escarpment", "geometry_local", "vertex 1"] {
+    for needle in ["test_escarpment", "geometry_local", "vertex 1", "NaN"] {
         assert!(error.contains(needle), "{needle}: {error}");
     }
 }
