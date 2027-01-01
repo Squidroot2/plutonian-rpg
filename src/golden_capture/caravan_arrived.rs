@@ -7,8 +7,8 @@ use std::path::Path;
 
 use super::{
     campaign::{
-        close_dialogue, defeat_the_cavern_hushcaps, fresh_guard, report_the_archive_hushcap,
-        report_the_cavern_hushcaps, require_complete, talk,
+        TENT_COT_APPROACH, close_dialogue, defeat_the_cavern_hushcaps, fresh_guard,
+        report_the_archive_hushcap, report_the_cavern_hushcaps, require_complete, talk,
     },
     golden_capture::wait_for_combat_clear,
 };
@@ -29,8 +29,6 @@ use crate::{
 };
 use bevy::prelude::*;
 
-/// Where the player stands to use the starting tent's cot.
-const TENT_COT_APPROACH: Vec3 = Vec3::new(9.45, 0.08, -3.55);
 /// Horizontal distance from a Hushcap corpse to a spot in looting range.
 const CORPSE_APPROACH_DISTANCE_M: f32 = 1.4;
 /// Steps for a corpse to finish falling after its loot appears.
