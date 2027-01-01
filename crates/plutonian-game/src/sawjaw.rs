@@ -90,10 +90,13 @@ pub struct SawjawBounds {
     pub min_y: f32,
     /// Maximum airborne root altitude reserving wingbeat clearance below the ceiling.
     pub max_y: f32,
+    /// Authored floor height, used until the roost probes the floor below it.
+    pub floor_y: f32,
 }
 
 /// The world bounds an authored chamber confines its bats to.
 pub fn sawjaw_bounds(chamber: &SawjawChamber) -> SawjawBounds {
+    let chamber = chamber.resolve();
     let bounds = |footprint: Footprint| ChamberBounds {
         min_xz: Vec2::from_array(footprint.min),
         max_xz: Vec2::from_array(footprint.max),
@@ -103,6 +106,7 @@ pub fn sawjaw_bounds(chamber: &SawjawChamber) -> SawjawBounds {
         flight_xz: bounds(chamber.flight_xz),
         min_y: chamber.min_y,
         max_y: chamber.max_y,
+        floor_y: chamber.floor_y,
     }
 }
 
@@ -364,7 +368,6 @@ pub struct SawjawFlight {
 impl SawjawFlight {
     pub(crate) fn with_bounds(
         roost_home: Transform,
-        floor_y: f32,
         bite: enemy::Bite,
         speed: f32,
         bounds: SawjawBounds,
@@ -374,7 +377,7 @@ impl SawjawFlight {
         Self {
             phase: SawjawPhase::Roosting,
             home: roost_home,
-            floor_y,
+            floor_y: bounds.floor_y,
             bite,
             speed,
             sight_range: CHAMBER_SIGHT_RANGE_M,
@@ -525,7 +528,6 @@ pub(crate) fn spawn_with_bounds(
     ceiling_anchor: Transform,
     area: AreaId,
     class: enemy::EncounterClass,
-    floor_y: f32,
     bounds: SawjawBounds,
 ) -> Entity {
     let config = enemy_melee(definition, HOVER_OFFSET_M);
@@ -542,13 +544,7 @@ pub(crate) fn spawn_with_bounds(
         class,
         config.body,
         (
-            SawjawFlight::with_bounds(
-                roost_home,
-                floor_y,
-                config.bite,
-                config.movement.speed,
-                bounds,
-            ),
+            SawjawFlight::with_bounds(roost_home, config.bite, config.movement.speed, bounds),
             RigidBody::Kinematic,
             CustomPositionIntegration,
             collider(),
@@ -1576,6 +1572,7 @@ mod tests {
             },
             min_y: 0.55,
             max_y: 4.7,
+            floor_y: TEST_FLOOR_Y,
         }
     }
 
@@ -1606,7 +1603,6 @@ mod tests {
             Transform::from_translation(ceiling_anchor),
             AreaId::NivalisBasin,
             enemy::EncounterClass::Disposable,
-            TEST_FLOOR_Y,
             test_bounds(),
         );
         app.update();
@@ -2030,6 +2026,7 @@ mod tests {
                 sawjaw_chambers: [
                     (
                         id: "west_chamber",
+                        area: "nivalis_basin",
                         chamber: (min: (-16.0, -8.0), max: (-0.5, 8.0)),
                         flight_xz: (min: (-12.0, -5.0), max: (-2.0, 5.0)),
                         min_y: 0.55,
@@ -2038,6 +2035,7 @@ mod tests {
                     ),
                     (
                         id: "east_chamber",
+                        area: "nivalis_basin",
                         chamber: (min: (0.5, -8.0), max: (16.0, 8.0)),
                         flight_xz: (min: (2.0, -5.0), max: (12.0, 5.0)),
                         min_y: 0.55,

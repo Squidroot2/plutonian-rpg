@@ -49,6 +49,7 @@
     sawjaw_chambers: [
         (
             id: "bat_cave",
+            area: "nivalis_basin",
             chamber: (min: (-27.0, 188.0), max: (-5.0, 211.0)),
             flight_xz: (min: (-20.0, 195.0), max: (-10.0, 205.0)),
             min_y: -0.9,
@@ -57,6 +58,7 @@
         ),
         (
             id: "bat_gallery",
+            area: "nivalis_basin",
             chamber: (min: (10.0, 192.0), max: (42.0, 216.0)),
             flight_xz: (min: (14.0, 197.0), max: (37.0, 211.0)),
             min_y: -0.9,
@@ -65,6 +67,7 @@
         ),
         (
             id: "deep_roost",
+            area: "nivalis_basin",
             chamber: (min: (61.0, 185.0), max: (90.0, 214.0)),
             flight_xz: (min: (65.0, 192.0), max: (84.0, 207.0)),
             min_y: -0.9,

@@ -664,7 +664,6 @@ pub fn spawn_variant(
                 home,
                 area,
                 class,
-                chamber.floor_y(),
                 sawjaw_bounds(chamber),
             )
         }

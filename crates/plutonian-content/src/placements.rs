@@ -143,6 +143,8 @@ impl Footprint {
 #[serde(deny_unknown_fields)]
 pub struct SawjawChamber {
     pub id: ContentId,
+    /// The Area that owns this chamber; only its Sawjaws may roost here.
+    pub area: AreaId,
     pub chamber: Footprint,
     pub flight_xz: Footprint,
     pub min_y: f32,
@@ -151,9 +153,28 @@ pub struct SawjawChamber {
 }
 
 impl SawjawChamber {
-    pub const fn floor_y(&self) -> f32 {
-        self.floor_y
+    /// The world bounds this authored chamber gives its bats.
+    pub const fn resolve(&self) -> ResolvedSawjawChamber {
+        ResolvedSawjawChamber {
+            chamber: self.chamber,
+            flight_xz: self.flight_xz,
+            min_y: self.min_y,
+            max_y: self.max_y,
+            floor_y: self.floor_y,
+        }
     }
+}
+
+/// A [`SawjawChamber`]'s bounds in world coordinates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ResolvedSawjawChamber {
+    /// Footprint in which the player can wake and hold pursuit.
+    pub chamber: Footprint,
+    /// Open space under the roosts where a bat can fly at full height.
+    pub flight_xz: Footprint,
+    pub min_y: f32,
+    pub max_y: f32,
+    pub floor_y: f32,
 }
 
 #[derive(Clone, Deserialize)]
@@ -405,6 +426,12 @@ impl Placements {
         }
         for entry in &self.npc_routes {
             areas.require(entry.area, &format!("Patrol route {} field area", entry.id))?;
+        }
+        for entry in &self.sawjaw_chambers {
+            areas.require(
+                entry.area,
+                &format!("Sawjaw chamber {} field area", entry.id),
+            )?;
         }
         Ok(())
     }
@@ -760,6 +787,12 @@ impl Placements {
                         "Sawjaw encounter {id} references unknown chamber {chamber_id}"
                     ));
                 };
+                if chamber.area != entry.area {
+                    return Err(format!(
+                        "Sawjaw encounter {id} in {:?} references chamber {chamber_id} owned by {:?}",
+                        entry.area, chamber.area
+                    ));
+                }
                 let position_xz = [entry.position[0], entry.position[2]];
                 if !chamber.chamber.contains(position_xz) {
                     return Err(format!(
