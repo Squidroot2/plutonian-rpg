@@ -3,7 +3,7 @@ use crate::{
     combat::Dead,
     combat_feedback::DeathAnimation,
     content::{EnemyDefinition, enemy_melee},
-    enemy::{self, EnemyAnimations, EnemyClip, EnemyModel},
+    enemy::{self, EnemyAnimations},
     loading::EnemyVisuals,
     navigation::AgentSize,
     world::{AreaId, SessionEntity, SpawnAreaContent, WorldLayout},
@@ -25,17 +25,8 @@ const NEST_LANTERN_COLOR: Color = Color::srgb(1.0, 0.52, 0.20);
 const NEST_LANTERN_LUMENS: f32 = 8_000.0;
 const NEST_LANTERN_RANGE_M: f32 = 7.0;
 
-pub(crate) const MODEL: EnemyModel = EnemyModel {
-    path: "models/ice_worm.glb",
-    clips: [
-        EnemyClip::new("WormIdle", 2.0),
-        EnemyClip::new("WormBite", 1.4),
-        EnemyClip::new("WormDeath", 0.7),
-    ],
-    visual_offset: Vec3::ZERO,
-    locomotion: Some(EnemyClip::new("WormCrawl", 0.9)),
-    extra_clips: &[],
-};
+pub(crate) use plutonian_asset_contracts::enemy::worm::MODEL;
+
 pub const GROUND_OFFSET: f32 = 0.56;
 // Longer than the shared melee defaults so worm packs swarm together instead of peeling off singly.
 pub const SIGHT_RANGE_M: f32 = 16.0;

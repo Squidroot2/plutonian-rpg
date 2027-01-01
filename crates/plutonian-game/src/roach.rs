@@ -1,6 +1,6 @@
 use crate::{
     content::{EnemyDefinition, enemy_melee},
-    enemy::{self, EnemyClip, EnemyModel},
+    enemy,
     loading::EnemyVisuals,
     navigation::AgentSize,
     world::AreaId,
@@ -8,17 +8,8 @@ use crate::{
 use avian3d::prelude::Collider;
 use bevy::prelude::*;
 
-pub(crate) const MODEL: EnemyModel = EnemyModel {
-    path: "models/relay_roach.glb",
-    clips: [
-        EnemyClip::new("RoachIdle", 2.0),
-        EnemyClip::new("RoachBite", 1.2),
-        EnemyClip::new("RoachDeath", 0.7),
-    ],
-    visual_offset: Vec3::ZERO,
-    locomotion: Some(EnemyClip::new("RoachCrawl", 0.6)),
-    extra_clips: &[],
-};
+pub(crate) use plutonian_asset_contracts::enemy::roach::MODEL;
+
 pub const GROUND_OFFSET: f32 = 0.32;
 #[derive(Component)]
 pub struct Roach;
