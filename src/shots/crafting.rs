@@ -1,4 +1,7 @@
-use super::{OutputDir, SETTLE_FRAMES, ShotStep, capture_to, place_player};
+use super::{
+    OutputDir, SETTLE_FRAMES, capture_to, place_player,
+    runner::{DriverSystems, track},
+};
 use crate::{
     GameState,
     camera::Orbit,
@@ -30,7 +33,7 @@ const WORKSHOP_BENCH_APPROACH: Vec3 = Vec3::new(-10.70, 0.40, 6.65);
 const WORKSHOP_POT_APPROACH: Vec3 = Vec3::new(-11.00, 0.40, 9.05);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Visit {
+enum Visit {
     Empty,
     CampPot,
     Bench,
@@ -59,8 +62,8 @@ impl Visit {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Step {
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
     Place(Visit),
     Approach(Visit, u8),
     Inspect(Visit, u8),
@@ -68,10 +71,16 @@ pub(super) enum Step {
     ConfirmAll,
 }
 
+/// Installs the crafting driver and its typed progress.
+pub(super) fn install(app: &mut App) {
+    track(app, Step::Place(Visit::Empty));
+    app.add_systems(PreUpdate, drive.in_set(DriverSystems::AnyStateInput));
+}
+
 #[derive(SystemParam)]
-pub(super) struct Drive<'w, 's> {
+struct Drive<'w, 's> {
     state: Res<'w, State<GameState>>,
-    step: ResMut<'w, ShotStep>,
+    step: ResMut<'w, Step>,
     out: Res<'w, OutputDir>,
     keys: ResMut<'w, ButtonInput<KeyCode>>,
     orbit: ResMut<'w, Orbit>,
@@ -102,16 +111,10 @@ pub(super) struct Drive<'w, 's> {
     exit: MessageWriter<'w, AppExit>,
 }
 
-pub(super) fn drive(mut drive: Drive) {
-    let phase = match *drive.step {
-        ShotStep::WaitPlaying if *drive.state.get() == GameState::Playing => {
-            Step::Place(Visit::Empty)
-        }
-        ShotStep::Crafting(phase) => phase,
-        _ => return,
-    };
+fn drive(mut drive: Drive) {
+    let phase = *drive.step;
     drive.keys.reset_all();
-    *drive.step = ShotStep::Crafting(match phase {
+    *drive.step = match phase {
         Step::Place(visit) if *drive.state.get() == GameState::Playing => {
             place(&mut drive, visit);
             Step::Approach(visit, SETTLE_FRAMES)
@@ -158,7 +161,7 @@ pub(super) fn drive(mut drive: Drive) {
             Step::Inspect(Visit::CraftedAll, SETTLE_FRAMES)
         }
         _ => phase,
-    });
+    };
 }
 
 fn place(drive: &mut Drive, visit: Visit) {

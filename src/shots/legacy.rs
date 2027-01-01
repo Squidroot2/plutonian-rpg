@@ -6,8 +6,8 @@
 //! migrates (see #1580).
 
 use super::{
-    arbitrary, bombs, cast, crafting, dialogue, inn_cellar, map, orbit, outdoor_area, power_cavern,
-    quest_hud, relay, roster, sleep_allocation, worm_nest,
+    arbitrary, bombs, cast, dialogue, inn_cellar, map, outdoor_area, power_cavern, quest_hud,
+    relay, roster, worm_nest,
 };
 use bevy::prelude::*;
 
@@ -22,7 +22,6 @@ pub(super) enum ShotStep {
     WaitMapCapture(map::View, Entity),
     Cast(cast::Step),
     Bombs(bombs::Step),
-    Crafting(crafting::Step),
     WormNest(worm_nest::Step),
     InnCellar(inn_cellar::Step),
     OutdoorArea(outdoor_area::Step),
@@ -30,8 +29,6 @@ pub(super) enum ShotStep {
     PowerCavern(power_cavern::Step),
     Roster(roster::Step),
     QuestHud(quest_hud::Step),
-    SleepAllocation(sleep_allocation::Step),
-    Orbit(orbit::Step),
     Dialogue(dialogue::Step),
     Arbitrary(arbitrary::Step),
 }
