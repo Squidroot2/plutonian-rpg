@@ -1,10 +1,13 @@
 //! The Crossing's terrain and fixtures follow the Nivalis Basin origin.
 
-use super::super::{game, use_portal, wait_for_transfer};
+use super::{super::game, crossing::reenter_surface};
 use crate::{
     GameState,
-    content::{ContentId, shift_area_origin, test_areas},
-    crossing::{Caravan, CrossingGate, InnAuditorStation, gate_center, inn_auditor_post},
+    content::{ContentId, NpcId, shift_area_origin, test_areas},
+    crossing::{
+        Caravan, CrossingGate, InnAuditorStation, gate_center, inn_auditor_post, offstage_post,
+    },
+    dialogue::Speaker,
     headless_harness::{journal_with_cavern_gate_open, load_session, place_player, step_until},
     interaction::ReadableNotice,
     world::AreaId,
@@ -62,21 +65,23 @@ fn drive_convoy(delta: Vec3) -> [Vec<Vec3>; 3] {
     });
     let (left_at, _, before) = convoy(app.world_mut());
 
-    use_portal(&mut app, AreaId::NivalisBasin, "hatch");
-    wait_for_transfer(&mut app, AreaId::OldRelay);
-    use_portal(&mut app, AreaId::OldRelay, "exit");
-    wait_for_transfer(&mut app, AreaId::NivalisBasin);
+    reenter_surface(&mut app);
     let (resumed_at, parked, resumed) = convoy(app.world_mut());
     assert!(!parked);
     let travelled = resumed_at - left_at;
     assert!((0.0..0.5).contains(&travelled), "restarted at {resumed_at}");
+    // Restoration keeps the staged height until the next probe, so only XZ is comparable.
     for (old, new) in before.iter().zip(&resumed) {
-        assert!(old.distance(*new) <= travelled + 0.05, "{old} became {new}");
+        let moved = old.xz().distance(new.xz());
+        assert!(moved <= travelled + 0.05, "{old} became {new}");
     }
     app.update();
     let (_, _, ticked) = convoy(app.world_mut());
     for (old, new) in resumed.iter().zip(&ticked) {
-        assert!(old.distance(*new) < 0.2, "jumped from {old} to {new}");
+        assert!(
+            old.xz().distance(new.xz()) < 0.2,
+            "jumped from {old} to {new}"
+        );
     }
 
     place_player(&mut app, approach);
@@ -85,10 +90,7 @@ fn drive_convoy(delta: Vec3) -> [Vec<Vec3>; 3] {
     });
     let (_, _, parked) = convoy(app.world_mut());
 
-    use_portal(&mut app, AreaId::NivalisBasin, "hatch");
-    wait_for_transfer(&mut app, AreaId::OldRelay);
-    use_portal(&mut app, AreaId::OldRelay, "exit");
-    wait_for_transfer(&mut app, AreaId::NivalisBasin);
+    reenter_surface(&mut app);
     let (_, still_parked, restaged) = convoy(app.world_mut());
     assert!(still_parked);
     for (old, new) in parked.iter().zip(&restaged) {
@@ -118,6 +120,34 @@ fn a_shifted_basin_carries_the_convoy_route_through_restoration() {
 }
 
 const ILO_COUNT_BOOK_ID: ContentId = ContentId::new("ilo_count_book");
+
+#[test]
+fn a_shifted_basin_holds_the_auditor_offstage_until_the_meeting() {
+    let delta = Vec3::new(120.0, 35.0, -240.0);
+    let mut app = shifted_game(delta);
+    step_until(&mut app, 10_000, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::Playing
+            && world
+                .query::<(&NpcId, &Transform)>()
+                .iter(world)
+                .any(|(id, _)| *id == NpcId::Auditor)
+    });
+    let world = app.world_mut();
+    let mut auditors = world.query::<(&NpcId, &Transform, &Visibility)>();
+    let (_, pose, visibility) = auditors
+        .iter(world)
+        .find(|(id, ..)| **id == NpcId::Auditor)
+        .expect("the auditor is spawned");
+    assert_eq!(pose.translation, offstage_post(&test_areas()) + delta);
+    assert_eq!(*visibility, Visibility::Hidden);
+    assert!(
+        world
+            .query::<(&NpcId, &Speaker)>()
+            .iter(world)
+            .all(|(id, _)| *id != NpcId::Auditor),
+        "the offstage auditor has no speaker"
+    );
+}
 
 #[test]
 fn a_shifted_basin_moves_the_crossing_and_restores_its_gate_without_accumulating_lift() {

@@ -4,8 +4,8 @@ use crate::{
     GameState,
     camera::{FollowCamera, Orbit},
     combat::Dead,
-    content::{NpcId, Npcs},
-    dialogue::{Dialogue, DialogueCatalog},
+    content::{Areas, NpcId, Npcs},
+    dialogue::{Dialogue, DialogueCatalog, Speaker},
     enemy::{GroundMovement, clear_path},
     experience::ExperienceUpdates,
     interaction::{INTERACT_HEIGHT, INTERACT_RANGE, unobstructed},
@@ -161,10 +161,22 @@ fn approach_start(
 }
 
 /// Send the auditor offstage and hide him, as after a failed approach.
-fn dismiss_auditor(traveler: &mut Transform, visible: &mut Visibility, walk: &mut GroundMovement) {
+/// Offstage is an explicit placement state: hidden, silent, and recorded
+/// on his placement so `place_auditor` does not undo the dismissal.
+fn dismiss_auditor(
+    commands: &mut Commands,
+    entity: Entity,
+    traveler: &mut Transform,
+    visible: &mut Visibility,
+    walk: &mut GroundMovement,
+    placement: &mut AuditorPlacement,
+    offstage: Vec3,
+) {
     walk.destination = None;
     *visible = Visibility::Hidden;
-    traveler.translation = super::caravan::OFFSTAGE;
+    traveler.translation = offstage;
+    placement.mark_offstage();
+    commands.entity(entity).remove::<Speaker>();
 }
 
 fn encounter(
@@ -172,6 +184,7 @@ fn encounter(
     time: Res<Time>,
     spatial: SpatialQuery,
     journal: Res<QuestJournal>,
+    areas: Res<Areas>,
     (catalog, npcs): (Res<DialogueCatalog>, Res<Npcs>),
     mut dialogue: ResMut<Dialogue>,
     menu: Option<Res<PlayerMenu>>,
@@ -190,6 +203,7 @@ fn encounter(
             &mut GroundMovement,
             &mut NpcGait,
             &FleeState,
+            &mut AuditorPlacement,
         ),
         (
             With<AuditorPlacement>,
@@ -227,9 +241,18 @@ fn encounter(
         // Leaving the overlook cancels the lesson and any approach, so the
         // meeting can only happen here and in the valley below it.
         if matches!(*scene, Encounter::Approach { .. })
-            && let Ok((_, mut traveler, mut visible, mut walk, _, _)) = auditors.single_mut()
+            && let Ok((entity, mut traveler, mut visible, mut walk, _, _, mut placement)) =
+                auditors.single_mut()
         {
-            dismiss_auditor(&mut traveler, &mut visible, &mut walk);
+            dismiss_auditor(
+                &mut commands,
+                entity,
+                &mut traveler,
+                &mut visible,
+                &mut walk,
+                &mut placement,
+                super::offstage_post(&areas),
+            );
         }
         *scene = Encounter::Waiting;
         return;
@@ -265,7 +288,8 @@ fn encounter(
         Encounter::Talking => return,
         Encounter::Approach { .. } => {}
     }
-    let Ok((auditor, mut traveler, mut visible, mut walk, mut gait, flee)) = auditors.single_mut()
+    let Ok((auditor, mut traveler, mut visible, mut walk, mut gait, flee, mut placement)) =
+        auditors.single_mut()
     else {
         return;
     };
@@ -314,7 +338,15 @@ fn encounter(
         *scene = Encounter::Talking;
     } else if *elapsed >= RETRY_AFTER_S {
         // A player can jump into the valley during the walk-in.
-        dismiss_auditor(&mut traveler, &mut visible, &mut walk);
+        dismiss_auditor(
+            &mut commands,
+            auditor,
+            &mut traveler,
+            &mut visible,
+            &mut walk,
+            &mut placement,
+            super::offstage_post(&areas),
+        );
         *scene = Encounter::Ready;
     } else {
         walk.destination = Some(position);
