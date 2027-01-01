@@ -26,6 +26,7 @@
 
 use crate::{
     GameState,
+    content::Areas,
     guard::OUTPOST_GROUP,
     hostility::Hostility,
     player::{Dodge, PLAYER_GROUND_OFFSET, Pace, Player},
@@ -68,6 +69,13 @@ const FOOTING_MOVEMENT_ACTIONS: [QuestAction; 6] = [
 /// see them after collision has settled for the tick.
 #[derive(Clone, Copy)]
 struct FootingSample {
+    /// Basin-local position whenever the layout is the campaign Basin and
+    /// conversion succeeds (converted once by `credit_footing_drill`), so
+    /// the tracker's remembered previous sample and derived foot height
+    /// share its frame; otherwise the raw world position. The frame does
+    /// not follow `context_active`: dead or guard-hostile campaign ticks
+    /// still carry the local position, only without crediting, so
+    /// `last_position` never mixes frames while the context toggles.
     position: Vec3,
     grounded: bool,
     pace: Pace,
@@ -278,6 +286,7 @@ fn clear_tracker(mut tracker: ResMut<FootingDrillTracker>) {
 /// also sampled directly, so an attempt drops on the alarm itself.
 fn credit_footing_drill(
     layout: Res<WorldLayout>,
+    areas: Option<Res<Areas>>,
     hostility: Option<Res<Hostility>>,
     journal: Option<ResMut<QuestJournal>>,
     mut tracker: ResMut<FootingDrillTracker>,
@@ -297,14 +306,29 @@ fn credit_footing_drill(
     let expected = FOOTING_MOVEMENT_ACTIONS
         .into_iter()
         .find(|action| journal.expects(*action));
+    // The practice zones, fissure lips and shelf heights are Basin-local,
+    // so resolve the campaign player's world position once at this
+    // boundary. Velocity, dodge, pace and the distances between samples
+    // are translation-invariant and stay unchanged.
+    let basin_local = if *layout == WorldLayout::Campaign && player.area == AreaId::NivalisBasin {
+        areas
+            .as_deref()
+            .and_then(|areas| {
+                areas
+                    .world_to_local(AreaId::NivalisBasin, transform.translation.to_array())
+                    .ok()
+            })
+            .map(Vec3::from_array)
+    } else {
+        None
+    };
     let sample = FootingSample {
-        position: transform.translation,
+        position: basin_local.unwrap_or(transform.translation),
         grounded: player.grounded,
         pace: player.pace,
         dodge_active: dodge.active(),
         velocity: player.velocity,
-        context_active: *layout == WorldLayout::Campaign
-            && player.area == AreaId::NivalisBasin
+        context_active: basin_local.is_some()
             && !dead
             && !journal.guard_hostile()
             && !hostility

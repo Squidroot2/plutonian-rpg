@@ -2,7 +2,7 @@ use crate::{
     GameState,
     attributes::{AttributeId, AttributeRanks},
     combat::{Dead, HitReaction, RemoveColliderOnDeath},
-    content::{BackgroundId, Items, NpcId},
+    content::{Areas, BackgroundId, Items, NpcId},
     dialogue::{self, Dialogue, DialogueCatalog, DialogueContextRef, Speaker},
     guard::OUTPOST_GROUP,
     hostility::Hostility,
@@ -29,12 +29,13 @@ const HIT_REACTION_SECONDS: f32 = 0.16;
 const EXPERIENCE_REWARD: u16 = 35;
 /// Nemi stands taller than other Plutonians.
 const COLLIDER_HEIGHT_M: f32 = 2.06;
-/// Starting shelter bounds (Bevy coordinates, matching `starting_tent` in `assets.py`).
+/// Starting shelter bounds in Nivalis Basin-local metres, matching
+/// `starting_tent` in `assets.py`.
 const TENT_DOOR_X: f32 = 6.4;
 const TENT_MAX_X: f32 = 13.6;
 const TENT_CENTER_Z: f32 = -3.0;
 const TENT_HALF_WIDTH_Z: f32 = 3.6;
-/// X threshold past the tent doorway where Nemi initiates conversation.
+/// Basin-local X threshold past the tent doorway where Nemi initiates conversation.
 const GREET_EXIT_X: f32 = 5.6;
 
 pub(crate) fn collider() -> Collider {
@@ -82,6 +83,7 @@ impl Plugin for NemiPlugin {
 
 fn initiate_opening_greeting(
     layout: Res<WorldLayout>,
+    areas: Option<Res<Areas>>,
     spatial: SpatialQuery,
     items: Res<Items>,
     journal: Res<QuestJournal>,
@@ -140,9 +142,23 @@ fn initiate_opening_greeting(
         return;
     }
     let player_pos = player_transform.translation;
-    let in_tent = player_pos.x > TENT_DOOR_X
-        && player_pos.x < TENT_MAX_X
-        && (player_pos.z - TENT_CENTER_Z).abs() < TENT_HALF_WIDTH_Z;
+    // The tent bounds are Basin-local; resolve the player's world position
+    // once at this boundary. The eye, speaker point, distance and
+    // obstruction checks below stay in world space.
+    let Some(local_pos) = areas
+        .as_deref()
+        .and_then(|areas| {
+            areas
+                .world_to_local(AreaId::NivalisBasin, player_pos.to_array())
+                .ok()
+        })
+        .map(Vec3::from_array)
+    else {
+        return;
+    };
+    let in_tent = local_pos.x > TENT_DOOR_X
+        && local_pos.x < TENT_MAX_X
+        && (local_pos.z - TENT_CENTER_Z).abs() < TENT_HALF_WIDTH_Z;
     if in_tent {
         if !greeting.saw_player_in_tent {
             greeting.saw_player_in_tent = true;
@@ -150,7 +166,7 @@ fn initiate_opening_greeting(
         return;
     }
     if !greeting.saw_player_in_tent
-        || player_pos.x > GREET_EXIT_X
+        || local_pos.x > GREET_EXIT_X
         || !controller.grounded
         || !flee.can_talk()
         || flee.refuses()

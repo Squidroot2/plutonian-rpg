@@ -1,33 +1,18 @@
 //! The Crossing's terrain and fixtures follow the Nivalis Basin origin.
 
-use super::{super::game, crossing::reenter_surface};
+use super::{super::shifted_playing_game, crossing::reenter_surface};
 use crate::{
     GameState,
-    content::{ContentId, NpcId, shift_area_origin, test_areas},
+    content::{ContentId, NpcId, test_areas},
     crossing::{
         Caravan, CrossingGate, InnAuditorStation, gate_center, inn_auditor_post, offstage_post,
     },
     dialogue::Speaker,
-    headless_harness::{journal_with_cavern_gate_open, load_session, place_player, step_until},
+    headless_harness::{journal_with_cavern_gate_open, place_player, step_until},
     interaction::ReadableNotice,
     world::AreaId,
 };
 use bevy::prelude::*;
-
-/// A fresh campaign whose Basin origin moved by `delta` before terrain creation.
-fn shifted_game(delta: Vec3) -> App {
-    let mut app = game();
-    step_until(&mut app, 10_000, |world| {
-        *world.resource::<State<GameState>>().get() == GameState::Title
-    });
-    shift_area_origin(
-        &mut app.world_mut().resource_mut::<crate::content::Areas>(),
-        AreaId::NivalisBasin,
-        delta,
-    );
-    load_session(&mut app);
-    app
-}
 
 /// The convoy's progress and the positions of its wagons, in spawn order.
 fn convoy(world: &mut World) -> (f32, bool, Vec<Vec3>) {
@@ -48,7 +33,7 @@ fn convoy(world: &mut World) -> (f32, bool, Vec<Vec3>) {
 /// Wagon positions when staged, after a mid-route rebuild, and parked,
 /// relative to the Basin shift.
 fn drive_convoy(delta: Vec3) -> [Vec<Vec3>; 3] {
-    let mut app = shifted_game(delta);
+    let mut app = shifted_playing_game(delta);
     app.world_mut()
         .insert_resource(journal_with_cavern_gate_open());
     let mut caravans = app.world_mut().query::<&Caravan>();
@@ -124,7 +109,7 @@ const ILO_COUNT_BOOK_ID: ContentId = ContentId::new("ilo_count_book");
 #[test]
 fn a_shifted_basin_holds_the_auditor_offstage_until_the_meeting() {
     let delta = Vec3::new(120.0, 35.0, -240.0);
-    let mut app = shifted_game(delta);
+    let mut app = shifted_playing_game(delta);
     step_until(&mut app, 10_000, |world| {
         *world.resource::<State<GameState>>().get() == GameState::Playing
             && world
@@ -152,7 +137,7 @@ fn a_shifted_basin_holds_the_auditor_offstage_until_the_meeting() {
 #[test]
 fn a_shifted_basin_moves_the_crossing_and_restores_its_gate_without_accumulating_lift() {
     let delta = Vec3::new(120.0, 35.0, -240.0);
-    let mut app = shifted_game(delta);
+    let mut app = shifted_playing_game(delta);
     let world = app.world_mut();
 
     let mut roots = world.query::<(&Name, &Transform)>();
