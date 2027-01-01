@@ -107,8 +107,10 @@ Stand the person somewhere with an entry in `npc_placements` in the placement ca
 The innkeeper and The Order are placed this way:
 
 ```ron
-(id: "inn_counter", npc: "innkeeper", area: "nivalis_basin", position: (-105.0, -1.46, 507.0), facing_xz: (0.0, -1.0)),
+(id: "inn_counter", npc: "innkeeper", area: "nivalis_basin", position_local: (-105.0, -1.46, 507.0), facing_xz: (0.0, -1.0)),
 ```
+
+`position_local` is in metres relative to the Area's `origin`.
 
 For an enemy, add another instance of an existing archetype to `encounters`
 with its own stable key.
@@ -171,7 +173,8 @@ and an assignment in the wrong Area fails validation.
 A stop is either `Home(pause_seconds: ...)`,
 which resolves to the assigned NPC's own placement
 (so moving their placement moves the return stop),
-or `Point(position: (x, z), facing_xz: (x, z), pause_seconds: ...)`.
+or `Point(position_local: (x, z), facing_xz: (x, z), pause_seconds: ...)`,
+whose `position_local` is relative to the route Area's `origin`.
 For example, a second person can patrol the shipped waystone rounds by rule alone:
 
 ```ron
@@ -181,8 +184,8 @@ For example, a second person can patrol the shipped waystone rounds by rule alon
     start_stop: 1,
     stops: [
         Home(pause_seconds: 20.0),
-        Point(position: (-105.3, 132.5), facing_xz: (-1.0, 0.0), pause_seconds: 20.0),
-        Point(position: (-79.4, 180.4), facing_xz: (0.7, -1.1), pause_seconds: 20.0),
+        Point(position_local: (-105.3, 132.5), facing_xz: (-1.0, 0.0), pause_seconds: 20.0),
+        Point(position_local: (-79.4, 180.4), facing_xz: (0.7, -1.1), pause_seconds: 20.0),
     ],
 ),
 ```

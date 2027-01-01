@@ -449,6 +449,6 @@ fn ilo_camp_bench_crafts_a_recipe() {
 
 fn ilo_post() -> Vec3 {
     test_placements()
-        .npc_post(NpcId::Ilo)
+        .npc_post(NpcId::Ilo, &crate::content::test_areas())
         .expect("Ilo is placed")
 }

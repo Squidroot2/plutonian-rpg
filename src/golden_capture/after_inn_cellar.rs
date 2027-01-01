@@ -119,7 +119,10 @@ fn clear_the_inn(app: &mut App) -> Result<(), String> {
     let keeper = app
         .world()
         .resource::<Placements>()
-        .npc_post(NpcId::Innkeeper)
+        .npc_post(
+            NpcId::Innkeeper,
+            app.world().resource::<crate::content::Areas>(),
+        )
         .ok_or("placements have no innkeeper post")?
         + INNKEEPER_APPROACH_OFFSET;
     talk(app, NpcId::Innkeeper, keeper, "ask_infestation")?;
