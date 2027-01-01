@@ -1,8 +1,10 @@
 mod arbitrary;
 mod bombs;
 mod cast;
+mod catalog;
 mod checkpoint;
 mod clara_abbey;
+mod cli;
 mod crafting;
 mod creation;
 mod dialogue;

@@ -1,6 +1,8 @@
 use super::{
-    arbitrary, bombs, cast, checkpoint, crafting, creation, dialogue, inn_cellar, map, orbit,
-    outdoor_area, power_cavern, quest_hud, relay, roster, settings, sleep_allocation, worm_nest,
+    arbitrary, bombs, cast, checkpoint,
+    cli::{self, ShotOptions},
+    crafting, creation, dialogue, inn_cellar, map, orbit, outdoor_area, power_cavern, quest_hud,
+    relay, roster, settings, sleep_allocation, worm_nest,
 };
 use crate::world::WorldSite;
 
@@ -48,30 +50,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-const USAGE: &str = "Usage: plutonian-shots [--map | --cast | --bombs | --crafting | --creation | --worm-nest | --inn-cellar | --clara-abbey | --trapper-ridge | --relay | --power-cavern | --roster | --outfits | --swatches | --quest-hud | --sleep-allocation | --orbit | --settings | --dialogue | [--save <fixture.json>] --view <spec>...] --out <dir>\n\
-    --map   Capture only the Map tab: map-fresh.png, map-partly-explored.png, map-partly-explored-compact.png, map-two-sheets.png, map-two-sheets-compact.png, map-neighbor-sheet.png, map-neighbor-sheet-compact.png, map-relay-loaded.png, map-relay-loaded-compact.png.\n\
-    --cast  Capture Crystal Bolt from windup to flight in Nivalis (cast-before-release.png, cast-release.png, cast-in-flight.png), then every outward Power on the unlit Flats (cast-dim-<power>.png).\n\
-    --bombs Capture Methane Bomb and Frost Bomb lobbed arcs, detonation cues in dim light, and HUD slot icons.\n\
-    --crafting  Check and capture the crafting station and cooking pot menus.\n\
-    --creation  Capture the character creation screen at 1280x800 and at ultrawide (1400x600) and narrow (560x800) window shapes.\n\
-    --worm-nest Capture the Worm Nest surface entrance and staged interior rooms.\n\
-    --inn-cellar Capture the Crossing Inn storeroom and staged cellar infestation sequence.\n\
-    --clara-abbey Capture the pass, ridge, abbey rooms, Fellow's trail, hunting camp, and map panel.\n\
-    --trapper-ridge Capture the inn crossroads, approach ridge, Trapper's camp, burrow mouth, haul trail, both snare rig states, and map panel.\n\
-    --relay Capture the Old Relay vestibule, maintenance wing, and archive.\n\
-    --power-cavern Capture the power-core cavern entrance and plinth under game lighting.\n\
-    --roster Capture every named Plutonian for the recognition review: named lineups, then shuffled label-free views with their answers in roster-key.csv.\n\
-    --outfits Compare Clan and settlement outfits on every build in both lighting conditions.\n\
-    --swatches Capture every player colour choice, one surface per lineup, front and rear in lit and dark conditions.\n\
-    --quest-hud Capture the tracked quest HUD and the Rest Before the Relay Quest Log entry.\n\
-    --sleep-allocation Capture normal (1280x800) and compact (640x704) sleep allocation screen layouts.\n\
-    --orbit Verify and capture the native Bevy Orbit graph at desktop, scaled, and compact layouts.\n\
-    --settings Capture every Settings page at normal (1280x800) and compact (640x704) panel sizes, plus the last Keybinds row and the Restore defaults confirmation prompt.\n\
-    --dialogue Capture conversations: Nemi's topics and a reply, after leaving, a large UI scale, and the Innkeeper.\n\
-    --view <spec>  Capture one Nivalis Basin spot per flag, e.g. --view \"file=bat-cave.png;spot=-24,200;bearing=90;pitch=0\".\n\
-        spec fields are ';'-separated key=value: file=<name.png>;spot=<x,z>; plus exactly one of look=<x,z> or bearing=<degrees>.\n\
-        Optional: pitch=<degrees> (default 6), distance=<metres> (default 7.5), settle=<seconds> (default settled frames), probe_y=<metres> (default 3.0; lower inside roofed interiors, higher on elevated ledges), player=<shown|hidden> (default shown; hidden also hides everything worn or carried).\n\
-    --save <fixture.json>  Start --view runs from a save in the `plutonian-save inspect --json` format instead of a new game. The fixture is not modified.";
 const SHOT_WIDTH: u32 = 1280;
 const SHOT_HEIGHT: u32 = 800;
 pub(super) const FRAME_STEP: Duration = Duration::from_millis(20);
@@ -122,14 +100,6 @@ pub(super) enum ShotSuite {
     Settings,
     Dialogue,
     Arbitrary,
-}
-
-#[derive(Debug, PartialEq)]
-struct ShotOptions {
-    out_dir: PathBuf,
-    suite: ShotSuite,
-    views: Vec<arbitrary::ArbitraryView>,
-    save: Option<PathBuf>,
 }
 
 #[derive(Resource, Default, Debug, Clone, Copy, PartialEq)]
@@ -200,11 +170,12 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
         suite,
         views,
         save,
-    }) = parse_args(args)?
+    }) = cli::parse_args(args)?
     else {
-        println!("{USAGE}");
+        println!("{}", cli::usage());
         return Ok(AppExit::Success);
     };
+    let suite = suite.key;
     fs::create_dir_all(&out_dir)
         .map_err(|error| format!("Could not create {}: {error}", out_dir.display()))?;
     println!("Resolution: {SHOT_WIDTH}x{SHOT_HEIGHT}");
@@ -393,126 +364,6 @@ fn stage_checkpoint(
             );
     }
     Ok(staged)
-}
-
-fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<ShotOptions>, String> {
-    let mut out_dir: Option<PathBuf> = None;
-    let mut suite = ShotSuite::default();
-    let mut views: Vec<arbitrary::ArbitraryView> = Vec::new();
-    let mut save: Option<PathBuf> = None;
-    let mut args = args.into_iter();
-    while let Some(arg) = args.next() {
-        if arg == "--help" || arg == "-h" {
-            return Ok(None);
-        } else if arg == "--map"
-            || arg == "--cast"
-            || arg == "--bombs"
-            || arg == "--crafting"
-            || arg == "--creation"
-            || arg == "--worm-nest"
-            || arg == "--inn-cellar"
-            || arg == "--clara-abbey"
-            || arg == "--trapper-ridge"
-            || arg == "--relay"
-            || arg == "--power-cavern"
-            || arg == "--roster"
-            || arg == "--outfits"
-            || arg == "--swatches"
-            || arg == "--quest-hud"
-            || arg == "--sleep-allocation"
-            || arg == "--orbit"
-            || arg == "--settings"
-            || arg == "--dialogue"
-        {
-            let requested = match arg.to_str() {
-                Some("--map") => ShotSuite::Map,
-                Some("--cast") => ShotSuite::Cast,
-                Some("--bombs") => ShotSuite::Bombs,
-                Some("--worm-nest") => ShotSuite::WormNest,
-                Some("--inn-cellar") => ShotSuite::InnCellar,
-                Some("--clara-abbey") => ShotSuite::ClaraAbbey,
-                Some("--trapper-ridge") => ShotSuite::TrapperRidge,
-                Some("--relay") => ShotSuite::Relay,
-                Some("--power-cavern") => ShotSuite::PowerCavern,
-                Some("--roster") => ShotSuite::Roster,
-                Some("--outfits") => ShotSuite::Outfits,
-                Some("--swatches") => ShotSuite::Swatches,
-                Some("--creation") => ShotSuite::Creation,
-                Some("--quest-hud") => ShotSuite::QuestHud,
-                Some("--sleep-allocation") => ShotSuite::SleepAllocation,
-                Some("--orbit") => ShotSuite::Orbit,
-                Some("--settings") => ShotSuite::Settings,
-                Some("--dialogue") => ShotSuite::Dialogue,
-                _ => ShotSuite::Crafting,
-            };
-            if suite != ShotSuite::Documentation && suite != requested {
-                return Err(format!("Select one screenshot suite\n{USAGE}"));
-            }
-            suite = requested;
-        } else if arg == "--view" {
-            if suite != ShotSuite::Documentation && suite != ShotSuite::Arbitrary {
-                return Err(format!("Select one screenshot suite\n{USAGE}"));
-            }
-            suite = ShotSuite::Arbitrary;
-            let spec = args
-                .next()
-                .filter(|value| !value.is_empty() && !value.to_string_lossy().starts_with("--"))
-                .ok_or("--view requires a view specification")?;
-            let spec = spec.to_str().ok_or_else(|| {
-                format!(
-                    "--view {} is not valid UTF-8\n{USAGE}",
-                    spec.to_string_lossy()
-                )
-            })?;
-            let view = arbitrary::parse_view(spec)?;
-            // On Windows the two captures would land on the same file
-            // even when their names differ only by case.
-            let duplicate = views.iter().any(|existing| {
-                existing.file == view.file
-                    || (cfg!(windows) && existing.file.eq_ignore_ascii_case(&view.file))
-            });
-            if duplicate {
-                return Err(format!(
-                    "Invalid --view '{spec}': duplicate output file '{}'",
-                    view.file
-                ));
-            }
-            views.push(view);
-        } else if arg == "--save" {
-            if save.is_some() {
-                return Err(format!("--save may be given only once\n{USAGE}"));
-            }
-            let value = args
-                .next()
-                .filter(|value| !value.is_empty() && !value.to_string_lossy().starts_with("--"))
-                .ok_or_else(|| format!("--save requires a fixture path\n{USAGE}"))?;
-            save = Some(PathBuf::from(value));
-        } else if arg == "--out" {
-            let value = args
-                .next()
-                .filter(|value| !value.is_empty() && !value.to_string_lossy().starts_with("--"))
-                .ok_or("--out requires a non-empty directory path")?;
-            out_dir = Some(PathBuf::from(value));
-        } else {
-            return Err(format!(
-                "Unknown argument: {}\n{USAGE}",
-                arg.to_string_lossy()
-            ));
-        }
-    }
-    if save.is_some() && suite != ShotSuite::Arbitrary {
-        return Err(format!("--save requires --view\n{USAGE}"));
-    }
-    out_dir
-        .map(|out_dir| {
-            Some(ShotOptions {
-                out_dir,
-                suite,
-                views,
-                save,
-            })
-        })
-        .ok_or_else(|| format!("--out is required\n{USAGE}"))
 }
 
 pub(super) fn capture_to(commands: &mut Commands, out_dir: &Path, filename: &str) -> Entity {
