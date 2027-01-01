@@ -1,4 +1,6 @@
+mod profiles;
 mod report;
+mod travel;
 
 use plutonian_game::travel::TravelCandidate;
 use report::SimOptions;
