@@ -156,14 +156,14 @@ pub fn bed_world_with_placements(
     world.init_resource::<CollectedPickups>();
     world.insert_resource(placements.clone());
     world.insert_resource(test_items().clone());
-    world.insert_resource(crate::content::test_areas());
+    let areas = crate::content::test_areas();
+    world.insert_resource(areas.clone());
     world.insert_resource(crate::content::test_npcs());
     // The shipped dialogue catalog carries the inn bed's authored
     // refusals, so bed enforcement here reads the same decision the
     // game enforces instead of a fixture-only policy.
     world.insert_resource(crate::dialogue::test_catalog());
     world.insert_resource(crate::content::test_skills().clone());
-    world.insert_resource(crate::content::test_areas());
     world.insert_resource(crate::content::test_shops().clone());
     world.insert_resource(test_powers().clone());
     world.insert_resource(crate::content::test_recipes().clone());
@@ -206,7 +206,7 @@ pub fn bed_world_with_placements(
             entry.class(),
             Transform::from_translation(
                 entry
-                    .position_world(&crate::content::test_areas())
+                    .position_world(&areas)
                     .expect("fixture position")
                     .into(),
             ),

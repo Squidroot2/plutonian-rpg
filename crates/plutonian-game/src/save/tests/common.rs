@@ -1221,7 +1221,8 @@ pub(crate) fn reload_with_placements(
     let (mut fresh, _, _, _) = bed_world_with_placements(dir.path(), placements);
     init_session_reset_resources(&mut fresh);
     let checkpoint_bed = save.checkpoint_bed();
-    let checkpoint_area = crate::content::test_areas()
+    let areas = crate::content::test_areas();
+    let checkpoint_area = areas
         .bed(checkpoint_bed)
         .expect("checkpoint bed resolves in the test catalog")
         .area;
@@ -1261,7 +1262,7 @@ pub(crate) fn reload_with_placements(
             entry.class(),
             Transform::from_translation(
                 entry
-                    .position_world(&crate::content::test_areas())
+                    .position_world(&areas)
                     .expect("fixture position")
                     .into(),
             ),

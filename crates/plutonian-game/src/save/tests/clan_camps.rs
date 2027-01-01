@@ -11,7 +11,8 @@ fn clan_placements() -> Placements {
         id: ContentId::new("test_clan_camp_caster"),
         enemy: ContentId::new("clan_caster"),
         area: AreaId::ClaraAbbey,
-        position_local: [0.0, 0.0, 0.0],
+        // The world origin, as local to the Abbey.
+        position_local: [110.0, 0.0, -545.0],
         yaw_degrees: 0.0,
         consequential: true,
         chamber: None,
