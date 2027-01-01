@@ -54,6 +54,7 @@ pub(super) fn gate_obstruction(
 
 pub(super) fn check_flats_route_and_lookout(
     locations: Res<Locations>,
+    areas: Res<crate::content::Areas>,
     spatial: SpatialQuery,
     player: Single<(Entity, &Collider), With<Player>>,
     enemies: Query<Entity, With<crate::enemy::Enemy>>,
@@ -67,7 +68,8 @@ pub(super) fn check_flats_route_and_lookout(
         .iter()
         .find(|location| location.id == ContentId::new("inn"))
         .expect("shipped inn")
-        .position;
+        .position_world(&areas)
+        .expect("inn center");
     let aisle = checkpoint_origin(&crate::content::test_areas(), CROSSING_INN_BED)
         .expect("inn checkpoint")
         .arrival;

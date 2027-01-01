@@ -352,8 +352,8 @@ pub(super) fn refresh(
             .entity(sheet_entity)
             .despawn_children()
             .with_children(|marks| {
-                let projection = Projection::new(&locations, sheet.0, size);
-                draw_sheet(marks, sheet.0, &projection, &locations, &discovered);
+                let projection = Projection::new(&locations, &areas, sheet.0, size);
+                draw_sheet(marks, sheet.0, &projection, &locations, &areas, &discovered);
                 for border in known_borders(&areas, &visited, sheet.0) {
                     draw_border(marks, &projection, border, areas.hud_label(border.neighbor));
                 }
@@ -394,21 +394,21 @@ struct Projection {
 }
 
 impl Projection {
-    fn new(locations: &Locations, area: AreaId, size: Vec2) -> Self {
+    fn new(locations: &Locations, areas: &Areas, area: AreaId, size: Vec2) -> Self {
         // Include known and unknown points so discoveries never shift the sheet.
         let points = locations
             .landmarks
             .iter()
             .filter(|landmark| landmark.area == area)
-            .flat_map(|landmark| landmark.kind.points())
+            .flat_map(|landmark| landmark.kind.points().iter().copied())
             .chain(
                 locations
                     .locations
                     .iter()
                     .filter(|location| location.area == area)
-                    .map(|location| &location.position),
+                    .filter_map(|location| location.position_world(areas).ok()),
             );
-        let (min, max) = points.map(|&point| Self::plane(point.into())).fold(
+        let (min, max) = points.map(|point| Self::plane(point.into())).fold(
             (Vec2::splat(f32::INFINITY), Vec2::splat(f32::NEG_INFINITY)),
             |(min, max), point| (min.min(point), max.max(point)),
         );
@@ -508,6 +508,7 @@ fn draw_sheet(
     area: AreaId,
     projection: &Projection,
     locations: &Locations,
+    areas: &Areas,
     discovered: &DiscoveredLocations,
 ) {
     let size = projection.size;
@@ -533,7 +534,10 @@ fn draw_sheet(
         }
     }
     for location in known_locations(locations, discovered).filter(|l| l.area == area) {
-        let position = projection.project(location.position);
+        let Ok(center) = location.position_world(areas) else {
+            continue;
+        };
+        let position = projection.project(center);
         Glyph::Pin.mark(sheet, position);
         let on_right = position.x + LABEL_GAP_PX + LABEL_WIDTH_PX <= size.x;
         let (left, justify) = if on_right {
@@ -664,7 +668,7 @@ mod tests {
         camera::orbit_forward,
         content::{
             AreaTransition, ContentId, MouthObstruction, MouthVisual, TransitionEnd,
-            TransitionMouth, test_areas, test_locations,
+            TransitionMouth, shift_area_origin, test_areas, test_locations,
         },
         interaction::pointer_click,
     };
@@ -676,6 +680,7 @@ mod tests {
     fn a_point_due_compass_north_projects_above_the_reference_point() {
         let sheet = Projection::new(
             test_locations(),
+            &test_areas(),
             AreaId::NivalisBasin,
             Vec2::new(640.0, 400.0),
         );
@@ -693,7 +698,8 @@ mod tests {
         let mut locations = test_locations().clone();
         let place = [9.0, 2.0, 14.0];
         let project = |locations: &Locations| {
-            Projection::new(locations, AreaId::NivalisBasin, SHEET_SIZE).project(place)
+            Projection::new(locations, &test_areas(), AreaId::NivalisBasin, SHEET_SIZE)
+                .project(place)
         };
         let before = project(&locations);
         locations
@@ -701,8 +707,28 @@ mod tests {
             .iter_mut()
             .find(|location| location.area == AreaId::OldRelay)
             .expect("Relay location")
-            .position = [900.0, 0.0, -500.0];
+            .position_local = [900.0, 0.0, -500.0];
         assert_eq!(project(&locations), before);
+    }
+
+    #[test]
+    fn map_bounds_and_pins_follow_a_translated_area_together() {
+        let relay = test_locations()
+            .locations
+            .iter()
+            .find(|location| location.area == AreaId::OldRelay)
+            .expect("Relay location");
+        let pin = |areas: &Areas| {
+            let center = relay.position_world(areas).expect("center");
+            Projection::new(test_locations(), areas, AreaId::OldRelay, SHEET_SIZE).project(center)
+        };
+        let mut shifted = test_areas();
+        shift_area_origin(
+            &mut shifted,
+            AreaId::OldRelay,
+            Vec3::new(500.0, 20.0, -300.0),
+        );
+        assert_eq!(pin(&shifted), pin(&test_areas()));
     }
 
     /// The map page on its own, with a player and a laid-out sheet.

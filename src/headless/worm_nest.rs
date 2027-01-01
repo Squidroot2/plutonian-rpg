@@ -494,7 +494,8 @@ fn assert_inn_doorway_walk(app: &mut App) {
         (
             transform.translation(),
             transform.back().xz().normalize_or(Vec2::Y),
-            inn.position[1],
+            inn.position_world(world.resource::<crate::content::Areas>())
+                .expect("inn center")[1],
             inn.radius_m,
         )
     };

@@ -130,7 +130,11 @@ fn ilo_camp_discovery_awards_xp_once_pins_map_and_compass_and_survives_cot_reloa
         .find(|entry| entry.id == ILO_CAMP_LOCATION_ID)
         .expect("Ilo's camp is catalogued in locations")
         .clone();
-    let camp_center = Vec3::from_array(location.position);
+    let camp_center = Vec3::from_array(
+        location
+            .position_world(app.world().resource::<crate::content::Areas>())
+            .expect("camp center"),
+    );
 
     // Outside the camp radius beforehand: undiscovered, no compass pin, no map label.
     look_north_at(&mut app, camp_center, location.radius_m * 2.0);

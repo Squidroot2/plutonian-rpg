@@ -153,13 +153,16 @@ fn enter_hushcap_caverns(app: &mut App) -> Result<(), String> {
 }
 
 pub(super) fn location(app: &App, id: &str) -> Result<Vec3, String> {
-    app.world()
+    let location = app
+        .world()
         .resource::<Locations>()
         .locations
         .iter()
         .find(|location| location.id == ContentId::new(id))
-        .map(|location| Vec3::from_array(location.position))
-        .ok_or_else(|| format!("no location {id:?}"))
+        .ok_or_else(|| format!("no location {id:?}"))?;
+    location
+        .position_world(app.world().resource::<crate::content::Areas>())
+        .map(Vec3::from_array)
 }
 
 pub(super) fn defeat_placed(app: &mut App, id: ContentId) {

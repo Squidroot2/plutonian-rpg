@@ -10,8 +10,8 @@ pub struct TempDataRoot(PathBuf);
 /// and loading must fail rather than publish partial catalogs.
 pub const UNKNOWN_AREA_LOCATIONS: &str = r#"(
     locations: [
-        (id: "nivalis", name: "Nivalis", kind: Settlement, position: (0.0, 0.0, 5.0), radius_m: 45.0, xp: 0),
-        (id: "nowhere_port", name: "Nowhere Port", kind: Facility, area: "nonexistent_area", position: (1.0, 0.0, 1.0), radius_m: 10.0, xp: 7),
+        (id: "nivalis", name: "Nivalis", kind: Settlement, position_local: (0.0, 0.0, 5.0), radius_m: 45.0, xp: 0),
+        (id: "nowhere_port", name: "Nowhere Port", kind: Facility, area: "nonexistent_area", position_local: (1.0, 0.0, 1.0), radius_m: 10.0, xp: 7),
     ],
     landmarks: [],
     regions: [],

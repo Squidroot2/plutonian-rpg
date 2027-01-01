@@ -616,7 +616,10 @@ fn sync_lighting(
             .locations
             .iter()
             .find(|location| location.id == INN_LOCATION_ID)
-            .map(|location| (Vec3::from_array(location.position), location.radius_m))
+            .and_then(|location| {
+                let center = location.position_world(areas).ok()?;
+                Some((Vec3::from_array(center), location.radius_m))
+            })
     });
     let near_inn_fixture = (campaign && player.area == AreaId::NivalisBasin)
         .then(|| nearest_inn_fixture(pose.translation, &world.inn_fixtures))

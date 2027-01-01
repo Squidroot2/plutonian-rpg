@@ -144,7 +144,7 @@ fn each_catalog_selection_reads_and_checks_only_its_stages() {
         sim_temp.path().join(catalog_relative_path::<Locations>()),
         r#"(
             locations: [(id: "nivalis", name: "Nivalis", kind: Settlement,
-                position: (0.0, 0.0, 5.0), radius_m: 45.0, xp: 0)],
+                position_local: (0.0, 0.0, 5.0), radius_m: 45.0, xp: 0)],
             landmarks: [],
             regions: [],
         )"#,
