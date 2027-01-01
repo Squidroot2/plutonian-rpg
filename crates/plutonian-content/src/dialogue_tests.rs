@@ -447,12 +447,10 @@ fn duplicate_and_blank_authored_lines_report_their_ids() {
     assert!(error.contains(blank_id.key()));
     catalog.notices[0].text = first.text.clone();
 
-    let unknown: Result<DialogueCatalog, _> =
-        ron::from_str("(profiles: [], notices: [(id: not_a_notice, text: \"x\")])");
-    assert!(
-        unknown.is_err(),
-        "unknown notice IDs must fail deserialization"
-    );
+    let malformed: Result<DialogueCatalog, _> =
+        ron::from_str("(notices: [(id: \"Not A Notice\", text: \"x\")])");
+    let error = malformed.err().expect("malformed notice IDs must fail");
+    assert!(error.to_string().contains("Invalid content ID"), "{error}");
 
     catalog
         .notices
@@ -490,6 +488,46 @@ fn duplicate_and_blank_authored_lines_report_their_ids() {
             && error.contains("missing_speaker"),
         "{error}"
     );
+}
+
+#[test]
+fn inn_refusals_resolve_notices_across_modules_in_any_order() {
+    let temp = TempDataRoot::copy_shipped("dialogue-notice-keys");
+    let folder = temp.path().join("dialogue");
+    let write = |name: &str, contents: &str| {
+        std::fs::write(folder.join(name), contents).expect("fixture module writes");
+    };
+    write(
+        "catalog.dialogue.ron",
+        r#"Modules(["first.dialogue.ron", "campaign.dialogue.ron", "waystone_road.dialogue.ron", "later.dialogue.ron"])"#,
+    );
+    write(
+        "first.dialogue.ron",
+        r#"(bed_refusals: [(id: "fresh", when: Some(NpcDead("innkeeper")), outcome: Refuse("fresh_notice"))])"#,
+    );
+    write(
+        "later.dialogue.ron",
+        r#"(notices: [(id: "fresh_notice", text: "Fresh."), (id: "other_notice", text: "Other.")])"#,
+    );
+    let fresh = NoticeId::new("fresh_notice");
+
+    let mut catalog: DialogueCatalog = compose_from_root(temp.path()).expect("modules compose");
+    assert_eq!(catalog.notice_text(fresh), "Fresh.");
+    catalog.notices.reverse();
+    assert_eq!(catalog.notice_text(fresh), "Fresh.");
+
+    write("later.dialogue.ron", "()");
+    let error = compose_from_root::<DialogueCatalog>(temp.path())
+        .err()
+        .expect("a refusal naming no notice must fail loading");
+    for needle in [
+        "dialogue/first.dialogue.ron",
+        "fresh",
+        "Refuse",
+        "fresh_notice",
+    ] {
+        assert!(error.contains(needle), "{needle}: {error}");
+    }
 }
 
 #[test]
@@ -594,7 +632,7 @@ fn a_modular_conversation_keeps_authored_order_and_names_the_defining_file() {
     let notices: Vec<_> = shipped_catalog()
         .notices
         .iter()
-        .map(|line| format!("(id: {}, text: \"Notice.\")", line.id.key()))
+        .map(|line| format!("(id: \"{}\", text: \"Notice.\")", line.id))
         .collect();
     write(
         "first.dialogue.ron",

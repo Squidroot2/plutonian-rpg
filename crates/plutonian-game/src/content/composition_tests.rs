@@ -230,7 +230,7 @@ fn references_across_files_are_checked_after_assembly() {
         Some(DIALOGUE_STORY)
     );
 
-    let notices = |id: &str| format!(r#"(id: {id}, text: "Notice.")"#);
+    let notices = |id: &str| format!(r#"(id: "{id}", text: "Notice.")"#);
     write(
         temp.path(),
         DIALOGUE_STORY,
