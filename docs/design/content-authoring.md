@@ -290,6 +290,10 @@ Restoring reconciles the always-counted history from the surviving
 encounter records,
 without retroactively crediting earlier windows.
 
+Recording an event can therefore populate history
+for a quest that will only read it later,
+while the fresh trigger it fired is never replayed.
+
 In the caravan quest, each greeting has the same meaning with a different NPC key.
 Greeting Orla before Vey can leave the current objective unchanged.
 When the player catches up, the journal checks remembered greetings and credits Orla without another conversation.

@@ -358,8 +358,9 @@ fn spawn_ilo_camp_fixtures(commands: &mut Commands, areas: &Areas) {
         SessionEntity,
         Name::new("Ilo's count book"),
         ReadableNotice {
+            id: NoticeId::IloCountBook.id(),
             area: AreaId::NivalisBasin,
-            label: "Read the count book",
+            label: "Read the count book".into(),
             notice: NoticeId::IloCountBook,
         },
         Transform::from_translation(basin_point(areas, ILO_COUNT_BOOK_LOCAL)),

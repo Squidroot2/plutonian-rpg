@@ -400,7 +400,7 @@ impl Projection {
             .landmarks
             .iter()
             .filter(|landmark| landmark.area == area)
-            .flat_map(|landmark| landmark.kind.points().iter().copied())
+            .flat_map(|landmark| landmark.points_world(areas).filter_map(Result::ok))
             .chain(
                 locations
                     .locations
@@ -513,22 +513,38 @@ fn draw_sheet(
 ) {
     let size = projection.size;
     for landmark in locations.landmarks.iter().filter(|mark| mark.area == area) {
-        match &landmark.kind {
-            LandmarkKind::Beacon(point) => Glyph::Beacon.mark(sheet, projection.project(*point)),
-            LandmarkKind::Hatch(point) => Glyph::Hatch.mark(sheet, projection.project(*point)),
-            LandmarkKind::Escarpment(points) => {
-                for [start, end] in points.array_windows() {
-                    let a = projection.project(*start);
-                    let b = projection.project(*end);
-                    let delta = b - a;
-                    let size = Vec2::new(delta.length(), ESCARPMENT_WIDTH_PX);
-                    sheet.spawn((
-                        Glyph::Escarpment,
-                        absolute((a + b - size) / 2.0, size),
-                        UiTransform::from_rotation(Rot2::radians(delta.to_angle())),
-                        BackgroundColor(ESCARPMENT),
-                        Pickable::IGNORE,
-                    ));
+        match &landmark.geometry_local {
+            LandmarkKind::Beacon(_) => {
+                if let Some(Ok(point)) = landmark.points_world(areas).next() {
+                    Glyph::Beacon.mark(sheet, projection.project(point));
+                }
+            }
+            LandmarkKind::Hatch(_) => {
+                if let Some(Ok(point)) = landmark.points_world(areas).next() {
+                    Glyph::Hatch.mark(sheet, projection.project(point));
+                }
+            }
+            LandmarkKind::Escarpment(_) => {
+                let mut previous = None;
+                for point in landmark.points_world(areas) {
+                    let Ok(point) = point else {
+                        previous = None;
+                        continue;
+                    };
+                    if let Some(start) = previous {
+                        let a = projection.project(start);
+                        let b = projection.project(point);
+                        let delta = b - a;
+                        let size = Vec2::new(delta.length(), ESCARPMENT_WIDTH_PX);
+                        sheet.spawn((
+                            Glyph::Escarpment,
+                            absolute((a + b - size) / 2.0, size),
+                            UiTransform::from_rotation(Rot2::radians(delta.to_angle())),
+                            BackgroundColor(ESCARPMENT),
+                            Pickable::IGNORE,
+                        ));
+                    }
+                    previous = Some(point);
                 }
             }
         }
@@ -667,7 +683,7 @@ mod tests {
     use plutonian_game::{
         camera::orbit_forward,
         content::{
-            AreaTransition, ContentId, MouthObstruction, MouthVisual, TransitionEnd,
+            AreaTransition, ContentId, Landmark, MouthObstruction, MouthVisual, TransitionEnd,
             TransitionMouth, shift_area_origin, test_areas, test_locations,
         },
         interaction::pointer_click,
@@ -712,23 +728,79 @@ mod tests {
     }
 
     #[test]
-    fn map_bounds_and_pins_follow_a_translated_area_together() {
-        let relay = test_locations()
+    fn landmarks_pins_and_borders_follow_a_translated_outdoor_area_together() {
+        let locations = test_locations();
+        let abbey = AreaId::ClaraAbbey;
+        let nivalis = AreaId::NivalisBasin;
+        let abbey_pin = locations
             .locations
             .iter()
-            .find(|location| location.area == AreaId::OldRelay)
-            .expect("Relay location");
-        let pin = |areas: &Areas| {
-            let center = relay.position_world(areas).expect("center");
-            Projection::new(test_locations(), areas, AreaId::OldRelay, SHEET_SIZE).project(center)
-        };
+            .find(|location| location.area == abbey)
+            .expect("Abbey location");
+        let abbey_landmark = locations
+            .landmarks
+            .iter()
+            .find(|landmark| landmark.area == abbey)
+            .expect("Abbey landmark");
+        let nivalis_pin = locations
+            .locations
+            .iter()
+            .find(|location| location.area == nivalis)
+            .expect("Nivalis location");
+        let nivalis_landmark = locations
+            .landmarks
+            .iter()
+            .find(|landmark| landmark.area == nivalis)
+            .expect("Nivalis landmark");
+
+        // One pin, one landmark vertex and one border point of a sheet,
+        // projected under `areas`; an unresolved point fails the test.
+        let sheet_points =
+            |areas: &Areas, sheet: AreaId, pin: &LocationDefinition, landmark: &Landmark| {
+                let projection = Projection::new(locations, areas, sheet, SHEET_SIZE);
+                let pin = pin.position_world(areas).expect("pin center");
+                let vertex = landmark
+                    .points_world(areas)
+                    .next()
+                    .expect("landmark vertex")
+                    .expect("landmark vertex resolves");
+                let border = areas
+                    .sheet_borders(sheet)
+                    .next()
+                    .expect("sheet border")
+                    .position;
+                [pin, vertex, border].map(|point| projection.project(point))
+            };
+
+        let areas = test_areas();
         let mut shifted = test_areas();
-        shift_area_origin(
-            &mut shifted,
-            AreaId::OldRelay,
-            Vec3::new(500.0, 20.0, -300.0),
-        );
-        assert_eq!(pin(&shifted), pin(&test_areas()));
+        shift_area_origin(&mut shifted, abbey, Vec3::new(500.0, 20.0, -300.0));
+        // Translated sums round differently at the new magnitude, so sheet
+        // positions agree to a fraction of a pixel, not bit-exactly.
+        for (before, after) in sheet_points(&areas, abbey, abbey_pin, abbey_landmark)
+            .into_iter()
+            .zip(sheet_points(&shifted, abbey, abbey_pin, abbey_landmark))
+        {
+            assert!(
+                (before - after).length() < 0.1,
+                "{before} followed its translated Area to {after}"
+            );
+        }
+        // Moving the Abbey origin leaves another sheet's points where they were.
+        for (before, after) in sheet_points(&areas, nivalis, nivalis_pin, nivalis_landmark)
+            .into_iter()
+            .zip(sheet_points(
+                &shifted,
+                nivalis,
+                nivalis_pin,
+                nivalis_landmark,
+            ))
+        {
+            assert!(
+                (before - after).length() < 0.1,
+                "{before} stayed on its sheet at {after}"
+            );
+        }
     }
 
     /// The map page on its own, with a player and a laid-out sheet.
@@ -1060,7 +1132,7 @@ mod tests {
         let mut expected = [0; 3];
         for landmark in &app.world().resource::<Locations>().landmarks {
             if landmark.area == area {
-                match &landmark.kind {
+                match &landmark.geometry_local {
                     LandmarkKind::Beacon(_) => expected[0] += 1,
                     LandmarkKind::Hatch(_) => expected[1] += 1,
                     LandmarkKind::Escarpment(points) => expected[2] += points.len() - 1,

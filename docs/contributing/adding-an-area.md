@@ -53,16 +53,16 @@ with `AreaId` constants the catalog must supply.
    the interaction point `anchor_local` in the Area's local metres,
    and the `arrival_offset` from that point to where the player wakes.
    Saves store the `id`, so renaming one retires every save made there.
-   Beds, crafting stations, point lights, and generic portal mouths are
-   spawned from Area records by shared code.
+   Beds, crafting stations, point lights, readable notices,
+   and generic portal mouths are spawned from Area records by shared code.
    They need no Area-specific plugin or observer.
    A `readable_notices` record names a site `id` unique within its Area,
    a debug `name`, a `prompt`, the exact interaction point `anchor_local`,
    and the dialogue `notice` it shows.
-   These records are validated but not yet spawned,
-   so leave shipped lists empty.
+   Campaign builds spawn these from the record, with no Area-specific Rust.
+   Some existing rooms still spawn their notes from Rust until they are migrated.
    Add Rust only when the Area has a unique mechanic,
-   such as the Abbey's readable hunting note or the Ridge's stateful snare rig.
+   such as the Ridge's stateful snare rig.
    Keep those hooks keyed to the relevant `AreaId` constant.
    Terrain loading, navigation, default lighting, renewal, live records,
    map sheets, and fallback HUD labels follow the definition without new code.
@@ -70,9 +70,10 @@ with `AreaId` constants the catalog must supply.
    Locations, Landmarks and Regions in `data/locations/catalog.location.ron`,
    placements in `data/world/catalog.placement.ron`,
    and NPC homes in `data/npcs/catalog.npc.ron`.
-   Landmarks, Regions, placements and NPC homes use world-space positions;
-   Location discovery centers (`position_local`) and Area fixture records
-   use local metres and add the Area's `origin`.
+   Regions, placements and NPC homes use world-space positions;
+   Location discovery centers (`position_local`), Landmark geometry
+   (`geometry_local`), and Area fixture records use local metres and
+   add the Area's `origin`.
    See [placing content](world-placements.md) for the coordinate distinction.
    Renewal applies to every Area by key, so nothing per-Area is declared there.
 6. Place both landings on clear, level ground a few steps from each mouth,

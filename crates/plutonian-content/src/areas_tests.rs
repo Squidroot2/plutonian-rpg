@@ -831,6 +831,93 @@ fn landing_resolution_error_cases_name_context() {
 }
 
 #[test]
+fn world_to_local_and_projected_conversions_round_trip_and_reject_invalid_inputs() {
+    let mut areas = shipped();
+    let area = AreaId::OldRelay;
+    area_mut(&mut areas, area).origin = [100.0, -5.0, 200.0];
+
+    let local = [1.5, 2.5, -3.5];
+    let world = areas.local_to_world(area, local).expect("local converts");
+    assert_vec3_close(world, [101.5, -2.5, 196.5], "local_to_world");
+    let round_trip = areas
+        .world_to_local(area, world)
+        .expect("world converts back");
+    assert_vec3_close(round_trip, local, "world_to_local round trip");
+
+    // The second XZ component is Z (200.0), not Y (-5.0).
+    assert_eq!(
+        areas
+            .local_xz_to_world(area, [1.5, -3.5])
+            .expect("XZ converts"),
+        [101.5, 196.5]
+    );
+    assert_eq!(areas.local_y_to_world(area, 2.5).expect("Y converts"), -2.5);
+
+    let missing = AreaId::new("missing_area");
+    for (label, error) in [
+        (
+            "world_to_local missing Area",
+            areas.world_to_local(missing, [0.0, 0.0, 0.0]).map(|_| ()),
+        ),
+        (
+            "local_xz_to_world missing Area",
+            areas.local_xz_to_world(missing, [0.0, 0.0]).map(|_| ()),
+        ),
+        (
+            "local_y_to_world missing Area",
+            areas.local_y_to_world(missing, 0.0).map(|_| ()),
+        ),
+    ] {
+        let error = error.expect_err(label);
+        assert!(error.contains("missing_area"), "{label}: {error}");
+    }
+
+    for (label, error) in [
+        (
+            "world_to_local non-finite world",
+            areas.world_to_local(area, [f32::NAN, 0.0, 0.0]).map(|_| ()),
+        ),
+        (
+            "local_xz_to_world non-finite Z",
+            areas
+                .local_xz_to_world(area, [0.0, f32::INFINITY])
+                .map(|_| ()),
+        ),
+        (
+            "local_y_to_world non-finite Y",
+            areas.local_y_to_world(area, f32::NAN).map(|_| ()),
+        ),
+    ] {
+        let error = error.expect_err(label);
+        assert!(error.contains("old_relay"), "{label}: {error}");
+    }
+
+    area_mut(&mut areas, area).origin = [f32::NAN, 0.0, 0.0];
+    let error = areas
+        .world_to_local(area, [0.0, 0.0, 0.0])
+        .expect_err("non-finite origin fails");
+    assert!(error.contains("origin"), "{error}");
+
+    area_mut(&mut areas, area).origin = [-f32::MAX, 0.0, 0.0];
+    let error = areas
+        .world_to_local(area, [f32::MAX, 0.0, 0.0])
+        .expect_err("finite subtraction overflow fails");
+    assert!(error.contains("overflow"), "{error}");
+
+    area_mut(&mut areas, area).origin = [f32::MAX, 0.0, 0.0];
+    let error = areas
+        .local_xz_to_world(area, [f32::MAX, 0.0])
+        .expect_err("finite XZ addition overflow fails");
+    assert!(error.contains("overflow"), "{error}");
+
+    area_mut(&mut areas, area).origin = [0.0, f32::MAX, 0.0];
+    let error = areas
+        .local_y_to_world(area, f32::MAX)
+        .expect_err("finite Y addition overflow fails");
+    assert!(error.contains("overflow"), "{error}");
+}
+
+#[test]
 fn shipped_resolved_transitions_match_pre_migration_world_probes() {
     let areas = shipped();
     let expected: [(&str, AreaId, &str, AreaId, [f32; 3], f32); 10] = [

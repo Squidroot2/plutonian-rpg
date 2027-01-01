@@ -1,5 +1,9 @@
 use super::{
-    super::playing_game, FLATS_FLOOR, crossing::defeat, ilo_camp::ILO_CAMP_BED, waystones,
+    super::{RecordedTransitions, playing_game, record_quest_transitions},
+    FLATS_FLOOR,
+    crossing::defeat,
+    ilo_camp::ILO_CAMP_BED,
+    waystones,
 };
 use crate::{
     GameState,
@@ -18,8 +22,9 @@ use crate::{
     },
     interaction::{CorpseLoot, InteractionTarget, Nearby},
     inventory::{Inventory, Pickup},
+    npc_route::NpcRoute,
     player::{CharacterProgress, PLAYER_GROUND_OFFSET, PlayerWorldExt},
-    quest::{QuestJournal, QuestStatus, WAYSTONE_REPAIR},
+    quest::{QuestJournal, QuestStatus, QuestTransitionKind, WAYSTONE_REPAIR},
     save::{EncounterId, checkpoint_origin},
     world::AreaId,
 };
@@ -128,6 +133,24 @@ fn choose_topic(app: &mut App, approach: Vec3, topic: &str) {
         "expected topic {topic:?} to be offered at {approach}"
     );
     close_dialogue(app);
+}
+
+/// Whether the world rule has put Ilo on a route.
+fn ilo_has_rounds(app: &mut App) -> bool {
+    app.world_mut()
+        .query::<(&NpcId, Has<NpcRoute>)>()
+        .iter(app.world())
+        .find_map(|(&id, walking)| (id == NpcId::Ilo).then_some(walking))
+        .expect("Ilo spawns in Nivalis Basin")
+}
+
+/// The repair quest's lifecycle messages since the last call.
+fn take_repair_messages(app: &mut App) -> Vec<QuestTransitionKind> {
+    std::mem::take(&mut app.world_mut().resource_mut::<RecordedTransitions>().0)
+        .into_iter()
+        .filter(|message| message.quest_id == WAYSTONE_REPAIR)
+        .map(|message| message.kind)
+        .collect()
 }
 
 fn pull_spent_cell(app: &mut App, id: ContentId) {
@@ -285,9 +308,25 @@ fn save_and_reload_at_cot(app: &mut App) {
     load_session(app);
 }
 
+/// After a reload, talking to Ilo again finds the report gone and replays nothing.
+fn assert_report_cannot_replay(app: &mut App, batteries: u32) {
+    let xp_restored = player_xp(app);
+    assert!(!npc_offers_topic(app, ilo_approach(), "report_waystones"));
+    choose_topic(app, ilo_approach(), "who_he_is");
+    assert_eq!(player_xp(app), xp_restored);
+    assert_eq!(
+        app.world()
+            .actor_data::<Inventory>()
+            .count(ItemKind::Battery),
+        batteries
+    );
+    assert_eq!(take_repair_messages(app), []);
+}
+
 #[test]
 fn waystone_quest_full_road_loop_with_saves_at_each_objective() {
     let mut app = playing_game();
+    record_quest_transitions(&mut app);
     let reward_xp = waystone_quest_xp(&app);
     let nemi_spot = nemi_approach(app.world());
 
@@ -339,6 +378,10 @@ fn waystone_quest_full_road_loop_with_saves_at_each_objective() {
             .resource::<QuestJournal>()
             .status(WAYSTONE_REPAIR),
         Some(QuestStatus::Active)
+    );
+    assert_eq!(
+        take_repair_messages(&mut app),
+        [QuestTransitionKind::Started]
     );
 
     // Save and reload at the first objective: quest, recipe, and waystones stay in agreement.
@@ -409,6 +452,14 @@ fn waystone_quest_full_road_loop_with_saves_at_each_objective() {
             .knows(BATTERY_RECIPE_ID)
     );
     assert!(app.world().resource::<WaystoneRepairs>().all_lit());
+    // The same recorded progress offers the report and holds back the rounds.
+    assert!(!ilo_has_rounds(&mut app));
+    assert!(npc_offers_topic(
+        &mut app,
+        ilo_approach(),
+        "report_waystones"
+    ));
+    assert_eq!(take_repair_messages(&mut app), []);
 
     // Report back to Ilo, then confirm completion survives reload.
     let xp_before = player_xp(&app);
@@ -419,6 +470,15 @@ fn waystone_quest_full_road_loop_with_saves_at_each_objective() {
             .is_complete(WAYSTONE_REPAIR)
     );
     assert_eq!(player_xp(&app), xp_before + reward_xp);
+    assert!(ilo_has_rounds(&mut app));
+    assert_eq!(
+        take_repair_messages(&mut app),
+        [QuestTransitionKind::Completed]
+    );
+    let batteries = app
+        .world()
+        .actor_data::<Inventory>()
+        .count(ItemKind::Battery);
 
     save_and_reload_at_cot(&mut app);
     assert!(
@@ -432,6 +492,9 @@ fn waystone_quest_full_road_loop_with_saves_at_each_objective() {
             .knows(BATTERY_RECIPE_ID)
     );
     assert!(app.world().resource::<WaystoneRepairs>().all_lit());
+    assert!(ilo_has_rounds(&mut app));
+
+    assert_report_cannot_replay(&mut app, batteries);
 }
 
 #[test]
@@ -478,6 +541,7 @@ fn waystone_quest_partial_early_found_batteries_and_all_early_completion() {
     // Part 2: light every waystone before ever meeting Ilo -> immediate completion on first talk.
     {
         let mut app = playing_game();
+        record_quest_transitions(&mut app);
         let reward_xp = waystone_quest_xp(&app);
         let items = app.world().resource::<Items>().clone();
         assert!(
@@ -513,6 +577,12 @@ fn waystone_quest_partial_early_found_batteries_and_all_early_completion() {
                 .knows(BATTERY_RECIPE_ID)
         );
         assert_eq!(player_xp(&app), xp_before + reward_xp);
+        assert!(ilo_has_rounds(&mut app));
+        // Starting and completing in one outcome announces only completion.
+        assert_eq!(
+            take_repair_messages(&mut app),
+            [QuestTransitionKind::Completed]
+        );
         assert!(!npc_offers_topic(
             &mut app,
             ilo_approach(),

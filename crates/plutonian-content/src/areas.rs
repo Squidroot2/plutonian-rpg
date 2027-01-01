@@ -605,6 +605,45 @@ impl Areas {
             .ok_or_else(|| format!("Area {area}: local-to-world translation overflowed"))
     }
 
+    /// Translate a world-space metre coordinate into `area`'s local space by
+    /// subtracting its `origin` on all three axes (X, Y and Z).
+    pub fn world_to_local(&self, area: AreaId, world: [f32; 3]) -> Result<[f32; 3], String> {
+        let definition = self
+            .get(area)
+            .ok_or_else(|| format!("Area {area}: not defined"))?;
+        if !is_finite_array(definition.origin) {
+            return Err(format!("Area {area}: invalid origin"));
+        }
+        if !is_finite_array(world) {
+            return Err(format!("Area {area}: invalid world coordinate"));
+        }
+        let local = [
+            world[0] - definition.origin[0],
+            world[1] - definition.origin[1],
+            world[2] - definition.origin[2],
+        ];
+        is_finite_array(local)
+            .then_some(local)
+            .ok_or_else(|| format!("Area {area}: world-to-local translation overflowed"))
+    }
+
+    /// Translate an Area-local horizontal coordinate into world space.
+    /// Only X and Z are translated, by `area`'s `origin[0]` and `origin[2]`
+    /// respectively; the second component is Z. Y is not translated: it is
+    /// projected to zero for the checked XYZ conversion and not returned.
+    pub fn local_xz_to_world(&self, area: AreaId, local_xz: [f32; 2]) -> Result<[f32; 2], String> {
+        let world = self.local_to_world(area, [local_xz[0], 0.0, local_xz[1]])?;
+        Ok([world[0], world[2]])
+    }
+
+    /// Translate an Area-local height into world space. Only Y is translated,
+    /// by `area`'s `origin[1]`; X and Z are projected to zero for the checked
+    /// XYZ conversion and not returned.
+    pub fn local_y_to_world(&self, area: AreaId, local_y: f32) -> Result<f32, String> {
+        let world = self.local_to_world(area, [0.0, local_y, 0.0])?;
+        Ok(world[1])
+    }
+
     /// The ways from `area` to neighbors that have their own map sheet.
     /// Mouth fixtures live in Rust, so each border sits where the way back
     /// lands, a few steps from the mouth.

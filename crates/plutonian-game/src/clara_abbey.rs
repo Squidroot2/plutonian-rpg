@@ -226,8 +226,9 @@ fn spawn_high_ice(
             SessionEntity,
             Name::new("Fellow Hollis field note"),
             crate::interaction::ReadableNotice {
+                id: notice.id(),
                 area: AreaId::ClaraAbbey,
-                label,
+                label: label.into(),
                 notice,
             },
             Transform::from_translation(crate::content::world_point(
@@ -241,8 +242,9 @@ fn spawn_high_ice(
         SessionEntity,
         Name::new("Clan hunting note"),
         crate::interaction::ReadableNotice {
+            id: crate::dialogue::NoticeId::ClanHuntingNote.id(),
             area: AreaId::ClaraAbbey,
-            label: "Read the hunting note",
+            label: "Read the hunting note".into(),
             notice: crate::dialogue::NoticeId::ClanHuntingNote,
         },
         Transform::from_translation(crate::content::world_point(
