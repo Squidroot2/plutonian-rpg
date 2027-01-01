@@ -608,7 +608,7 @@ fn sync_lighting(
     }
     let region_id = world.locations.as_deref().and_then(|locations| {
         region_cache
-            .region_at(locations, player.area, pose.translation)
+            .region_at(areas, locations, player.area, pose.translation)
             .map(|region| region.id)
     });
     let inn_location = world.locations.as_deref().and_then(|locations| {

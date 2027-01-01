@@ -632,6 +632,7 @@ fn clear_bed(mut bed: ResMut<ActiveBed>) {
 fn sync_rest_tip(
     state: Res<State<GameState>>,
     journal: Option<Res<QuestJournal>>,
+    areas: Option<Res<plutonian_game::content::Areas>>,
     locations: Option<Res<Locations>>,
     player: Query<(&Player, &Transform), Without<plutonian_game::combat::Dead>>,
     tips: Option<ResMut<TutorialTips>>,
@@ -652,11 +653,13 @@ fn sync_rest_tip(
     if *state.get() != GameState::Playing {
         return;
     }
-    let (Some(locations), Ok((player, transform))) = (locations.as_deref(), player.single()) else {
+    let (Some(areas), Some(locations), Ok((player, transform))) =
+        (areas.as_deref(), locations.as_deref(), player.single())
+    else {
         return;
     };
     let in_nivalis = region_cache
-        .region_at(locations, player.area, transform.translation)
+        .region_at(areas, locations, player.area, transform.translation)
         .is_some_and(|region| region.id == NIVALIS_REGION);
     if in_nivalis {
         if tips.is_enabled()
