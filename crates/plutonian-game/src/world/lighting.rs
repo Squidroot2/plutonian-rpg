@@ -393,8 +393,12 @@ pub fn inn_doorway_mix(position: Vec3, doorway: Vec3, inward_xz: Vec2) -> f32 {
 /// Nivalis Basin's region and inn rules (unique behavior that stays in
 /// Rust), shelter exposure, and Crossing Inn location/fixture proximity.
 /// An Area with no special rules uses its catalog default profile, or its
-/// sheltered profile under a roof.
+/// sheltered profile under a roof. `position` is world space; the Sawjaw
+/// vault rectangle alone is Basin-local and is checked against the local
+/// position resolved through `areas`, while region lookup, inn fixture
+/// distances and doorway blending keep their existing frames.
 pub(crate) fn resolve_lighting_profile(
+    areas: &crate::content::Areas,
     definition: &crate::content::AreaDefinition,
     position: Vec3,
     sky_exposed: bool,
@@ -424,7 +428,8 @@ pub(crate) fn resolve_lighting_profile(
         }
         if !sky_exposed
             && region_id == Some(FLATS_REGION_ID)
-            && SAWJAW_VAULT.contains(position.xz())
+            && crate::content::basin_local(areas, position)
+                .is_some_and(|local| SAWJAW_VAULT.contains(local.xz()))
         {
             return LightingProfileId::SawjawCave;
         }
@@ -626,6 +631,7 @@ fn sync_lighting(
         .flatten();
 
     let target_profile = resolve_lighting_profile(
+        areas,
         areas.expect(player.area),
         pose.translation,
         sky_exposed,
@@ -1003,6 +1009,43 @@ mod tests {
         assert_profile_cases(&cases);
     }
 
+    #[test]
+    fn sawjaw_cave_uses_basin_local_position_with_shifted_origin() {
+        let delta = Vec3::new(100.0, 20.0, -50.0);
+        let mut shifted = crate::content::test_areas();
+        crate::content::shift_area_origin(&mut shifted, AreaId::NivalisBasin, delta);
+        let cave_local = Vec3::new(-18.0, -1.46, 200.0);
+        let cave_world = crate::content::world_point(&shifted, AreaId::NivalisBasin, cave_local);
+        let flats = Some(ContentId::new("listening_flats"));
+        let resolve = |areas: &crate::content::Areas, world: Vec3, layout| {
+            resolve_lighting_profile(
+                areas,
+                areas.expect(AreaId::NivalisBasin),
+                world,
+                false,
+                layout,
+                flats,
+                None,
+                None,
+            )
+        };
+        assert_eq!(
+            resolve(&shifted, cave_world, WorldLayout::Campaign),
+            LightingProfileId::SawjawCave,
+            "the same sheltered cave point keeps its profile when shifted"
+        );
+        assert_eq!(
+            resolve(&shifted, cave_local, WorldLayout::Campaign),
+            LightingProfileId::SurfaceCavern,
+            "the unshifted coordinates are outside the vault once shifted"
+        );
+        assert_eq!(
+            resolve(&shifted, cave_world, WorldLayout::SmokeArena),
+            LightingProfileId::SmokeArena,
+            "the SmokeArena override is unchanged"
+        );
+    }
+
     type ProfileCase = (
         &'static str,
         AreaId,
@@ -1020,6 +1063,7 @@ mod tests {
         for &(name, area, pos, sky_exposed, layout, region, inn_loc, fixture, expected) in cases {
             assert_eq!(
                 resolve_lighting_profile(
+                    &areas,
                     areas.expect(area),
                     pos,
                     sky_exposed,

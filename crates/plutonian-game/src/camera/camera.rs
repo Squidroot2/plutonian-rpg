@@ -414,6 +414,7 @@ pub fn world_camera() -> (Camera3d, Bloom, DistanceFog, ContactShadows) {
 }
 fn look(
     player: Query<(&Player, &Transform)>,
+    areas: Option<Res<crate::content::Areas>>,
     motion: Res<AccumulatedMouseMotion>,
     scroll: Res<AccumulatedMouseScroll>,
     sensitivity: Res<MouseSensitivity>,
@@ -430,9 +431,16 @@ fn look(
     }
     let turn = motion.delta * LOOK_RADIANS_PER_MOTION * sensitivity.0;
     orbit.yaw -= turn.x;
+    // The valley limits are Basin-local; resolve the player's world
+    // position once at this boundary before testing them. Without the
+    // catalog the valley pitch clamp is inactive; no shipped flow runs
+    // `look` before `Areas` loads at boot.
     let in_valley = player.single().is_ok_and(|(player, pose)| {
         player.area == crate::world::AreaId::NivalisBasin
-            && crate::crossing::in_valley(pose.translation)
+            && areas
+                .as_deref()
+                .and_then(|areas| crate::content::basin_local(areas, pose.translation))
+                .is_some_and(crate::crossing::in_valley_local)
     });
     orbit.pitch = adjusted_pitch(orbit.pitch, turn.y, in_valley);
     orbit.distance = (orbit.distance - scroll.delta.y * 0.4).clamp(2.0, 8.0);
@@ -760,6 +768,47 @@ mod tests {
         assert_eq!(adjusted_pitch(lower, -0.1, false), lower);
         let level = adjusted_pitch(lower, -lower, false);
         assert_eq!(adjusted_pitch(level, high, false), MIN_PITCH_RAD);
+    }
+
+    #[test]
+    fn valley_pitch_eligibility_uses_basin_local_frame() {
+        let delta = Vec3::new(500.0, 20.0, -300.0);
+        let mut areas = crate::content::test_areas();
+        crate::content::shift_area_origin(&mut areas, crate::world::AreaId::NivalisBasin, delta);
+        let pitch_at = |areas: crate::content::Areas, world: Vec3| {
+            let mut app = App::new();
+            app.insert_resource(AccumulatedMouseMotion {
+                delta: Vec2::new(0.0, -10_000.0),
+            })
+            .insert_resource(AccumulatedMouseScroll {
+                delta: Vec2::ZERO,
+                ..default()
+            })
+            .insert_resource(MouseSensitivity(1.0))
+            .insert_resource(Dialogue::default())
+            .insert_resource(ButtonInput::<KeyCode>::default())
+            .insert_resource(areas)
+            .init_resource::<Orbit>()
+            .add_systems(Update, look);
+            let mut player = Player::default();
+            player.area = crate::world::AreaId::NivalisBasin;
+            app.world_mut()
+                .spawn((player, Transform::from_translation(world)));
+            app.update();
+            app.world().resource::<Orbit>().pitch
+        };
+        // Basin-local valley point, carried to world by the shifted origin.
+        let valley_local = Vec3::new(-100.0, 0.0, 0.0);
+        assert_eq!(
+            pitch_at(areas.clone(), valley_local + delta),
+            VALLEY_MIN_PITCH_RAD,
+            "the shifted valley point keeps valley pitch eligibility"
+        );
+        assert_eq!(
+            pitch_at(areas, valley_local),
+            MIN_PITCH_RAD,
+            "the unshifted coordinates are outside the valley once shifted"
+        );
     }
 
     /// Run one frame of `look` with the same raw motion and scroll.

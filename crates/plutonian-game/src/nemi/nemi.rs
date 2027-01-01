@@ -147,12 +147,7 @@ fn initiate_opening_greeting(
     // obstruction checks below stay in world space.
     let Some(local_pos) = areas
         .as_deref()
-        .and_then(|areas| {
-            areas
-                .world_to_local(AreaId::NivalisBasin, player_pos.to_array())
-                .ok()
-        })
-        .map(Vec3::from_array)
+        .and_then(|areas| crate::content::basin_local(areas, player_pos))
     else {
         return;
     };

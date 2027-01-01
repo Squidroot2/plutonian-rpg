@@ -1,4 +1,4 @@
-pub(crate) use super::overlook::in_valley;
+pub(crate) use super::overlook::in_valley_local;
 use super::{caravan, village};
 #[allow(
     unused_imports,

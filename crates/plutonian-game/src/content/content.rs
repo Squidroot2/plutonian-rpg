@@ -355,6 +355,17 @@ pub fn world_point(areas: &Areas, area: AreaId, local: Vec3) -> Vec3 {
     Vec3::new(x, y, z)
 }
 
+/// Resolve a world point to Nivalis-Basin-local metres through the checked
+/// inverse of [`world_point`]. Returns `None` when the conversion fails
+/// (missing or invalid Area, non-finite input, or overflow); callers at a
+/// Basin query boundary treat that as outside every local region.
+pub fn basin_local(areas: &Areas, world: Vec3) -> Option<Vec3> {
+    areas
+        .world_to_local(AreaId::NivalisBasin, world.to_array())
+        .ok()
+        .map(Vec3::from_array)
+}
+
 /// Test-only: move `area`'s catalog origin by `delta` so tests can prove
 /// interior fixtures resolve through the supplied catalog, not a constant.
 #[cfg(any(test, feature = "test-support"))]
