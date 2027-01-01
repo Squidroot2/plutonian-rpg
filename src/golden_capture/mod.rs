@@ -1,6 +1,7 @@
 //! Scripted headless golden-save capture scenarios.
 
 mod after_inn_cellar;
+mod campaign;
 mod golden_capture;
 mod worm_nest;
 

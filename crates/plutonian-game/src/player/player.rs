@@ -1169,10 +1169,7 @@ mod tests {
         assert_eq!(stamina(&app, player), spent);
         assert_eq!(
             transform(&app, player).translation,
-            WorldLayout::SmokeArena.spawn_point(
-                &crate::content::test_areas(),
-                crate::world::WorldSite::Start
-            )
+            crate::world::WorldSite::Start.arena()
         );
         let dodge = app
             .world()

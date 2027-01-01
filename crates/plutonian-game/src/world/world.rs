@@ -66,7 +66,7 @@ impl WorldSite {
     }
 
     /// The arena point. The arena has no catalog Area, so this is world space.
-    const fn arena(self) -> Vec3 {
+    pub const fn arena(self) -> Vec3 {
         match self {
             Self::Start => Vec3::new(0.0, PLAYER_GROUND_OFFSET, 0.0),
             Self::Keeper => Vec3::new(-4.0, 0.0, 5.0),

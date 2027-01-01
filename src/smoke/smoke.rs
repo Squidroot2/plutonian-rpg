@@ -971,7 +971,6 @@ fn drive(
         (Without<Player>, Or<(With<Target>, With<Speaker>)>),
     >,
     beacon: Query<&PointLight, With<Beacon>>,
-    (layout, areas): (Res<WorldLayout>, Res<crate::content::Areas>),
     (captures, preview_views, power_slots, consumable_slots, consumable_counts): (
         Query<(), With<Screenshot>>,
         PreviewViews,
@@ -1098,7 +1097,7 @@ fn drive(
             menu,
             targets,
             beacon,
-            layout.spawn_point(&areas, WorldSite::Start),
+            WorldSite::Start.arena(),
             captures,
             orbit,
             keys,

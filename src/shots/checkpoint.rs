@@ -47,20 +47,21 @@ pub(super) struct CheckpointLoader<'w> {
 }
 
 impl CheckpointLoader<'_> {
-    pub(super) fn load(&mut self) -> Result<(), String> {
+    /// Returns the loaded entry's header day, `None` when the header was unreadable.
+    pub(super) fn load(&mut self) -> Result<Option<u32>, String> {
         self.slot.refresh();
         let index = self
             .slot
             .entries
             .iter()
             .position(|entry| entry.path.ends_with(CHECKPOINT_FILE));
-        let loaded = index.is_some_and(|index| {
+        let loaded = index.filter(|&index| {
             self.slot
                 .load_into(index, &mut self.run, self.catalogs.save_catalogs())
         });
-        if loaded {
+        if let Some(index) = loaded {
             self.next.set(GameState::Loading);
-            Ok(())
+            Ok(self.slot.entries[index].day)
         } else {
             Err(self
                 .slot
@@ -86,7 +87,7 @@ pub(super) fn load_from_title(
         return;
     }
     match loader.load() {
-        Ok(()) => *step = ShotStep::WaitPlaying,
+        Ok(_) => *step = ShotStep::WaitPlaying,
         Err(error) => fail(
             &mut exit,
             format_args!("Could not load {}: {error}", fixture.0.display()),
