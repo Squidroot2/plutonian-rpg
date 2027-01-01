@@ -432,20 +432,15 @@ fn look(
     let turn = motion.delta * LOOK_RADIANS_PER_MOTION * sensitivity.0;
     orbit.yaw -= turn.x;
     // The valley limits are Basin-local; resolve the player's world
-    // position once at this boundary before testing them.
+    // position once at this boundary before testing them. Without the
+    // catalog the valley pitch clamp is inactive; no shipped flow runs
+    // `look` before `Areas` loads at boot.
     let in_valley = player.single().is_ok_and(|(player, pose)| {
         player.area == crate::world::AreaId::NivalisBasin
             && areas
                 .as_deref()
-                .and_then(|areas| {
-                    areas
-                        .world_to_local(
-                            crate::world::AreaId::NivalisBasin,
-                            pose.translation.to_array(),
-                        )
-                        .ok()
-                })
-                .is_some_and(|local| crate::crossing::in_valley_local(Vec3::from_array(local)))
+                .and_then(|areas| crate::content::basin_local(areas, pose.translation))
+                .is_some_and(crate::crossing::in_valley_local)
     });
     orbit.pitch = adjusted_pitch(orbit.pitch, turn.y, in_valley);
     orbit.distance = (orbit.distance - scroll.delta.y * 0.4).clamp(2.0, 8.0);

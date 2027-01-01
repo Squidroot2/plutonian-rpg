@@ -313,12 +313,7 @@ fn credit_footing_drill(
     let basin_local = if *layout == WorldLayout::Campaign && player.area == AreaId::NivalisBasin {
         areas
             .as_deref()
-            .and_then(|areas| {
-                areas
-                    .world_to_local(AreaId::NivalisBasin, transform.translation.to_array())
-                    .ok()
-            })
-            .map(Vec3::from_array)
+            .and_then(|areas| crate::content::basin_local(areas, transform.translation))
     } else {
         None
     };

@@ -275,14 +275,11 @@ fn award_experience(
         // and radii below stay in world space.
         let basin_local = (controller.area == AreaId::NivalisBasin)
             .then(|| {
-                areas.as_deref().and_then(|areas| {
-                    areas
-                        .world_to_local(AreaId::NivalisBasin, transform.translation.to_array())
-                        .ok()
-                })
+                areas
+                    .as_deref()
+                    .and_then(|areas| crate::content::basin_local(areas, transform.translation))
             })
-            .flatten()
-            .map(Vec3::from_array);
+            .flatten();
         for location in &locations.locations {
             let Some(center) = areas
                 .as_deref()

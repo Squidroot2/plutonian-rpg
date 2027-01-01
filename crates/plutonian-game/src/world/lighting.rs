@@ -428,10 +428,8 @@ pub(crate) fn resolve_lighting_profile(
         }
         if !sky_exposed
             && region_id == Some(FLATS_REGION_ID)
-            && areas
-                .world_to_local(AreaId::NivalisBasin, position.to_array())
-                .ok()
-                .is_some_and(|local| SAWJAW_VAULT.contains(Vec2::new(local[0], local[2])))
+            && crate::content::basin_local(areas, position)
+                .is_some_and(|local| SAWJAW_VAULT.contains(local.xz()))
         {
             return LightingProfileId::SawjawCave;
         }

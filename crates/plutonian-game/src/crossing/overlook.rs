@@ -4,7 +4,7 @@ use crate::{
     GameState,
     camera::{FollowCamera, Orbit},
     combat::Dead,
-    content::{Areas, NpcId, Npcs},
+    content::{Areas, NpcId, Npcs, basin_local},
     dialogue::{Dialogue, DialogueCatalog, Speaker},
     enemy::{GroundMovement, clear_path},
     experience::ExperienceUpdates,
@@ -102,14 +102,6 @@ fn spawn_light(
         },
         Visibility::Hidden,
     ));
-}
-
-/// Resolve a world point to Basin-local metres through the checked inverse.
-fn basin_local(areas: &Areas, world: Vec3) -> Option<Vec3> {
-    areas
-        .world_to_local(AreaId::NivalisBasin, world.to_array())
-        .ok()
-        .map(Vec3::from_array)
 }
 
 /// Whether a Basin-local point lies in the valley below the overlook.
