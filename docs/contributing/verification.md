@@ -23,6 +23,7 @@ cargo run --locked --features sim --bin plutonian-sim                 # Headless
 ruff check scripts/                                                 # Python lint, including Blender scripts
 ruff format --check scripts/                                        # Python formatting, including Blender scripts
 python3 -m unittest discover -s scripts/release -p 'test_*.py'      # Release policy and preparation tests
+python3 -m unittest discover -s scripts/saves -p 'test_*.py'        # Golden-save recapture tests
 python3 -m unittest discover -s scripts -p 'test_residency_bench.py' # Residency replay tests
 pyright                                                             # Non-Blender Python type check (needs jsonschema)
 pwsh -NoProfile -Command '$files = @(git ls-files -- "scripts/*.ps1"); $f = @(foreach ($p in $files) { Invoke-ScriptAnalyzer -Path $p -Settings ./PSScriptAnalyzerSettings.psd1 }); if ($f.Count -gt 0) { $f | Format-List ScriptName, Line, RuleName, Severity, Message; exit 1 }'

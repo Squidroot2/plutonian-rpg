@@ -16,6 +16,14 @@ or perform the steps directly:
    and `python3 scripts/saves/check_save_schema.py --binary target/debug/plutonian-save`,
    which also confirms `tests/fixtures/` holds only `inspector.json`.
 
+This is a version-only edit plus any hand-written fields.
+It is not a recapture:
+`python3 scripts/saves/golden_saves.py --recapture-all` replays every scenario
+and rewrites the golden fixtures from the current simulation,
+so use it only when you intend to change what the fixtures contain,
+and [review the diff](golden_saves.md#review-the-diff).
+`tests/fixtures/inspector.json` has no runner and is always edited by hand.
+
 The version-rejection tests generate a current-version save
 and change its header to the previous version.
 
