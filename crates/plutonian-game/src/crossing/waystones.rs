@@ -7,19 +7,10 @@ use crate::{
     quest::{QuestAction, QuestJournal},
 };
 use bevy::prelude::*;
+use plutonian_asset_contracts::crossing::{
+    DEAD_GLASS_PREFIX, REPAIRABLE_WAYSTONES, SPENT_CELL_PREFIX,
+};
 use std::collections::BTreeMap;
-
-/// Every waystone that starts dead. Saves and the Listening Flats model both
-/// use these IDs; `ROAD_WAYSTONES` in `scripts/blender/crossing.py` places them.
-pub const REPAIRABLE_WAYSTONES: [ContentId; 4] = [
-    ContentId::new("waystone_first_basin"),
-    ContentId::new("waystone_past_cave"),
-    ContentId::new("waystone_west_bend"),
-    ContentId::new("waystone_inn_bend"),
-];
-/// Model nodes for a dead waystone's parts are named by prefix, then ID.
-pub const DEAD_GLASS_PREFIX: &str = "Dead waystone glass ";
-pub const SPENT_CELL_PREFIX: &str = "Spent cell ";
 
 const SPENT_CELL_SCRAP: u32 = 1;
 /// Aim just above the glass so the pillar below never blocks the sightline.
