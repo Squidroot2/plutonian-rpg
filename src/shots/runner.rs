@@ -3,8 +3,8 @@
 use super::{
     FRAME_STEP, OutputDir, ShotStep, arbitrary, checkpoint,
     cli::{self, ShotOptions},
-    creation,
-    shots::{drive_title, watchdog},
+    shots::watchdog,
+    startup,
 };
 use crate::{
     CombatAudio, GameState, add_desktop_rendering, add_game_plugins,
@@ -22,12 +22,7 @@ use bevy::{
     window::{WindowMode, WindowResizeConstraints},
     winit::WinitSettings,
 };
-use std::{
-    ffi::OsString,
-    fs,
-    path::{Path, PathBuf},
-    time::Instant,
-};
+use std::{ffi::OsString, fs, path::Path, time::Instant};
 
 const SHOT_WIDTH: u32 = 1280;
 const SHOT_HEIGHT: u32 = 800;
@@ -36,8 +31,10 @@ const SHOT_HEIGHT: u32 = 800;
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum DriverSystems {
     /// `PreUpdate` input while Playing, ahead of player and pause input.
+    /// Like the next two sets, it waits until startup hands off and play is reached.
     PlayingInput,
-    /// `PreUpdate` input ahead of pause input, which keeps running outside Playing.
+    /// `PreUpdate` input ahead of pause input.
+    /// Once play is reached, it keeps running outside Playing.
     AnyStateInput,
     /// `PostUpdate` while Playing, for captures of what the frame produced.
     PlayingCapture,
@@ -98,7 +95,8 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
     if launch.continuous_updates || uncapped {
         app.insert_resource(WinitSettings::continuous());
     }
-    let _checkpoint = stage_checkpoint(&mut app, launch.fixture.map(|fixture| fixture()), save)?;
+    let fixture = launch.fixture.map(|fixture| fixture());
+    let _checkpoint = stage_checkpoint(&app, fixture.as_deref().or(save.as_deref()))?;
     app.add_plugins(DesktopInputPlugin)
         .insert_resource(OutputDir(out_dir))
         .insert_resource(arbitrary::ArbitraryViews(views))
@@ -108,16 +106,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
         .init_resource::<ShotStep>()
         .add_systems(Update, watchdog);
     configure_driver_sets(&mut app);
-    // Every suite starts through the title and character creation.
-    app.add_systems(
-        PreUpdate,
-        (
-            drive_title.run_if(not(resource_exists::<checkpoint::StartFromCheckpoint>)),
-            creation::drive,
-        )
-            .chain()
-            .in_set(DriverSystems::TitleInput),
-    );
+    startup::install(&mut app, launch.entry, save);
     (suite.install)(&mut app);
 
     Ok(app.run())
@@ -131,10 +120,12 @@ fn configure_driver_sets(app: &mut App) {
                 .after(InputSystems)
                 .before(crate::player::input)
                 .before(crate::pause::PauseInputSystems)
-                .run_if(in_state(GameState::Playing)),
+                .run_if(in_state(GameState::Playing))
+                .run_if(startup::play_reached),
             DriverSystems::AnyStateInput
                 .after(InputSystems)
-                .before(crate::pause::PauseInputSystems),
+                .before(crate::pause::PauseInputSystems)
+                .run_if(startup::play_reached),
             DriverSystems::TitleInput
                 .after(InputSystems)
                 .before(TitleInput)
@@ -143,7 +134,9 @@ fn configure_driver_sets(app: &mut App) {
     )
     .configure_sets(
         PostUpdate,
-        DriverSystems::PlayingCapture.run_if(in_state(GameState::Playing)),
+        DriverSystems::PlayingCapture
+            .run_if(in_state(GameState::Playing))
+            .run_if(startup::play_reached),
     );
 }
 
@@ -173,24 +166,13 @@ fn capture_window(resizable_window: bool, uncapped: bool) -> Window {
     }
 }
 
-/// Stages the fixture a run loads, and arranges for a `--view` run to start from it.
-/// A suite's own `fixture` is only staged; its driver decides when to load it.
+/// Stages the fixture a run loads: a suite's own, or the `--save` one.
+/// Loading it belongs to startup or the suite's driver.
 fn stage_checkpoint(
-    app: &mut App,
-    fixture: Option<PathBuf>,
-    save: Option<PathBuf>,
+    app: &App,
+    fixture: Option<&Path>,
 ) -> Result<Option<checkpoint::CheckpointFile>, String> {
-    let staged = fixture
-        .as_deref()
-        .or(save.as_deref())
-        .map(|fixture: &Path| checkpoint::stage(app.world().resource::<SaveSlot>(), fixture))
-        .transpose()?;
-    if let Some(save) = save {
-        app.insert_resource(checkpoint::StartFromCheckpoint(save))
-            .add_systems(
-                PreUpdate,
-                checkpoint::load_from_title.run_if(in_state(GameState::Title)),
-            );
-    }
-    Ok(staged)
+    fixture
+        .map(|fixture| checkpoint::stage(app.world().resource::<SaveSlot>(), fixture))
+        .transpose()
 }

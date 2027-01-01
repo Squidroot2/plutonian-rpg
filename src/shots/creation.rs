@@ -6,7 +6,10 @@
 //! to an ultrawide and a narrow shape to check that the layout holds, then
 //! exits. The documentation suite confirms the look and goes on to name
 //! entry.
-use super::{OutputDir, SETTLE_FRAMES, ShotStep, ShotSuite, capture_to, fail};
+use super::{
+    OutputDir, SETTLE_FRAMES, capture_to, fail,
+    startup::{Entry, Progress, Startup},
+};
 use crate::{
     content::SurfaceRole,
     loading::PendingScene,
@@ -70,8 +73,7 @@ impl Step {
 
 #[derive(SystemParam)]
 pub(super) struct CreationDrive<'w, 's> {
-    step: ResMut<'w, ShotStep>,
-    suite: Res<'w, ShotSuite>,
+    startup: ResMut<'w, Startup>,
     out_dir: Res<'w, OutputDir>,
     creation: ResMut<'w, CharacterCreation>,
     keys: ResMut<'w, ButtonInput<KeyCode>>,
@@ -101,7 +103,7 @@ impl CreationDrive<'_, '_> {
 }
 
 pub(super) fn drive(mut drive: CreationDrive) {
-    let ShotStep::Creation(step) = *drive.step else {
+    let Progress::Creation(step) = drive.startup.progress else {
         return;
     };
     let next = match step {
@@ -111,7 +113,7 @@ pub(super) fn drive(mut drive: CreationDrive) {
                 drive
                     .creation
                     .request(CreationAction::Press(CreationButton::Confirm));
-                *drive.step = ShotStep::OpenNameEntry;
+                drive.startup.progress = Progress::OpenNameEntry;
             }
             return;
         }
@@ -147,11 +149,11 @@ pub(super) fn drive(mut drive: CreationDrive) {
                 return;
             }
             let next = shape + 1;
-            if *drive.suite != ShotSuite::Creation {
+            if drive.startup.entry != Entry::CreationOnly {
                 drive
                     .creation
                     .request(CreationAction::Press(CreationButton::Confirm));
-                *drive.step = ShotStep::OpenNameEntry;
+                drive.startup.progress = Progress::OpenNameEntry;
                 return;
             }
             let Some(&(size, _)) = SHAPES.get(next) else {
@@ -191,5 +193,5 @@ pub(super) fn drive(mut drive: CreationDrive) {
             }
         }
     };
-    *drive.step = ShotStep::Creation(next);
+    drive.startup.progress = Progress::Creation(next);
 }

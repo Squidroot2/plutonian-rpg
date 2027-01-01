@@ -4,7 +4,7 @@
 use super::{
     ShotSuite, arbitrary, bombs, cast, crafting, dialogue, inn_cellar, map, orbit, outdoor_area,
     power_cavern, quest_hud, relay, roster, runner::DriverSystems, settings, shots,
-    sleep_allocation, worm_nest,
+    sleep_allocation, startup::Entry, worm_nest,
 };
 use bevy::prelude::*;
 use std::path::PathBuf;
@@ -15,7 +15,7 @@ pub(super) struct Descriptor {
     /// The exact argument that selects the suite; `None` for the default.
     pub(super) flag: Option<&'static str>,
     pub(super) description: &'static str,
-    /// Read by the shared title, creation, roster and outdoor drivers.
+    /// The suite's identity, which the roster and outdoor drivers also read.
     pub(super) key: ShotSuite,
     /// Adds the suite's own driver; only the selected suite's is called.
     pub(super) install: fn(&mut App),
@@ -32,6 +32,8 @@ impl PartialEq for Descriptor {
 /// How a suite's app differs from a normal capture run.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Launch {
+    /// How the run gets past the title screen.
+    pub(super) entry: Entry,
     /// Keep updating while the window is unfocused, for timed effects.
     pub(super) continuous_updates: bool,
     pub(super) show_fps: bool,
@@ -43,6 +45,7 @@ pub(super) struct Launch {
 
 impl Launch {
     const NORMAL: Self = Self {
+        entry: Entry::NewGame,
         continuous_updates: false,
         show_fps: false,
         resizable_window: false,
@@ -102,7 +105,10 @@ pub(super) static DOCUMENTATION: Descriptor = Descriptor {
             shots::drive_world.in_set(DriverSystems::PlayingInput),
         );
     },
-    launch: Launch::SHOW_FPS,
+    launch: Launch {
+        entry: Entry::Documentation,
+        ..Launch::SHOW_FPS
+    },
 };
 
 /// Caller-specified views, selected by `--view`.
@@ -147,7 +153,10 @@ pub(super) static NAMED: &[Descriptor] = &[
         },
         "Capture Crystal Bolt from windup to flight in Nivalis (cast-before-release.png, cast-release.png, cast-in-flight.png), then every outward Power on the unlit Flats (cast-dim-<power>.png).",
     )
-    .launched(Launch::CONTINUOUS),
+    .launched(Launch {
+        entry: Entry::MysticNewGame,
+        ..Launch::CONTINUOUS
+    }),
     named(
         "--bombs",
         ShotSuite::Bombs,
@@ -179,6 +188,7 @@ pub(super) static NAMED: &[Descriptor] = &[
         "Capture the character creation screen at 1280x800 and at ultrawide (1400x600) and narrow (560x800) window shapes.",
     )
     .launched(Launch {
+        entry: Entry::CreationOnly,
         resizable_window: true,
         ..Launch::NORMAL
     }),
@@ -272,11 +282,13 @@ pub(super) static NAMED: &[Descriptor] = &[
     named(
         "--settings",
         ShotSuite::Settings,
-        |app| {
-            app.add_systems(PreUpdate, settings::drive.in_set(DriverSystems::TitleInput));
-        },
+        settings::install,
         "Capture every Settings page at normal (1280x800) and compact (640x704) panel sizes, plus the last Keybinds row and the Restore defaults confirmation prompt.",
-    ),
+    )
+    .launched(Launch {
+        entry: Entry::SettingsOnly,
+        ..Launch::NORMAL
+    }),
     named(
         "--dialogue",
         ShotSuite::Dialogue,

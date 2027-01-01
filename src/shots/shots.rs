@@ -1,7 +1,7 @@
 use super::{
     COURTYARD_LOOK_TARGET, COURTYARD_SPOT, NEMI_APPROACH_SPOT, OutputDir, arbitrary, bombs,
-    capture_to, cast, crafting, creation, dialogue, fail, inn_cellar, map, orbit, outdoor_area,
-    place_player, power_cavern, quest_hud, relay, roster, settings, sleep_allocation,
+    capture_to, cast, crafting, dialogue, fail, inn_cellar, map, orbit, outdoor_area, place_player,
+    power_cavern, quest_hud, relay, roster, settings, sleep_allocation, startup::Startup,
     tent_bed_anchor, worm_nest,
 };
 use crate::world::WorldSite;
@@ -10,40 +10,27 @@ use crate::{
     GameState,
     camera::{FollowCamera, Orbit},
     cave::CHAMBER_FLOOR_Y,
-    content::{BackgroundId, Backgrounds, Locations},
+    content::Locations,
     desktop_automation::click,
     dialogue::Dialogue,
     interaction::{InteractionTarget, Nearby},
     loading::LoadStatus,
     player::{Dodge, Player},
     player_menu::{MenuTab, PlayerMenu},
-    ui::title::{
-        TitleBackdrop,
-        profession::{ProfessionIllustration, ProfessionPicker},
-    },
     world::{AreaId, SmokeRun, WorldLayout},
 };
 use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
 use bevy::{
-    app::AppExit,
-    ecs::system::SystemParam,
-    input::{
-        ButtonState,
-        keyboard::{Key, KeyboardInput},
-    },
-    prelude::*,
-    render::view::screenshot::Screenshot,
+    app::AppExit, ecs::system::SystemParam, prelude::*, render::view::screenshot::Screenshot,
 };
 use std::time::Duration;
 
 pub(super) const FRAME_STEP: Duration = Duration::from_millis(20);
-const TITLE_SETTLE_DELAY: Duration = Duration::from_millis(250);
 pub(super) const SETTLE_FRAMES: u8 = 4;
 /// Long enough for the camera to ease onto a speaker before the capture.
 const CONVERSATION_SETTLE_FRAMES: u8 = 30;
 const WALL_TIMEOUT: Duration = Duration::from_mins(5);
 
-const PLAYER_NAME: &str = "Plutonian";
 const CAVERN_CHAMBER_SPOT: Vec3 = Vec3::new(6.4, CHAMBER_FLOOR_Y + 3.0, 130.0);
 const CAVERN_LOOK_TARGET: Vec3 = Vec3::new(4.6, CHAMBER_FLOOR_Y + 1.5, 124.4);
 
@@ -73,15 +60,11 @@ pub(super) enum ShotSuite {
     Arbitrary,
 }
 
+/// Legacy world-driver progress.
+/// Drivers run only once startup has handed off and play was reached.
 #[derive(Resource, Default, Debug, Clone, Copy, PartialEq)]
 pub(super) enum ShotStep {
     #[default]
-    TitleReady,
-    WaitTitleCapture(Entity),
-    OpenNameEntry,
-    SubmitName,
-    ConfirmProfession,
-    WaitProfessionCapture(Entity),
     WaitPlaying,
     SettleTent(u8),
     WaitTentCapture(Entity),
@@ -128,170 +111,8 @@ pub(super) enum ShotStep {
     QuestHud(quest_hud::Step),
     SleepAllocation(sleep_allocation::Step),
     Orbit(orbit::Step),
-    Settings(settings::Step),
-    Creation(creation::Step),
     Dialogue(dialogue::Step),
     Arbitrary(arbitrary::Step),
-}
-
-#[derive(SystemParam)]
-pub(super) struct TitleImages<'w, 's> {
-    backdrop: Query<'w, 's, &'static ImageNode, With<TitleBackdrop>>,
-    illustrations: Query<'w, 's, &'static ImageNode, With<ProfessionIllustration>>,
-    assets: Res<'w, Assets<Image>>,
-}
-
-pub(super) fn drive_title(
-    images: TitleImages,
-    captures: Query<(), With<Screenshot>>,
-    time: Res<Time>,
-    suite: Res<ShotSuite>,
-    profession: Res<ProfessionPicker>,
-    backgrounds: Option<Res<Backgrounds>>,
-    out_dir: Res<OutputDir>,
-    mut step: ResMut<ShotStep>,
-    mut ready_at: Local<Option<Duration>>,
-    mut name_ready_at: Local<Option<Duration>>,
-    mut keys: ResMut<ButtonInput<KeyCode>>,
-    mut commands: Commands,
-    windows: Query<Entity, With<Window>>,
-    mut keyboard: MessageWriter<KeyboardInput>,
-    mut exit: MessageWriter<AppExit>,
-) {
-    match *step {
-        ShotStep::TitleReady => {
-            if images
-                .backdrop
-                .single()
-                .is_ok_and(|node| images.assets.contains(&node.image))
-            {
-                let start = *ready_at.get_or_insert(time.elapsed());
-                if time.elapsed() - start >= TITLE_SETTLE_DELAY {
-                    *step = match *suite {
-                        ShotSuite::Documentation => {
-                            let entity = capture_to(&mut commands, &out_dir.0, "title.png");
-                            ShotStep::WaitTitleCapture(entity)
-                        }
-                        ShotSuite::Settings => ShotStep::Settings(settings::Step::Open(0)),
-                        ShotSuite::Creation => {
-                            keys.press(KeyCode::Enter);
-                            ShotStep::Creation(creation::Step::START)
-                        }
-                        ShotSuite::Map
-                        | ShotSuite::Cast
-                        | ShotSuite::Bombs
-                        | ShotSuite::Crafting
-                        | ShotSuite::WormNest
-                        | ShotSuite::InnCellar
-                        | ShotSuite::ClaraAbbey
-                        | ShotSuite::TrapperRidge
-                        | ShotSuite::Relay
-                        | ShotSuite::PowerCavern
-                        | ShotSuite::Roster
-                        | ShotSuite::Outfits
-                        | ShotSuite::Swatches
-                        | ShotSuite::QuestHud
-                        | ShotSuite::SleepAllocation
-                        | ShotSuite::Orbit
-                        | ShotSuite::Dialogue
-                        | ShotSuite::Arbitrary => {
-                            keys.press(KeyCode::Enter);
-                            ShotStep::Creation(creation::Step::Accept)
-                        }
-                    };
-                }
-            }
-        }
-        ShotStep::WaitTitleCapture(entity) => {
-            if captures.get(entity).is_err() {
-                keys.press(KeyCode::Enter);
-                *step = ShotStep::Creation(creation::Step::START);
-            }
-        }
-        ShotStep::OpenNameEntry => {
-            keys.release(KeyCode::Enter);
-            let start = *name_ready_at.get_or_insert(time.elapsed());
-            if time.elapsed() - start >= TITLE_SETTLE_DELAY
-                && let Ok(window) = windows.single()
-            {
-                for state in [ButtonState::Pressed, ButtonState::Released] {
-                    keyboard.write(KeyboardInput {
-                        key_code: KeyCode::KeyP,
-                        logical_key: Key::Character(PLAYER_NAME.into()),
-                        state,
-                        text: (state == ButtonState::Pressed).then(|| PLAYER_NAME.into()),
-                        repeat: false,
-                        window,
-                    });
-                }
-                *step = ShotStep::SubmitName;
-            }
-        }
-        ShotStep::SubmitName => {
-            if let Ok(window) = windows.single() {
-                for state in [ButtonState::Pressed, ButtonState::Released] {
-                    keyboard.write(KeyboardInput {
-                        key_code: KeyCode::Enter,
-                        logical_key: Key::Enter,
-                        state,
-                        text: None,
-                        repeat: false,
-                        window,
-                    });
-                }
-                *step = ShotStep::ConfirmProfession;
-            }
-        }
-        ShotStep::ConfirmProfession if profession.is_open() => {
-            if *suite == ShotSuite::Documentation {
-                if !images.illustrations.is_empty()
-                    && images
-                        .illustrations
-                        .iter()
-                        .all(|node| images.assets.contains(&node.image))
-                {
-                    let entity = capture_to(&mut commands, &out_dir.0, "profession.png");
-                    *step = ShotStep::WaitProfessionCapture(entity);
-                }
-                return;
-            }
-            if *suite == ShotSuite::Cast
-                && !select_mystic(&profession, backgrounds, &mut keys, &mut exit)
-            {
-                return;
-            }
-            keys.press(KeyCode::Enter);
-            *step = ShotStep::WaitPlaying;
-        }
-        ShotStep::WaitProfessionCapture(entity) if !captures.contains(entity) => {
-            keys.press(KeyCode::Enter);
-            *step = ShotStep::WaitPlaying;
-        }
-        _ => {}
-    }
-}
-
-fn select_mystic(
-    profession: &ProfessionPicker,
-    backgrounds: Option<Res<Backgrounds>>,
-    keys: &mut ButtonInput<KeyCode>,
-    exit: &mut MessageWriter<AppExit>,
-) -> bool {
-    let Some(mystic) =
-        backgrounds.and_then(|catalog| catalog.ordered().position(|id| id == BackgroundId::Mystic))
-    else {
-        fail(
-            exit,
-            "Cast capture could not find Mystic in the profession picker",
-        );
-        return false;
-    };
-    keys.release(KeyCode::ArrowDown);
-    if profession.selected() == mystic {
-        return true;
-    }
-    keys.press(KeyCode::ArrowDown);
-    false
 }
 
 #[derive(SystemParam)]
@@ -730,7 +551,9 @@ pub(super) fn watchdog(
     run: Res<SmokeRun>,
     state: Res<State<GameState>>,
     status: Res<LoadStatus>,
+    startup: Res<Startup>,
     step: Res<ShotStep>,
+    settings: Option<Res<settings::Progress>>,
     mut exit: MessageWriter<AppExit>,
 ) {
     if *state.get() == GameState::Failed {
@@ -744,10 +567,12 @@ pub(super) fn watchdog(
         fail(
             &mut exit,
             format_args!(
-                "Shot harness timed out after {:?} in state {:?} at step {:?}",
+                "Shot harness timed out after {:?} in state {:?} with {:?}, at step {:?} (settings: {:?})",
                 WALL_TIMEOUT,
                 state.get(),
-                *step
+                *startup,
+                *step,
+                settings.as_deref()
             ),
         );
     }

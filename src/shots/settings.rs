@@ -5,7 +5,7 @@
 //! menu's own buttons, and backs out again, so no shot depends on the one before it
 //! beyond the Keybinds scroll position (see [`SHOTS`]).
 
-use super::{OutputDir, SETTLE_FRAMES, ShotStep, capture_to, fail};
+use super::{OutputDir, SETTLE_FRAMES, capture_to, fail, runner::DriverSystems, startup};
 use crate::{
     desktop_automation::{CompactCapture, CompactSize},
     interaction::pointer_click,
@@ -125,7 +125,7 @@ const SHOTS: [Shot; 16] = [
 
 /// Progress through [`SHOTS`]; the first field is always the shot index.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) enum Step {
+enum Step {
     Open(usize),
     /// Wait for the page `depth` buttons into the route, then activate the next button.
     Walk {
@@ -146,9 +146,24 @@ pub(super) enum Step {
     },
 }
 
+/// The Settings suite's own progress.
+#[derive(Resource, Debug)]
+pub(super) struct Progress(Step);
+
+/// Drives Settings from the title screen once startup hands it over.
+pub(super) fn install(app: &mut App) {
+    app.insert_resource(Progress(Step::Open(0))).add_systems(
+        PreUpdate,
+        drive
+            .in_set(DriverSystems::TitleInput)
+            .after(startup::drive_title)
+            .run_if(startup::title_handed_off),
+    );
+}
+
 #[derive(SystemParam)]
-pub(super) struct Drive<'w, 's> {
-    step: ResMut<'w, ShotStep>,
+struct Drive<'w, 's> {
+    step: ResMut<'w, Progress>,
     out: Res<'w, OutputDir>,
     keys: ResMut<'w, ButtonInput<KeyCode>>,
     settings: Res<'w, SettingsMenu>,
@@ -186,10 +201,8 @@ pub(super) struct Drive<'w, 's> {
     exit: MessageWriter<'w, AppExit>,
 }
 
-pub(super) fn drive(mut drive: Drive) {
-    let ShotStep::Settings(step) = *drive.step else {
-        return;
-    };
+fn drive(mut drive: Drive) {
+    let step = drive.step.0;
     drive.keys.reset_all();
     let next = match step {
         Step::Open(shot) => Ok(open(&mut drive, shot)),
@@ -213,7 +226,7 @@ pub(super) fn drive(mut drive: Drive) {
         Step::Close { shot, frames_left } => close(&mut drive, shot, frames_left),
     };
     match next {
-        Ok(next) => *drive.step = ShotStep::Settings(next),
+        Ok(next) => drive.step.0 = next,
         Err(error) => fail(&mut drive.exit, error),
     }
 }
