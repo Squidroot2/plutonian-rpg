@@ -32,6 +32,10 @@ const SCENARIOS: &[Scenario] = &[
         run: super::after_inn_cellar::capture_after_inn_cellar,
     },
     Scenario {
+        name: "after-old-relay",
+        run: super::after_old_relay::capture_after_old_relay,
+    },
+    Scenario {
         name: "before-broodmother",
         run: super::worm_nest::capture_before_broodmother,
     },

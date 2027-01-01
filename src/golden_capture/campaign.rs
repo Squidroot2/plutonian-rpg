@@ -25,6 +25,8 @@ use crate::{
 };
 use bevy::prelude::*;
 
+/// Where the player stands to use the starting tent's cot.
+pub(super) const TENT_COT_APPROACH: Vec3 = Vec3::new(9.45, 0.08, -3.55);
 /// Offset from Nemi's post to a spot in conversation range.
 const NEMI_APPROACH_OFFSET: Vec3 = Vec3::new(0.0, 0.905, 1.65);
 /// Upper bound on the menu steps needed to reach any topic.
@@ -113,8 +115,7 @@ fn restore_the_beacon(app: &mut App) -> Result<(), String> {
 
 /// *Old Relay*: descend, open the archive gate, read the log, and climb out.
 fn read_the_relay_log(app: &mut App) -> Result<(), String> {
-    place_player(app, HATCH + Vec3::new(0.0, 0.1, 1.35));
-    interact(app);
+    use_hatch(app);
     wait_for_playable_area(app, AreaId::OldRelay);
 
     use_relay_fixture(app, DungeonTarget::Switch, Vec3::new(-1.2, 0.9, 0.0))?;
@@ -127,6 +128,13 @@ fn read_the_relay_log(app: &mut App) -> Result<(), String> {
     use_relay_portal(app, "exit", Vec3::new(0.0, 0.9, -1.2))?;
     wait_for_playable_area(app, AreaId::NivalisBasin);
     require_occurred(app, QuestAction::ReturnedThroughRelayHatch)
+}
+
+/// Stand at the Old Relay hatch and use it,
+/// which only shows a refusal while the hatch is sealed.
+pub(super) fn use_hatch(app: &mut App) {
+    place_player(app, HATCH + Vec3::new(0.0, 0.1, 1.35));
+    interact(app);
 }
 
 fn enter_hushcap_caverns(app: &mut App) -> Result<(), String> {
@@ -233,7 +241,7 @@ pub(super) fn choose_selected_topic(app: &mut App) -> Result<(), String> {
     Ok(())
 }
 
-fn require_occurred(app: &App, action: QuestAction) -> Result<(), String> {
+pub(super) fn require_occurred(app: &App, action: QuestAction) -> Result<(), String> {
     if app.world().resource::<QuestJournal>().has_occurred(action) {
         Ok(())
     } else {

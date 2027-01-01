@@ -7,9 +7,9 @@ use std::path::Path;
 
 use super::{
     campaign::{
-        choose_selected_topic, close_dialogue, defeat_placed, defeat_the_cavern_hushcaps,
-        fresh_guard, interact, location, report_the_archive_hushcap, report_the_cavern_hushcaps,
-        require_complete, talk,
+        TENT_COT_APPROACH, choose_selected_topic, close_dialogue, defeat_placed,
+        defeat_the_cavern_hushcaps, fresh_guard, interact, location, report_the_archive_hushcap,
+        report_the_cavern_hushcaps, require_complete, talk,
     },
     golden_capture::wait_for_combat_clear,
 };
@@ -29,8 +29,6 @@ use crate::{
 };
 use bevy::prelude::*;
 
-/// Where the player stands to use the starting tent's cot.
-const TENT_COT_APPROACH: Vec3 = Vec3::new(9.45, 0.08, -3.55);
 /// Offset from the innkeeper's post, across the counter.
 const INNKEEPER_APPROACH_OFFSET: Vec3 = Vec3::new(0.0, 1.22, -1.0);
 /// Offset from the auditor's inn post, toward the open door they face.
