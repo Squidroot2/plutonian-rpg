@@ -1473,7 +1473,7 @@ fn crossing_inn_storeroom_and_cellar_hatch_have_matching_collision_and_isolation
                     &spatial,
                     &static_filter,
                     placements
-                        .npc_post(NpcId::Innkeeper)
+                        .npc_post(NpcId::Innkeeper, &crate::content::test_areas())
                         .expect("the keeper is placed"),
                 );
                 check_storeroom_enclosure_and_camera(&spatial, &static_filter, capsule);

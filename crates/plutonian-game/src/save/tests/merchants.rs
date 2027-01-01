@@ -413,7 +413,7 @@ fn quartermaster_data_root() -> (
             .expect("fixture encounter parses"),
     );
     catalogs.placements.npc_placements_mut().push(
-        ron::from_str(r#"(id: "quartermaster_post", npc: "quartermaster", area: "nivalis_basin", position: (2.0, 0.0, 4.0), facing_xz: (0.0, 1.0), interaction_height_m: 0.75)"#)
+        ron::from_str(r#"(id: "quartermaster_post", npc: "quartermaster", area: "nivalis_basin", position_local: (2.0, 0.0, 4.0), facing_xz: (0.0, 1.0), interaction_height_m: 0.75)"#)
             .expect("fixture placement parses"),
     );
     catalogs

@@ -3,7 +3,8 @@
 Edit the [world placement catalog](../../data/world/catalog.placement.ron).
 Give a pickup or encounter a stable ID in its own namespace,
 choose the Area and supply its position in meters.
-A pickup's or encounter's `position_local` is relative to its Area's `origin`.
+A pickup's, encounter's or NPC placement's `position_local` is relative to its Area's `origin`,
+as is the horizontal `position_local` of a patrol `Point` stop, relative to the route's Area.
 A pickup's height is only where the ground probe starts.
 A Clan encounter's height is its floor, and the spawner adds the fighter's ground offset.
 Sawjaw chambers are authored the same way,
@@ -28,11 +29,11 @@ so approaching opens a confrontation dialogue profile from `data/dialogue/`
 without registering a civilian NPC entry in `data/npcs/catalog.npc.ron`.
 Data-only civilian (and merchant) NPCs live in `npc_placements`,
 referencing an existing civilian NPC in `data/npcs/catalog.npc.ron` with matching Area,
-position, facing direction, and optional `interaction_height_m`.
+`position_local`, facing direction, and optional `interaction_height_m`.
 The caravan members, Nemi and the auditor are spawned by their own mechanics and cannot be placed.
 The innkeeper and Ilo must keep a placement, because the inn hunt and the waystone road need them.
 Ilo's rounds use their placement as the camp stop, so moving it moves that stop.
-The two waystone stops are defined in code.
+The two waystone stops are `Point` stops in the catalog's `npc_routes`.
 No placement needs a Region label.
 
 ## Verification

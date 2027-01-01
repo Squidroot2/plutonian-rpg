@@ -5,20 +5,18 @@
 //! as the game. It models direct hits only, with no AI, movement, stamina,
 //! blocking, hit protection, or projectile travel.
 
+use crate::progression::write_route;
 use az::CheckedAs;
 use plutonian_content::{
-    AttributeId, Backgrounds, CONTAIN_THE_HUSHCAPS, CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE,
-    CatalogSelection, ContentId, DEFAULT_RANK, Enemies, EnemyArchetype, EnemyDefinition,
-    EquipmentSlot, ItemKind, Items, LAST_LIGHT, Level, MAX_RANK, NpcId, Npcs, OLD_RELAY,
-    Placements, PowerTargeting, Powers, QuestCatalog, QuestId, Recipes, load_catalogs,
+    AttributeId, Backgrounds, CatalogSelection, ContentId, DEFAULT_RANK, Enemies, EnemyArchetype,
+    EnemyDefinition, EquipmentSlot, ItemKind, Items, Level, MAX_RANK, NpcId, Npcs, Placements,
+    PowerTargeting, Powers, QuestCatalog, Recipes, load_catalogs,
 };
 use plutonian_game::{
     attributes::AttributeRanks,
     combat::mitigated_damage,
     content::{clan_loadout, enemy_body, enemy_melee, npc_loadout},
     equipment::Equipment,
-    experience::{Experience, ExperienceReward},
-    player::CharacterProgress,
     ranged::POST_FIRE_RECOVERY_S,
     travel::TravelCandidate,
     weapon::weapon_timing,
@@ -32,7 +30,6 @@ use std::{
 use strum::VariantArray;
 
 const DEFAULT_RANK_PROFILES: [u8; 4] = [DEFAULT_RANK, 25, 50, 100];
-const TRAIL_AND_RELAY_STEPS: usize = 6;
 
 /// Inputs for one simulator run.
 #[derive(Clone, Debug)]
@@ -170,7 +167,13 @@ fn report(
         &catalogs.items,
         &enemies,
     ));
-    write_experience(&mut out, catalogs)?;
+    write_configured_xp(&mut out, &enemies);
+    write_route(
+        &mut out,
+        &catalogs.placements,
+        &catalogs.enemies,
+        &catalogs.quests,
+    )?;
     travel::write_travel(
         &mut out,
         &catalogs.backgrounds,
@@ -205,6 +208,21 @@ fn write_enemy_summary(out: &mut String, enemies: &[EnemyStats]) {
     out.push('\n');
 }
 
+/// The configured XP summary, written from the enemy rows already prepared
+/// for this report, immediately before the modeled route.
+fn write_configured_xp(out: &mut String, enemies: &[EnemyStats]) {
+    out.push_str("## Experience\n\n### Configured enemy XP\n\n");
+    out.push_str("| Enemy | Level | Configured XP |\n|---|---:|---:|\n");
+    for enemy in enemies {
+        out.push_str(&format!(
+            "| {} | {} | {} |\n",
+            enemy.name,
+            enemy.level.get(),
+            enemy.xp
+        ));
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Cadence {
     first_hit_s: f64,
@@ -229,6 +247,10 @@ impl Cadence {
 }
 
 struct EnemyStats {
+    #[allow(
+        dead_code,
+        reason = "used by simulator tests to select representative rows"
+    )]
     archetype: EnemyArchetype,
     name: String,
     level: Level,
@@ -237,20 +259,6 @@ struct EnemyStats {
     damage: u16,
     cadence: Cadence,
     xp: u16,
-}
-
-impl EnemyStats {
-    fn reward(&self) -> ExperienceReward {
-        // Archetype rows carry no placement class: guards are always
-        // consequential, and clan rows model their disposable
-        // patrol placements (story camps pay the flat configured XP
-        // in the enemy summary instead).
-        if self.archetype == EnemyArchetype::Guard {
-            ExperienceReward::new(self.xp)
-        } else {
-            ExperienceReward::disposable(self.xp, self.level)
-        }
-    }
 }
 
 fn enemy_stats(
@@ -680,234 +688,6 @@ fn defense_cells(enemies: &[EnemyStats], health: u32, defense: u16) -> String {
         ));
     }
     out
-}
-
-struct RouteStep {
-    id: ContentId,
-    quest: Option<QuestId>,
-    note: String,
-}
-
-fn route_steps(quests: &QuestCatalog) -> Vec<RouteStep> {
-    let mut steps = vec![
-        RouteStep {
-            id: ContentId::new("near_trail_worm"),
-            quest: None,
-            note: "Trail".to_owned(),
-        },
-        RouteStep {
-            id: ContentId::new("far_trail_worm"),
-            quest: None,
-            note: "Trail".to_owned(),
-        },
-        RouteStep {
-            id: ContentId::new("cavern_worm"),
-            quest: Some(LAST_LIGHT),
-            note: "Core cavern, then return to Nemi".to_owned(),
-        },
-        RouteStep {
-            id: ContentId::new("relay_roach"),
-            quest: None,
-            note: "Old Relay".to_owned(),
-        },
-        RouteStep {
-            id: ContentId::new("relay_junction_worm"),
-            quest: None,
-            note: "Old Relay".to_owned(),
-        },
-        RouteStep {
-            id: ContentId::new("relay_archive_hushcap"),
-            quest: Some(OLD_RELAY),
-            note: "Old Relay archive (optional kill)".to_owned(),
-        },
-    ];
-    let cavern_requirement = quests
-        .defeat_requirement(CONTAIN_THE_HUSHCAPS, CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE)
-        .expect("shipped cavern defeat requirement");
-    let cavern_goal = usize::try_from(cavern_requirement.threshold).expect("threshold fits usize");
-    for (index, &id) in cavern_requirement.placements.iter().enumerate() {
-        let required = index < cavern_goal;
-        steps.push(RouteStep {
-            id,
-            quest: (index + 1 == cavern_goal).then_some(CONTAIN_THE_HUSHCAPS),
-            note: if required {
-                format!(
-                    "Cavern Hushcap {index}/{goal}{report}",
-                    index = index + 1,
-                    goal = cavern_goal,
-                    report = if index + 1 == cavern_goal {
-                        // The quest completes at the report to Nemi that
-                        // follows this defeat, not at the defeat itself.
-                        ", then report to Nemi"
-                    } else {
-                        ""
-                    },
-                )
-            } else {
-                format!("Optional cavern Hushcap {}", index + 1)
-            },
-        });
-    }
-    steps
-}
-
-struct RouteTotals {
-    configured_kill_xp: u64,
-    awarded_kill_xp: u64,
-    quest_xp: u64,
-    level: Level,
-    progress: String,
-}
-
-fn write_experience(out: &mut String, catalogs: &SimCatalogs) -> Result<(), String> {
-    out.push_str("## Experience\n\n### Configured enemy XP\n\n");
-    out.push_str("| Enemy | Level | Configured XP |\n|---|---:|---:|\n");
-    let enemies = enemy_stats(
-        &catalogs.items,
-        &catalogs.enemies,
-        &catalogs.npcs,
-        &catalogs.powers,
-    )?;
-    for enemy in &enemies {
-        out.push_str(&format!(
-            "| {} | {} | {} |\n",
-            enemy.name,
-            enemy.level.get(),
-            enemy.xp
-        ));
-    }
-
-    out.push_str(
-        "\n### Main quest route XP\n\n\
-         The route covers the trail, Old Relay, and all eight cavern Hushcaps; the first five Hushcaps complete the required defeat objective (the quest's completion XP is added there as shorthand for the report to Nemi that follows it in play) and the last three are optional.\n\
-         Kills are counted as available along the route, whether or not a player must fight them.\n\
-         Kill XP uses the level falloff at the level reached when each encounter dies, and quest completion XP is added at its route step.\n\n\
-         | Step | Encounter | Enemy | Configured kill XP | Quest XP | Awarded kill XP | Level after | XP toward next |\n\
-         |---:|---|---|---:|---:|---:|---:|---:|\n",
-    );
-    let mut progress = CharacterProgress::default();
-    let mut xp = Experience::default();
-    let mut configured_kill_xp = 0_u64;
-    let mut awarded_kill_xp = 0_u64;
-    let mut quest_xp_total = 0_u64;
-    let mut level_ups = Vec::new();
-    let mut main_totals = None;
-    let steps = route_steps(&catalogs.quests);
-    let main_route_steps = TRAIL_AND_RELAY_STEPS
-        + usize::try_from(
-            catalogs
-                .quests
-                .defeat_requirement(CONTAIN_THE_HUSHCAPS, CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE)
-                .expect("shipped cavern defeat requirement")
-                .threshold,
-        )
-        .expect("threshold fits usize");
-    for (index, step) in steps.iter().enumerate() {
-        let enemy_id = placed_enemy(&catalogs.placements, step.id)?;
-        let definition = catalogs.enemies.get(enemy_id)?;
-        let enemy = enemy_stats_for(
-            definition.archetype(),
-            &catalogs.items,
-            &catalogs.enemies,
-            &catalogs.npcs,
-            &catalogs.powers,
-        )?;
-        let kill_award = enemy.reward().amount_at(progress.level);
-        let quest_award = step
-            .quest
-            .map(|id| quest_xp(catalogs, id))
-            .transpose()?
-            .unwrap_or(0);
-        let previous_level = progress.level;
-        xp.gain(kill_award + quest_award, &mut progress);
-        configured_kill_xp += u64::from(enemy.xp);
-        awarded_kill_xp += kill_award;
-        quest_xp_total += quest_award;
-        out.push_str(&format!(
-            "| {} | {} | {} | {} | {} | {} | {} | {} |\n",
-            index + 1,
-            step.note,
-            enemy.name,
-            enemy.xp,
-            quest_award,
-            kill_award,
-            progress.level.get(),
-            xp_progress(xp, progress.level),
-        ));
-        if progress.level > previous_level {
-            for level in (previous_level.get() + 1)..=progress.level.get() {
-                level_ups.push(format!(
-                    "level {level} after step {} ({})",
-                    index + 1,
-                    step.note
-                ));
-            }
-        }
-        if index + 1 == main_route_steps {
-            main_totals = Some(RouteTotals {
-                configured_kill_xp,
-                awarded_kill_xp,
-                quest_xp: quest_xp_total,
-                level: progress.level,
-                progress: xp_progress(xp, progress.level),
-            });
-        }
-    }
-    let all_totals = RouteTotals {
-        configured_kill_xp,
-        awarded_kill_xp,
-        quest_xp: quest_xp_total,
-        level: progress.level,
-        progress: xp_progress(xp, progress.level),
-    };
-    out.push('\n');
-    if let Some(main) = main_totals {
-        write_route_totals(out, "Main route through the five-Hushcap objective", &main);
-    }
-    write_route_totals(
-        out,
-        "All listed encounters (adds three optional cavern Hushcaps)",
-        &all_totals,
-    );
-    out.push_str("**Level-ups:** ");
-    if level_ups.is_empty() {
-        out.push_str("none on this route.");
-    } else {
-        out.push_str(&level_ups.join("; "));
-        out.push('.');
-    }
-    out.push('\n');
-    Ok(())
-}
-
-fn placed_enemy(placements: &Placements, id: ContentId) -> Result<ContentId, String> {
-    placements
-        .encounters()
-        .find(|entry| entry.id == id)
-        .map(|entry| entry.enemy)
-        .ok_or_else(|| format!("main route encounter {id} is missing from the placements catalog"))
-}
-
-fn quest_xp(catalogs: &SimCatalogs, id: QuestId) -> Result<u64, String> {
-    catalogs
-        .quests
-        .completion_xp(id)
-        .map(u64::from)
-        .ok_or_else(|| format!("quest {id} is missing from the quest catalog"))
-}
-
-fn xp_progress(xp: Experience, level: Level) -> String {
-    Experience::required(level).map_or_else(
-        || "max level".to_owned(),
-        |required| format!("{} / {required}", xp.0),
-    )
-}
-
-fn write_route_totals(out: &mut String, label: &str, totals: &RouteTotals) {
-    out.push_str(&format!(
-        "**{label}:** {} configured kill XP, {} awarded kill XP after falloff, {} quest XP; reaches level {} with {} toward the next level.\n\n",
-        totals.configured_kill_xp, totals.awarded_kill_xp, totals.quest_xp, totals.level.get(), totals.progress,
-    ));
 }
 
 #[cfg(test)]

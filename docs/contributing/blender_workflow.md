@@ -54,7 +54,7 @@ The checker builds no gameplay or engine code and needs no desktop dependencies,
 but it still needs the full source tree with Git LFS assets present
 because it reads the editable `.blend` sources under `art/`, the shipped GLBs under `assets/models/`, the catalogs under `data/`, and the GLB literals under `crates/plutonian-asset-contracts/src`.
 In CI the shipped asset check runs once in the `Asset validation` job,
-while gameplay catalog validation, golden save round trips, and the save schema check run in the `Asset and save validation` job;
+while gameplay catalog validation, golden save round trips, and the save schema check run in the `Content and save validation` job;
 see [verification](verification.md#command-cheatsheet) for the commands each job runs.
 Put a declaration in `crates/plutonian-asset-contracts` when gameplay and the checker must agree on it (model paths, rig bones, clips, timing),
 in `crates/plutonian-assets` when only the checker enforces it (authored solids, tolerances, export requirements with no gameplay counterpart),

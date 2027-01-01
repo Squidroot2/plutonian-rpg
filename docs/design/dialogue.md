@@ -30,6 +30,23 @@ live in the modules that `data/dialogue/catalog.dialogue.ron` lists
 Gameplay rules sit directly beside the dialogue text so adding or revising a conversation
 requires only catalog edits rather than per-topic Rust handlers.
 
+A readable notice splits the same way:
+the dialogue catalog owns the reusable text,
+and the owning Area's definition places the site that shows it,
+with its prompt and local anchor.
+A new ordinary readable therefore needs a notice line and an Area record, and no Rust.
+Reading one records nothing,
+so it can be reread at once,
+and each Area instance rebuilds its sites from the same records
+across loading and re-entry.
+Rust `NoticeId` constants name only notices that mechanics raise or gate,
+which the catalog must still supply.
+The survey log is the gated case:
+its text is dialogue data like any notice,
+but the Relay mechanic offers it only after its gate opens
+and records that the log was read.
+See [adding a readable notice](../contributing/content_authoring.md#adding-a-readable-notice).
+
 Rust owns the reusable vocabulary of conditions and effects in `crates/plutonian-content/src/dialogue_rules.rs`,
 where the game and the validator share its static checks.
 The game evaluates and applies it in `crates/plutonian-game/src/dialogue/rules.rs`.

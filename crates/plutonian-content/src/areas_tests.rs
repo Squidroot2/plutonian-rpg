@@ -1315,6 +1315,12 @@ fn readable_notice_sites_allow_reuse_and_reject_invalid_records() {
     for area in &base.areas {
         let shipped: &[&str] = match area.id {
             AreaId::NivalisBasin => &["ilo_count_book"],
+            AreaId::OldRelay => &[
+                "old_relay_airlock_slate",
+                "old_relay_watch_ledger",
+                "old_relay_maintenance_log",
+                "old_relay_calibration_note",
+            ],
             AreaId::ClaraAbbey => &[
                 "fellow_first_note",
                 "fellow_shelf_note",

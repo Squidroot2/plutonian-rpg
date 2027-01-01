@@ -1,4 +1,5 @@
 mod profiles;
+mod progression;
 mod report;
 mod travel;
 
