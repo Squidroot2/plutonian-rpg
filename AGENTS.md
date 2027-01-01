@@ -11,7 +11,7 @@ authored catalog types, how they are read and validated,
 and the pure rules that play and validation must agree on.
 It and `plutonian-validate` should stay free of the game and engine crates.
 `crates/plutonian-asset-contracts` holds the engine-free asset contracts that gameplay and the asset checker share.
-Tool crates also live under `crates/` (`plutonian-assets`, `plutonian-save`, `plutonian-validate`, `plutonian-art-preview`).
+Tool crates also live under `crates/` (`plutonian-assets`, `plutonian-save`, `plutonian-validate`, `plutonian-art-preview`, and the opt-in `plutonian-sim`).
 Unit tests live beside their systems, and `src/smoke/` holds desktop scenarios.
 Keep Blender sources in `art/`, runtime GLBs in `assets/models/`, and asset tooling in `scripts/`.
 

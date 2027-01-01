@@ -5322,6 +5322,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "plutonian-sim"
+version = "0.1.0"
+dependencies = [
+ "az",
+ "bevy",
+ "plutonian-content",
+ "plutonian-game",
+ "ron",
+ "strum",
+]
+
+[[package]]
 name = "plutonian-ui"
 version = "0.1.0"
 dependencies = [

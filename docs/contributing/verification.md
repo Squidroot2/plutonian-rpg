@@ -6,12 +6,14 @@ PowerShell 7.0 (`pwsh`) or newer on `PATH` is required for smoke scenarios and t
 ## Command cheatsheet
 
 ```sh
-cargo fmt --check                                                   # Rust formatting (`cargo fmt` applies it)
+cargo fmt --all --check                                             # Rust formatting (`cargo fmt --all` applies it)
 cargo clippy --locked --workspace --all-targets --all-features      # Workspace lints (all features)
 cargo clippy --locked --workspace --all-targets                     # Workspace lints (default features)
 cargo check --locked --features smoke --lib --bins                  # Smoke and capture code without test-only helpers
 cargo check --locked --features headless --lib --bins               # Headless binaries without test-only helpers
-cargo test --locked                                                 # Unit and headless integration tests
+cargo test --locked --workspace                                     # All workspace unit and headless integration tests (matches CI)
+cargo test --locked                                                 # Default-member tests only (skips opt-in tools like plutonian-sim)
+cargo test --locked -p plutonian-sim                                # Balance simulator unit tests only
 cargo test --locked -p plutonian-game                               # Gameplay crate unit tests only
 cargo test --locked -p plutonian-ui --features diagnostics --lib settings # Diagnostics overlay tests
 cargo run --locked -p plutonian-validate                            # Gameplay catalog validation
@@ -19,7 +21,7 @@ cargo run --locked -p plutonian-save -- schema                      # Save schem
 cargo run --locked -p plutonian-assets                              # GLB, rig, and asset contract validation
 cargo run --locked --features headless --bin plutonian-navmesh -- build  # Generate prebuilt .nav files under assets/navmesh/
 cargo run --locked --features headless --bin plutonian-navmesh -- verify # Verify prebuilt .nav files load with zero generation
-cargo run --locked --features sim --bin plutonian-sim                 # Headless combat/travel balance report (`--help` for flags)
+cargo run --locked -p plutonian-sim                                 # Headless combat/travel balance report (`--help` for flags)
 ruff check scripts/                                                 # Python lint, including Blender scripts
 ruff format --check scripts/                                        # Python formatting, including Blender scripts
 python3 -m unittest discover -s scripts/release -p 'test_*.py'      # Release policy and preparation tests
@@ -50,6 +52,8 @@ CI builds and tests Ubuntu and Windows in parallel for non-Markdown changes.
 On Ubuntu, build/test, formatting/Clippy, asset/save validation, and script checks
 (Ruff, release-policy tests, PSScriptAnalyzer, Pyright) run as separate parallel jobs,
 so each reports its own failures without waiting on the others.
+Both platform test jobs run `cargo test --locked --workspace` so opt-in workspace packages
+outside `default-members` (such as `plutonian-sim`) are tested without being built by default `cargo build --locked`.
 Markdown-only changes run only the Markdown link check.
 Windows GPU smoke scenarios run manually.
 See [coding standards](coding-standards.md) for testing principles,

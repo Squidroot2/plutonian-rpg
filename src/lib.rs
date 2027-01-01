@@ -8,8 +8,6 @@ pub(crate) use plutonian_game::outward_pulse;
 pub(crate) use plutonian_game::pause;
 #[cfg(any(test, feature = "headless"))]
 pub(crate) use plutonian_game::test_app;
-/// Pure sustained-travel calculations shared by the balance simulator and live tuning trials.
-pub use plutonian_game::travel;
 pub(crate) use plutonian_game::{
     GameState, allied, appearance, attributes, audio_mix, blocking, camera, clan, clara_abbey,
     combat, combat_audio, combat_feedback, consumables, content, crafting, crossing, dialogue,
@@ -41,12 +39,8 @@ pub mod runtime;
 /// Desktop screenshots of scripted game scenes for documentation.
 #[cfg(feature = "smoke")]
 pub mod shots;
-#[cfg(any(test, feature = "smoke", feature = "sim"))]
+#[cfg(any(test, feature = "smoke"))]
 pub(crate) use plutonian_game::level;
-/// Deterministic, headless balance tables built from the shipped catalogs:
-/// combat, starting-background survivability, and experience/progression.
-#[cfg(any(test, feature = "sim"))]
-pub mod sim;
 #[cfg(feature = "smoke")]
 mod smoke;
 mod smoke_scenario;
