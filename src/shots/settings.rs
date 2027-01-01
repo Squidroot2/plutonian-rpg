@@ -5,7 +5,11 @@
 //! menu's own buttons, and backs out again, so no shot depends on the one before it
 //! beyond the Keybinds scroll position (see [`SHOTS`]).
 
-use super::{OutputDir, SETTLE_FRAMES, capture_to, fail, runner::DriverSystems, startup};
+use super::{
+    OutputDir, SETTLE_FRAMES, capture_to, fail,
+    runner::{DriverSystems, track},
+    startup,
+};
 use crate::{
     desktop_automation::{CompactCapture, CompactSize},
     interaction::pointer_click,
@@ -152,7 +156,8 @@ pub(super) struct Progress(Step);
 
 /// Drives Settings from the title screen once startup hands it over.
 pub(super) fn install(app: &mut App) {
-    app.insert_resource(Progress(Step::Open(0))).add_systems(
+    track(app, Progress(Step::Open(0)));
+    app.add_systems(
         PreUpdate,
         drive
             .in_set(DriverSystems::TitleInput)

@@ -2,12 +2,43 @@
 //! Parsing and help are both generated from these descriptors.
 
 use super::{
-    ShotSuite, arbitrary, bombs, cast, crafting, dialogue, inn_cellar, map, orbit, outdoor_area,
-    power_cavern, quest_hud, relay, roster, runner::DriverSystems, settings, shots,
-    sleep_allocation, startup::Entry, worm_nest,
+    arbitrary, bombs, cast, crafting, dialogue, documentation, inn_cellar, legacy, map, orbit,
+    outdoor_area, power_cavern, quest_hud, relay, roster,
+    runner::{DriverSystems, track_existing},
+    settings, sleep_allocation,
+    startup::{Entry, Startup},
+    worm_nest,
 };
 use bevy::prelude::*;
 use std::path::PathBuf;
+
+/// Which screenshot suite is running; drivers that share an installer
+/// (roster, outdoor area) read it to pick their tour.
+#[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ShotSuite {
+    #[default]
+    Documentation,
+    Map,
+    Cast,
+    Bombs,
+    Crafting,
+    WormNest,
+    InnCellar,
+    ClaraAbbey,
+    TrapperRidge,
+    Relay,
+    PowerCavern,
+    Roster,
+    Outfits,
+    Swatches,
+    Creation,
+    QuestHud,
+    SleepAllocation,
+    Orbit,
+    Settings,
+    Dialogue,
+    Arbitrary,
+}
 
 /// One selectable screenshot suite.
 #[derive(Debug)]
@@ -84,6 +115,7 @@ impl Descriptor {
 }
 
 fn install_outdoor_area(app: &mut App) {
+    legacy::track(app);
     app.add_systems(
         PreUpdate,
         outdoor_area::drive.in_set(DriverSystems::PlayingInput),
@@ -91,7 +123,12 @@ fn install_outdoor_area(app: &mut App) {
 }
 
 fn install_roster(app: &mut App) {
+    legacy::track(app);
     app.add_systems(PreUpdate, roster::drive.in_set(DriverSystems::PlayingInput));
+}
+
+fn install_creation_only(app: &mut App) {
+    track_existing::<Startup>(app);
 }
 
 /// The run made when no suite is selected.
@@ -99,12 +136,7 @@ pub(super) static DOCUMENTATION: Descriptor = Descriptor {
     flag: None,
     description: "Capture the documentation and README screenshots.",
     key: ShotSuite::Documentation,
-    install: |app| {
-        app.add_systems(
-            PreUpdate,
-            shots::drive_world.in_set(DriverSystems::PlayingInput),
-        );
-    },
+    install: documentation::install,
     launch: Launch {
         entry: Entry::Documentation,
         ..Launch::SHOW_FPS
@@ -116,6 +148,7 @@ pub(super) static ARBITRARY: Descriptor = named(
     "--view",
     ShotSuite::Arbitrary,
     |app| {
+        legacy::track(app);
         app.add_systems(
             PreUpdate,
             arbitrary::drive.in_set(DriverSystems::PlayingInput),
@@ -130,6 +163,7 @@ pub(super) static NAMED: &[Descriptor] = &[
         "--map",
         ShotSuite::Map,
         |app| {
+            legacy::track(app);
             app.add_systems(PreUpdate, map::drive.in_set(DriverSystems::PlayingInput));
         },
         "Capture only the Map tab: map-fresh.png, map-partly-explored.png, map-partly-explored-compact.png, map-two-sheets.png, map-two-sheets-compact.png, map-neighbor-sheet.png, map-neighbor-sheet-compact.png, map-relay-loaded.png, map-relay-loaded-compact.png.",
@@ -142,6 +176,7 @@ pub(super) static NAMED: &[Descriptor] = &[
         "--cast",
         ShotSuite::Cast,
         |app| {
+            legacy::track(app);
             app.add_systems(
                 PreUpdate,
                 cast::drive_input.in_set(DriverSystems::PlayingInput),
@@ -161,6 +196,7 @@ pub(super) static NAMED: &[Descriptor] = &[
         "--bombs",
         ShotSuite::Bombs,
         |app| {
+            legacy::track(app);
             app.add_systems(
                 PreUpdate,
                 bombs::drive_input.in_set(DriverSystems::PlayingInput),
@@ -177,6 +213,7 @@ pub(super) static NAMED: &[Descriptor] = &[
         "--crafting",
         ShotSuite::Crafting,
         |app| {
+            legacy::track(app);
             app.add_systems(PreUpdate, crafting::drive.in_set(DriverSystems::AnyStateInput));
         },
         "Check and capture the crafting station and cooking pot menus.",
@@ -184,7 +221,7 @@ pub(super) static NAMED: &[Descriptor] = &[
     named(
         "--creation",
         ShotSuite::Creation,
-        |_| {},
+        install_creation_only,
         "Capture the character creation screen at 1280x800 and at ultrawide (1400x600) and narrow (560x800) window shapes.",
     )
     .launched(Launch {
@@ -196,6 +233,7 @@ pub(super) static NAMED: &[Descriptor] = &[
         "--worm-nest",
         ShotSuite::WormNest,
         |app| {
+            legacy::track(app);
             app.add_systems(PreUpdate, worm_nest::drive.in_set(DriverSystems::PlayingInput));
         },
         "Capture the Worm Nest surface entrance and staged interior rooms.",
@@ -204,6 +242,7 @@ pub(super) static NAMED: &[Descriptor] = &[
         "--inn-cellar",
         ShotSuite::InnCellar,
         |app| {
+            legacy::track(app);
             app.add_systems(PreUpdate, inn_cellar::drive.in_set(DriverSystems::PlayingInput));
         },
         "Capture the Crossing Inn storeroom and staged cellar infestation sequence.",
@@ -224,6 +263,7 @@ pub(super) static NAMED: &[Descriptor] = &[
         "--relay",
         ShotSuite::Relay,
         |app| {
+            legacy::track(app);
             app.add_systems(PreUpdate, relay::drive.in_set(DriverSystems::PlayingInput));
         },
         "Capture the Old Relay vestibule, maintenance wing, and archive.",
@@ -232,6 +272,7 @@ pub(super) static NAMED: &[Descriptor] = &[
         "--power-cavern",
         ShotSuite::PowerCavern,
         |app| {
+            legacy::track(app);
             app.add_systems(PreUpdate, power_cavern::drive.in_set(DriverSystems::PlayingInput));
         },
         "Capture the power-core cavern entrance and plinth under game lighting.",
@@ -258,6 +299,7 @@ pub(super) static NAMED: &[Descriptor] = &[
         "--quest-hud",
         ShotSuite::QuestHud,
         |app| {
+            legacy::track(app);
             app.add_systems(PreUpdate, quest_hud::drive.in_set(DriverSystems::PlayingInput));
         },
         "Capture the tracked quest HUD and the Rest Before the Relay Quest Log entry.",
@@ -267,6 +309,7 @@ pub(super) static NAMED: &[Descriptor] = &[
         "--sleep-allocation",
         ShotSuite::SleepAllocation,
         |app| {
+            legacy::track(app);
             app.add_systems(PreUpdate, sleep_allocation::drive.in_set(DriverSystems::AnyStateInput));
         },
         "Capture normal (1280x800) and compact (640x704) sleep allocation screen layouts.",
@@ -275,6 +318,7 @@ pub(super) static NAMED: &[Descriptor] = &[
         "--orbit",
         ShotSuite::Orbit,
         |app| {
+            legacy::track(app);
             app.add_systems(PreUpdate, orbit::drive.in_set(DriverSystems::AnyStateInput));
         },
         "Verify and capture the native Bevy Orbit graph at desktop, scaled, and compact layouts.",
@@ -293,6 +337,7 @@ pub(super) static NAMED: &[Descriptor] = &[
         "--dialogue",
         ShotSuite::Dialogue,
         |app| {
+            legacy::track(app);
             app.add_systems(PreUpdate, dialogue::drive.in_set(DriverSystems::PlayingInput));
         },
         "Capture conversations: Nemi's topics and a reply, after leaving, a large UI scale, and the Innkeeper.",

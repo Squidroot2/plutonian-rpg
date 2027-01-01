@@ -1,70 +1,40 @@
-use super::{
-    COURTYARD_LOOK_TARGET, COURTYARD_SPOT, NEMI_APPROACH_SPOT, OutputDir, arbitrary, bombs,
-    capture_to, cast, crafting, dialogue, fail, inn_cellar, map, orbit, outdoor_area, place_player,
-    power_cavern, quest_hud, relay, roster, settings, sleep_allocation, startup::Startup,
-    tent_bed_anchor, worm_nest,
-};
-use crate::world::WorldSite;
+//! The default documentation tour: the world drive from the tent bed
+//! through the Nemi dialogue, character menu, caverns, overlooks and
+//! approaches to the inn common room.
+//!
+//! Title, creation and profession captures stay in [`super::startup`];
+//! this driver starts once startup hands off to play.
 
+use super::{
+    COURTYARD_LOOK_TARGET, COURTYARD_SPOT, NEMI_APPROACH_SPOT, OutputDir, SETTLE_FRAMES,
+    capture_to, place_player, runner::DriverSystems, tent_bed_anchor,
+};
 use crate::{
-    GameState,
     camera::{FollowCamera, Orbit},
     cave::CHAMBER_FLOOR_Y,
     content::Locations,
     desktop_automation::click,
     dialogue::Dialogue,
     interaction::{InteractionTarget, Nearby},
-    loading::LoadStatus,
     player::{Dodge, Player},
     player_menu::{MenuTab, PlayerMenu},
-    world::{AreaId, SmokeRun, WorldLayout},
+    world::{AreaId, WorldLayout, WorldSite},
 };
 use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
 use bevy::{
     app::AppExit, ecs::system::SystemParam, prelude::*, render::view::screenshot::Screenshot,
 };
-use std::time::Duration;
 
-pub(super) const FRAME_STEP: Duration = Duration::from_millis(20);
-pub(super) const SETTLE_FRAMES: u8 = 4;
 /// Long enough for the camera to ease onto a speaker before the capture.
 const CONVERSATION_SETTLE_FRAMES: u8 = 30;
-const WALL_TIMEOUT: Duration = Duration::from_mins(5);
 
 const CAVERN_CHAMBER_SPOT: Vec3 = Vec3::new(6.4, CHAMBER_FLOOR_Y + 3.0, 130.0);
 const CAVERN_LOOK_TARGET: Vec3 = Vec3::new(4.6, CHAMBER_FLOOR_Y + 1.5, 124.4);
 
-#[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum ShotSuite {
-    #[default]
-    Documentation,
-    Map,
-    Cast,
-    Bombs,
-    Crafting,
-    WormNest,
-    InnCellar,
-    ClaraAbbey,
-    TrapperRidge,
-    Relay,
-    PowerCavern,
-    Roster,
-    Outfits,
-    Swatches,
-    Creation,
-    QuestHud,
-    SleepAllocation,
-    Orbit,
-    Settings,
-    Dialogue,
-    Arbitrary,
-}
-
-/// Legacy world-driver progress.
-/// Drivers run only once startup has handed off and play was reached.
-#[derive(Resource, Default, Debug, Clone, Copy, PartialEq)]
-pub(super) enum ShotStep {
-    #[default]
+/// Progress through the documentation tour, from the tent bed to the
+/// inn common room.
+#[derive(Resource, Debug, Clone, Copy, PartialEq)]
+enum Step {
     WaitPlaying,
     SettleTent(u8),
     WaitTentCapture(Entity),
@@ -96,29 +66,18 @@ pub(super) enum ShotStep {
     WaitCommonRoomCapture(Entity),
     SettleApproach(usize, u8),
     WaitApproachCapture(usize, Entity),
-    OpenMap(map::View),
-    SettleMap(map::View, u8),
-    WaitMapCapture(map::View, Entity),
-    Cast(cast::Step),
-    Bombs(bombs::Step),
-    Crafting(crafting::Step),
-    WormNest(worm_nest::Step),
-    InnCellar(inn_cellar::Step),
-    OutdoorArea(outdoor_area::Step),
-    Relay(relay::Step),
-    PowerCavern(power_cavern::Step),
-    Roster(roster::Step),
-    QuestHud(quest_hud::Step),
-    SleepAllocation(sleep_allocation::Step),
-    Orbit(orbit::Step),
-    Dialogue(dialogue::Step),
-    Arbitrary(arbitrary::Step),
+}
+
+/// Installs the documentation driver and its typed progress.
+pub(super) fn install(app: &mut App) {
+    super::runner::track(app, Step::WaitPlaying);
+    app.add_systems(PreUpdate, drive_world.in_set(DriverSystems::PlayingInput));
 }
 
 #[derive(SystemParam)]
-pub(super) struct WorldDrive<'w, 's> {
+struct WorldDrive<'w, 's> {
     out_dir: Res<'w, OutputDir>,
-    step: ResMut<'w, ShotStep>,
+    step: ResMut<'w, Step>,
     orbit: ResMut<'w, Orbit>,
     keys: ResMut<'w, ButtonInput<KeyCode>>,
     dialogue: Res<'w, Dialogue>,
@@ -148,31 +107,31 @@ pub(super) struct WorldDrive<'w, 's> {
     exit: MessageWriter<'w, AppExit>,
 }
 
-pub(super) fn drive_world(mut drive: WorldDrive) {
+fn drive_world(mut drive: WorldDrive) {
     let Ok((player_entity, mut transform, mut player, mut dodge)) = drive.player.single_mut()
     else {
         return;
     };
     let filter = SpatialQueryFilter::from_excluded_entities([player_entity]);
     match *drive.step {
-        ShotStep::WaitPlaying => {
+        Step::WaitPlaying => {
             drive.keys.release(KeyCode::Enter);
             let delta = tent_bed_anchor(&drive.areas) - transform.translation;
             drive.orbit.yaw = (-delta.x).atan2(-delta.z) + 0.35;
             drive.orbit.pitch = 0.28;
             drive.orbit.distance = 3.2;
-            *drive.step = ShotStep::SettleTent(SETTLE_FRAMES);
+            *drive.step = Step::SettleTent(SETTLE_FRAMES);
         }
-        ShotStep::SettleTent(remaining) => {
+        Step::SettleTent(remaining) => {
             settle_or_capture(
                 &mut drive,
                 remaining,
                 "tent-bed.png",
-                ShotStep::SettleTent,
-                ShotStep::WaitTentCapture,
+                Step::SettleTent,
+                Step::WaitTentCapture,
             );
         }
-        ShotStep::WaitTentCapture(entity) if drive.captures.get(entity).is_err() => {
+        Step::WaitTentCapture(entity) if drive.captures.get(entity).is_err() => {
             place_player(
                 &drive.spatial,
                 &filter,
@@ -186,12 +145,12 @@ pub(super) fn drive_world(mut drive: WorldDrive) {
                 0.14,
                 5.5,
             );
-            *drive.step = ShotStep::SettleCourtyard(SETTLE_FRAMES);
+            *drive.step = Step::SettleCourtyard(SETTLE_FRAMES);
         }
-        ShotStep::SettleCourtyard(remaining) => {
+        Step::SettleCourtyard(remaining) => {
             if drive.dialogue.is_open() {
                 drive.keys.press(KeyCode::Escape);
-                *drive.step = ShotStep::SettleCourtyard(SETTLE_FRAMES);
+                *drive.step = Step::SettleCourtyard(SETTLE_FRAMES);
                 return;
             }
             drive.keys.release(KeyCode::Escape);
@@ -199,11 +158,11 @@ pub(super) fn drive_world(mut drive: WorldDrive) {
                 &mut drive,
                 remaining,
                 "nivalis-courtyard.png",
-                ShotStep::SettleCourtyard,
-                ShotStep::WaitCourtyardCapture,
+                Step::SettleCourtyard,
+                Step::WaitCourtyardCapture,
             );
         }
-        ShotStep::WaitCourtyardCapture(entity) if drive.captures.get(entity).is_err() => {
+        Step::WaitCourtyardCapture(entity) if drive.captures.get(entity).is_err() => {
             let nemi = WorldLayout::Campaign.spawn_point(&drive.areas, WorldSite::Keeper);
             place_player(
                 &drive.spatial,
@@ -219,9 +178,9 @@ pub(super) fn drive_world(mut drive: WorldDrive) {
                 3.8,
             );
             drive.orbit.yaw += 0.30;
-            *drive.step = ShotStep::ApproachNemi(SETTLE_FRAMES);
+            *drive.step = Step::ApproachNemi(SETTLE_FRAMES);
         }
-        ShotStep::CloseCharacterMenu => {
+        Step::CloseCharacterMenu => {
             drive.keys.release(KeyCode::Tab);
             if !drive.menu.is_open() {
                 place_player(
@@ -245,16 +204,16 @@ pub(super) fn drive_world(mut drive: WorldDrive) {
                     ),
                     "HUSHCAP CAVERNS"
                 );
-                *drive.step = ShotStep::SettleCavern(SETTLE_FRAMES);
+                *drive.step = Step::SettleCavern(SETTLE_FRAMES);
             }
         }
-        ShotStep::SettleCavern(remaining) => {
+        Step::SettleCavern(remaining) => {
             settle_or_capture(
                 &mut drive,
                 remaining,
                 "hushcap-caverns.png",
-                ShotStep::SettleCavern,
-                ShotStep::WaitCavernCapture,
+                Step::SettleCavern,
+                Step::WaitCavernCapture,
             );
         }
         _ => drive_landscapes(&mut drive),
@@ -276,7 +235,7 @@ fn approach_view(drive: &mut WorldDrive, index: usize) -> (Vec3, Vec3, f32) {
     let (_, x, z, bearing, pitch) = APPROACH_VIEWS[index];
     let probe = Vec3::new(x, 3.0, z);
     let forward = Quat::from_rotation_y(-bearing.to_radians()) * Vec3::NEG_Z;
-    *drive.step = ShotStep::SettleApproach(index, SETTLE_FRAMES);
+    *drive.step = Step::SettleApproach(index, SETTLE_FRAMES);
     (probe, probe + forward * 10.0, pitch)
 }
 
@@ -286,7 +245,7 @@ fn common_room_view(drive: &mut WorldDrive) -> (Vec3, Vec3, f32) {
     if let Projection::Perspective(lens) = projection.as_mut() {
         lens.fov = 76_f32.to_radians();
     }
-    *drive.step = ShotStep::SettleCommonRoom(SETTLE_FRAMES);
+    *drive.step = Step::SettleCommonRoom(SETTLE_FRAMES);
     (
         Vec3::new(-109.0, 0.5, 506.6),
         crate::crossing::inn_auditor_post(&drive.areas),
@@ -303,28 +262,28 @@ fn settle_approach(drive: &mut WorldDrive, index: usize, remaining: u8) {
         return;
     }
     if remaining > 0 {
-        *drive.step = ShotStep::SettleApproach(index, remaining - 1);
+        *drive.step = Step::SettleApproach(index, remaining - 1);
     } else {
         let entity = capture_to(
             &mut drive.commands,
             &drive.out_dir.0,
             APPROACH_VIEWS[index].0,
         );
-        *drive.step = ShotStep::WaitApproachCapture(index, entity);
+        *drive.step = Step::WaitApproachCapture(index, entity);
     }
 }
 
 fn drive_landscapes(drive: &mut WorldDrive) {
     let (probe, target, pitch) = match *drive.step {
-        ShotStep::WaitCavernCapture(entity) if drive.captures.get(entity).is_err() => {
-            *drive.step = ShotStep::SettleLookout(SETTLE_FRAMES);
+        Step::WaitCavernCapture(entity) if drive.captures.get(entity).is_err() => {
+            *drive.step = Step::SettleLookout(SETTLE_FRAMES);
             (
                 Vec3::new(-117.0, 18.0, 70.0),
                 Vec3::new(-114.0, 65.0, -100.0),
                 -0.14,
             )
         }
-        ShotStep::SettleLookout(remaining) => {
+        Step::SettleLookout(remaining) => {
             if drive.notice.text.is_some()
                 || !drive.quest_banners.is_empty()
                 || !drive.quest_banner_queue.is_empty()
@@ -335,66 +294,66 @@ fn drive_landscapes(drive: &mut WorldDrive) {
                 drive,
                 remaining,
                 "charon-overlook.png",
-                ShotStep::SettleLookout,
-                ShotStep::WaitLookoutCapture,
+                Step::SettleLookout,
+                Step::WaitLookoutCapture,
             );
         }
-        ShotStep::WaitLookoutCapture(entity) if drive.captures.get(entity).is_err() => {
+        Step::WaitLookoutCapture(entity) if drive.captures.get(entity).is_err() => {
             drive.orbit.pitch = 0.22;
-            *drive.step = ShotStep::SettleLight(SETTLE_FRAMES);
+            *drive.step = Step::SettleLight(SETTLE_FRAMES);
             return;
         }
-        ShotStep::SettleLight(remaining) => {
+        Step::SettleLight(remaining) => {
             return settle_or_capture(
                 drive,
                 remaining,
                 "second-light.png",
-                ShotStep::SettleLight,
-                ShotStep::WaitLightCapture,
+                Step::SettleLight,
+                Step::WaitLightCapture,
             );
         }
-        ShotStep::WaitLightCapture(entity) if drive.captures.get(entity).is_err() => {
+        Step::WaitLightCapture(entity) if drive.captures.get(entity).is_err() => {
             if drive.dialogue.selected_topic() == Some(crate::quest::AUDITOR_MEETING.key()) {
-                *drive.step = ShotStep::SettleAuditor(SETTLE_FRAMES);
+                *drive.step = Step::SettleAuditor(SETTLE_FRAMES);
             }
             return;
         }
-        ShotStep::SettleAuditor(remaining) => {
+        Step::SettleAuditor(remaining) => {
             return settle_or_capture(
                 drive,
                 remaining,
                 "auditor.png",
-                ShotStep::SettleAuditor,
-                ShotStep::WaitAuditorCapture,
+                Step::SettleAuditor,
+                Step::WaitAuditorCapture,
             );
         }
-        ShotStep::WaitAuditorCapture(entity) if drive.captures.get(entity).is_err() => {
+        Step::WaitAuditorCapture(entity) if drive.captures.get(entity).is_err() => {
             drive.keys.press(KeyCode::Escape);
-            *drive.step = ShotStep::CloseAuditor;
+            *drive.step = Step::CloseAuditor;
             return;
         }
-        ShotStep::CloseAuditor => {
+        Step::CloseAuditor => {
             drive.keys.release(KeyCode::Escape);
             if drive.dialogue.is_open() {
                 return;
             }
-            *drive.step = ShotStep::SettleTrail(SETTLE_FRAMES);
+            *drive.step = Step::SettleTrail(SETTLE_FRAMES);
             (
                 Vec3::new(2.5, 4.0, -26.0),
                 Vec3::new(1.0, 2.0, -50.0),
                 -0.045,
             )
         }
-        ShotStep::SettleTrail(remaining) => {
+        Step::SettleTrail(remaining) => {
             return settle_or_capture(
                 drive,
                 remaining,
                 "north-trail.png",
-                ShotStep::SettleTrail,
-                ShotStep::WaitTrailCapture,
+                Step::SettleTrail,
+                Step::WaitTrailCapture,
             );
         }
-        ShotStep::WaitTrailCapture(entity) if drive.captures.get(entity).is_err() => {
+        Step::WaitTrailCapture(entity) if drive.captures.get(entity).is_err() => {
             let inn = drive
                 .locations
                 .locations
@@ -402,10 +361,10 @@ fn drive_landscapes(drive: &mut WorldDrive) {
                 .find(|location| location.id == crate::content::ContentId::new("inn"))
                 .expect("shipped inn");
             let entrance = Vec3::from(inn.position_world(&drive.areas).expect("inn center"));
-            *drive.step = ShotStep::SettleInn(SETTLE_FRAMES);
+            *drive.step = Step::SettleInn(SETTLE_FRAMES);
             (entrance + Vec3::new(0.0, 4.0, -14.0), entrance, 0.08)
         }
-        ShotStep::SettleInn(remaining) => {
+        Step::SettleInn(remaining) => {
             if drive.notice.text.is_some()
                 || !drive.quest_banners.is_empty()
                 || !drive.quest_banner_queue.is_empty()
@@ -416,30 +375,30 @@ fn drive_landscapes(drive: &mut WorldDrive) {
                 drive,
                 remaining,
                 "crossing-inn.png",
-                ShotStep::SettleInn,
-                ShotStep::WaitInnCapture,
+                Step::SettleInn,
+                Step::WaitInnCapture,
             );
         }
-        ShotStep::WaitInnCapture(entity) if drive.captures.get(entity).is_err() => {
+        Step::WaitInnCapture(entity) if drive.captures.get(entity).is_err() => {
             approach_view(drive, 0)
         }
-        ShotStep::SettleCommonRoom(remaining) => {
+        Step::SettleCommonRoom(remaining) => {
             return settle_or_capture(
                 drive,
                 remaining,
                 "inn-common-room.png",
-                ShotStep::SettleCommonRoom,
-                ShotStep::WaitCommonRoomCapture,
+                Step::SettleCommonRoom,
+                Step::WaitCommonRoomCapture,
             );
         }
-        ShotStep::WaitCommonRoomCapture(entity) if drive.captures.get(entity).is_err() => {
+        Step::WaitCommonRoomCapture(entity) if drive.captures.get(entity).is_err() => {
             drive.exit.write(AppExit::Success);
             return;
         }
-        ShotStep::SettleApproach(index, remaining) => {
+        Step::SettleApproach(index, remaining) => {
             return settle_approach(drive, index, remaining);
         }
-        ShotStep::WaitApproachCapture(index, entity) if drive.captures.get(entity).is_err() => {
+        Step::WaitApproachCapture(index, entity) if drive.captures.get(entity).is_err() => {
             if index + 1 == APPROACH_VIEWS.len() {
                 common_room_view(drive)
             } else {
@@ -470,8 +429,8 @@ fn settle_or_capture(
     drive: &mut WorldDrive,
     remaining: u8,
     filename: &str,
-    next_settle: fn(u8) -> ShotStep,
-    next_wait: fn(Entity) -> ShotStep,
+    next_settle: fn(u8) -> Step,
+    next_wait: fn(Entity) -> Step,
 ) {
     if remaining > 0 {
         *drive.step = next_settle(remaining - 1);
@@ -483,97 +442,66 @@ fn settle_or_capture(
 
 fn drive_ui_steps(drive: &mut WorldDrive) {
     match *drive.step {
-        ShotStep::ApproachNemi(remaining) => {
+        Step::ApproachNemi(remaining) => {
             if remaining > 0 {
-                *drive.step = ShotStep::ApproachNemi(remaining - 1);
+                *drive.step = Step::ApproachNemi(remaining - 1);
             } else if drive.dialogue.is_open() {
-                *drive.step = ShotStep::WaitNemiDialogue;
+                *drive.step = Step::WaitNemiDialogue;
             } else if matches!(drive.nearby.0, Some((_, InteractionTarget::Talk))) {
                 drive.keys.press(KeyCode::KeyE);
-                *drive.step = ShotStep::WaitNemiDialogue;
+                *drive.step = Step::WaitNemiDialogue;
             }
         }
-        ShotStep::WaitNemiDialogue => {
+        Step::WaitNemiDialogue => {
             drive.keys.release(KeyCode::KeyE);
             if drive.dialogue.is_open() {
-                *drive.step = ShotStep::SettleNemiDialogue(CONVERSATION_SETTLE_FRAMES);
+                *drive.step = Step::SettleNemiDialogue(CONVERSATION_SETTLE_FRAMES);
             }
         }
-        ShotStep::SettleNemiDialogue(remaining) => {
+        Step::SettleNemiDialogue(remaining) => {
             if drive.dialogue.is_open() {
                 settle_or_capture(
                     drive,
                     remaining,
                     "nemi-dialogue.png",
-                    ShotStep::SettleNemiDialogue,
-                    ShotStep::WaitNemiDialogueCapture,
+                    Step::SettleNemiDialogue,
+                    Step::WaitNemiDialogueCapture,
                 );
             }
         }
-        ShotStep::WaitNemiDialogueCapture(entity) if drive.captures.get(entity).is_err() => {
+        Step::WaitNemiDialogueCapture(entity) if drive.captures.get(entity).is_err() => {
             drive.keys.press(KeyCode::Escape);
-            *drive.step = ShotStep::CloseNemiDialogue;
+            *drive.step = Step::CloseNemiDialogue;
         }
-        ShotStep::CloseNemiDialogue => {
+        Step::CloseNemiDialogue => {
             drive.keys.release(KeyCode::Escape);
             if !drive.dialogue.is_open() {
                 drive.keys.press(KeyCode::Tab);
-                *drive.step = ShotStep::OpenPlayerMenu;
+                *drive.step = Step::OpenPlayerMenu;
             }
         }
-        ShotStep::OpenPlayerMenu => {
+        Step::OpenPlayerMenu => {
             drive.keys.release(KeyCode::Tab);
             if drive.menu.is_open() {
                 click(&mut drive.commands, MenuTab::Character, &drive.tabs);
-                *drive.step = ShotStep::SettleCharacterMenu(SETTLE_FRAMES);
+                *drive.step = Step::SettleCharacterMenu(SETTLE_FRAMES);
             }
         }
-        ShotStep::SettleCharacterMenu(remaining) => {
+        Step::SettleCharacterMenu(remaining) => {
             if drive.menu.is_on(MenuTab::Character) {
                 settle_or_capture(
                     drive,
                     remaining,
                     "character-menu.png",
-                    ShotStep::SettleCharacterMenu,
-                    ShotStep::WaitCharacterMenuCapture,
+                    Step::SettleCharacterMenu,
+                    Step::WaitCharacterMenuCapture,
                 );
             }
         }
-        ShotStep::WaitCharacterMenuCapture(entity) if drive.captures.get(entity).is_err() => {
+        Step::WaitCharacterMenuCapture(entity) if drive.captures.get(entity).is_err() => {
             drive.keys.press(KeyCode::Tab);
-            *drive.step = ShotStep::CloseCharacterMenu;
+            *drive.step = Step::CloseCharacterMenu;
         }
         _ => {}
-    }
-}
-
-pub(super) fn watchdog(
-    run: Res<SmokeRun>,
-    state: Res<State<GameState>>,
-    status: Res<LoadStatus>,
-    startup: Res<Startup>,
-    step: Res<ShotStep>,
-    settings: Option<Res<settings::Progress>>,
-    mut exit: MessageWriter<AppExit>,
-) {
-    if *state.get() == GameState::Failed {
-        fail(
-            &mut exit,
-            format_args!("Shot harness asset loading failed: {:?}", status.error),
-        );
-        return;
-    }
-    if run.0.elapsed() >= WALL_TIMEOUT {
-        fail(
-            &mut exit,
-            format_args!(
-                "Shot harness timed out after {:?} in state {:?} with {:?}, at step {:?} (settings: {:?})",
-                WALL_TIMEOUT,
-                state.get(),
-                *startup,
-                *step,
-                settings.as_deref()
-            ),
-        );
     }
 }
