@@ -50,6 +50,12 @@ pub(super) enum DriverSystems {
     TitleInput,
 }
 
+/// Marks that the selected suite's installer called [`track`].
+/// `run` asserts it before starting, so a suite that forgets to track
+/// its step fails at startup instead of hanging without a watchdog.
+#[derive(Resource)]
+struct Tracked;
+
 /// Installs `initial` as the selected driver's step resource and watches
 /// it in `Update` until the wall-clock timeout or a load failure.
 pub(super) fn track<S: Resource + Debug>(app: &mut App, initial: S) {
@@ -59,7 +65,8 @@ pub(super) fn track<S: Resource + Debug>(app: &mut App, initial: S) {
 
 /// Watches an already-installed step resource without replacing it.
 pub(super) fn track_existing<S: Resource + Debug>(app: &mut App) {
-    app.add_systems(Update, watchdog::<S>);
+    app.insert_resource(Tracked)
+        .add_systems(Update, watchdog::<S>);
 }
 
 fn watchdog<S: Resource + Debug>(
@@ -157,6 +164,10 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
     configure_driver_sets(&mut app);
     startup::install(&mut app, launch.entry, save);
     (suite.install)(&mut app);
+    assert!(
+        app.world().contains_resource::<Tracked>(),
+        "the selected suite's installer must track its step with runner::track"
+    );
 
     Ok(app.run())
 }
