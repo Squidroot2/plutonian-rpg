@@ -1165,10 +1165,10 @@ pub(crate) fn worm_nest_renewal_placements() -> Placements {
             ],
             pickups: [],
             encounters: [
-                (id: "near_trail_worm", enemy: "relay_roach", area: "nivalis_basin", position: (14.0, 2.0, -27.0), yaw_degrees: 0.0),
-                (id: "relay_roach", enemy: "relay_roach", area: "old_relay", position: (7.0, -8.8, -20.5), yaw_degrees: 0.0),
-                (id: "nest_disposable", enemy: "relay_roach", area: "worm_nest", position: (-98.0, -12.0, -86.0), yaw_degrees: 0.0),
-                (id: "nest_consequential", enemy: "relay_roach", area: "worm_nest", position: (-114.0, -12.0, -126.5), yaw_degrees: 0.0, consequential: true),
+                (id: "near_trail_worm", enemy: "relay_roach", area: "nivalis_basin", position_local: (14.0, 2.0, -27.0), yaw_degrees: 0.0),
+                (id: "relay_roach", enemy: "relay_roach", area: "old_relay", position_local: (7.0, 1.2, -12.5), yaw_degrees: 0.0),
+                (id: "nest_disposable", enemy: "relay_roach", area: "worm_nest", position_local: (0.0, 0.0, -18.0), yaw_degrees: 0.0),
+                (id: "nest_consequential", enemy: "relay_roach", area: "worm_nest", position_local: (-16.0, 0.0, -58.5), yaw_degrees: 0.0, consequential: true),
             ],
             guard_posts: [
                 (id: "guard_west", npc: "sella", position: (-4.22, 0.0, -8.77), facing_xz: (1.0, 0.30), interaction_height_m: 0.35, consequential: true),
@@ -1259,7 +1259,12 @@ pub(crate) fn reload_with_placements(
             crate::world::SessionEntity,
             EncounterId::Added(entry.id),
             entry.class(),
-            Transform::from_translation(entry.position.into()),
+            Transform::from_translation(
+                entry
+                    .position_world(&crate::content::test_areas())
+                    .expect("fixture position")
+                    .into(),
+            ),
             Health::new(f64::from(enemy_body(definition).health)),
             CorpseLoot::new(item, entry.area),
             ExperienceReward::new(10),
@@ -1457,8 +1462,13 @@ pub(crate) fn authored_transform(placements: &Placements, id: ContentId) -> Tran
         .encounters()
         .find(|entry| entry.id == id)
         .expect("authored encounter exists");
-    Transform::from_translation(entry.position.into())
-        .with_rotation(Quat::from_rotation_y(entry.yaw_degrees.to_radians()))
+    Transform::from_translation(
+        entry
+            .position_world(&crate::content::test_areas())
+            .expect("fixture position")
+            .into(),
+    )
+    .with_rotation(Quat::from_rotation_y(entry.yaw_degrees.to_radians()))
 }
 
 pub(crate) fn despawn_area(world: &mut World, area: AreaId) {

@@ -3,8 +3,11 @@
 Edit the [world placement catalog](../../data/world/catalog.placement.ron).
 Give a pickup or encounter a stable ID in its own namespace,
 choose the Area and supply its position in meters.
-A pickup's `position_local` is relative to its Area's `origin`,
-and its height is only where the ground probe starts.
+A pickup's or encounter's `position_local` is relative to its Area's `origin`.
+A pickup's height is only where the ground probe starts.
+A Clan encounter's height is its floor, and the spawner adds the fighter's ground offset.
+Sawjaw chambers are authored the same way,
+in `chamber_local`, `flight_xz_local`, `min_y_local`, `max_y_local` and `floor_y_local`.
 Other placement positions in this catalog are already in world space,
 so the Area's `origin` is not added to them.
 Beds, stations, point lights, transition mouth anchors, and destination landing

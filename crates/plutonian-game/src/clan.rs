@@ -20,9 +20,10 @@ use crate::{
         CombatSystems, ConfirmedHit, Dead, Health, Hit, HitReaction, RemoveColliderOnDeath, Uumma,
     },
     content::{
-        ActorCapability, ActorKind, AppearanceChoices, CLAN_CASTER_POWERS, ClanCasterConfig,
-        ClanHunterConfig, ContentId, Enemies, EnemyArchetype, EnemyDefinition, Items, Placements,
-        PlutonianAppearance, Powers, SurfaceRole, clan_loadout,
+        ActorCapability, ActorKind, AppearanceChoices, Areas, CLAN_CASTER_POWERS, ClanCasterConfig,
+        ClanHunterConfig, ContentId, Enemies, EnemyArchetype, EnemyDefinition, Items,
+        PlacedEncounter, Placements, PlutonianAppearance, Powers, SurfaceRole, clan_loadout,
+        encounter_home,
     },
     dialogue::Dialogue,
     enemy::{self, DESTINATION_EPSILON_SQUARED, EncounterClass, Enemy, GroundMovement, LootTable},
@@ -227,6 +228,7 @@ fn spawn_clan_camp(
     placements: Res<Placements>,
     enemies: Res<Enemies>,
     items: Res<Items>,
+    areas: Res<Areas>,
     assets: Option<Res<GameAssets>>,
     models: Option<Res<Assets<Gltf>>>,
     mut commands: Commands,
@@ -248,12 +250,7 @@ fn spawn_clan_camp(
         let group = entry
             .defense_group()
             .expect("validated clan encounters name their camp");
-        // Placement positions sit on the floor; a fighter's origin
-        // rests PLAYER_GROUND_OFFSET above its floor.
-        let home = Transform::from_translation(
-            Vec3::from_array(entry.position) + Vec3::Y * PLAYER_GROUND_OFFSET,
-        )
-        .with_rotation(Quat::from_rotation_y(entry.yaw_degrees.to_radians()));
+        let home = clan_home(entry, &areas);
         let entity = spawn_fighter(
             &mut commands,
             scene.as_ref(),
@@ -273,6 +270,14 @@ fn spawn_clan_camp(
             ));
         }
     }
+}
+
+/// A Clan fighter's home: placements sit on the floor, and a fighter's origin
+/// rests [`PLAYER_GROUND_OFFSET`] above it.
+fn clan_home(entry: &PlacedEncounter, areas: &Areas) -> Transform {
+    let mut home = encounter_home(entry, areas);
+    home.translation.y += PLAYER_GROUND_OFFSET;
+    home
 }
 
 /// Marker for Clan fighters that also open a confrontation dialogue.
@@ -325,6 +330,7 @@ pub(crate) fn renew_clan_encounters(
     placements: Res<Placements>,
     enemies: Res<Enemies>,
     items: Res<Items>,
+    areas: Res<Areas>,
     assets: Option<Res<GameAssets>>,
     models: Option<Res<Assets<Gltf>>>,
     existing: Query<(Entity, &EncounterId)>,
@@ -347,10 +353,7 @@ pub(crate) fn renew_clan_encounters(
             for (entity, _) in existing.iter().filter(|(_, found)| **found == id) {
                 commands.entity(entity).despawn();
             }
-            let home = Transform::from_translation(
-                Vec3::from_array(entry.position) + Vec3::Y * PLAYER_GROUND_OFFSET,
-            )
-            .with_rotation(Quat::from_rotation_y(entry.yaw_degrees.to_radians()));
+            let home = clan_home(entry, &areas);
             let entity = spawn_fighter(
                 &mut commands,
                 scene.as_ref(),
@@ -1757,7 +1760,7 @@ mod tests {
             id: ContentId::new("test_spawn_camp_caster"),
             enemy: EnemyArchetype::ClanCaster.id(),
             area: AreaId::NivalisBasin,
-            position: [0.0, PLAYER_GROUND_OFFSET, -12.0],
+            position_local: [0.0, PLAYER_GROUND_OFFSET, -12.0],
             yaw_degrees: 0.0,
             consequential: true,
             chamber: None,
@@ -1768,7 +1771,7 @@ mod tests {
             id: ContentId::new("test_spawn_patrol_hunter"),
             enemy: EnemyArchetype::ClanHunter.id(),
             area: AreaId::NivalisBasin,
-            position: [-3.0, PLAYER_GROUND_OFFSET, -12.0],
+            position_local: [-3.0, PLAYER_GROUND_OFFSET, -12.0],
             yaw_degrees: 0.0,
             consequential: false,
             chamber: None,
@@ -1918,5 +1921,62 @@ mod tests {
             CombatState::Clear,
             "a returning hunter no longer blocks sleep"
         );
+    }
+
+    #[test]
+    fn shifting_an_origin_moves_fresh_and_renewed_camp_homes_with_one_offset() {
+        use crate::content::PlacedEncounter;
+        use crate::world::SpawnAreaContent;
+
+        let id = ContentId::new("test_shifted_patrol_hunter");
+        let local = Vec3::new(-3.0, 0.0, -12.0);
+        let delta = Vec3::new(40.0, 3.0, -25.0);
+        let mut placements = test_placements().clone();
+        placements.encounters_mut().push(PlacedEncounter {
+            id,
+            enemy: EnemyArchetype::ClanHunter.id(),
+            area: AreaId::NivalisBasin,
+            position_local: local.to_array(),
+            yaw_degrees: 0.0,
+            consequential: false,
+            chamber: None,
+            defense_group: Some(BASIN_PATROL_GROUP.id),
+            speaker: None,
+        });
+        let mut app = clan_test_app();
+        let world = app.world_mut();
+        world.insert_resource(WorldLayout::Campaign);
+        world.insert_resource(placements);
+        crate::content::shift_area_origin(
+            &mut world.resource_mut::<Areas>(),
+            AreaId::NivalisBasin,
+            delta,
+        );
+        let find = |world: &mut World| {
+            world
+                .query::<(Entity, &EncounterId, &Transform)>()
+                .iter(world)
+                .find_map(|(entity, found, pose)| {
+                    (*found == EncounterId::Added(id)).then_some((entity, pose.translation))
+                })
+                .expect("patrol hunter spawned")
+        };
+        let expected = local + delta + Vec3::Y * PLAYER_GROUND_OFFSET;
+
+        world.trigger(SpawnAreaContent {
+            area: AreaId::NivalisBasin,
+            seed_pickups: false,
+        });
+        world.flush();
+        let (fresh, home) = find(world);
+        assert_eq!(home, expected);
+
+        world.write_message(crate::save::RenewArea(AreaId::NivalisBasin));
+        world
+            .run_system_once(renew_clan_encounters)
+            .expect("renewal system");
+        let (renewed, home) = find(world);
+        assert_ne!(renewed, fresh);
+        assert_eq!(home, expected);
     }
 }

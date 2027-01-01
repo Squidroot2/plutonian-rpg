@@ -204,7 +204,12 @@ pub fn bed_world_with_placements(
             Added(entry.id),
             entry.area,
             entry.class(),
-            Transform::from_translation(entry.position.into()),
+            Transform::from_translation(
+                entry
+                    .position_world(&crate::content::test_areas())
+                    .expect("fixture position")
+                    .into(),
+            ),
             health,
             definition
                 .loot_table()
