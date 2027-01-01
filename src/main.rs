@@ -1,3 +1,4 @@
+use plutonian_rpg::SmokeScenario;
 use std::{ffi::OsString, path::PathBuf};
 
 fn main() {
@@ -11,6 +12,7 @@ fn main() {
 fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<plutonian_rpg::Options, String> {
     let mut options = plutonian_rpg::Options::default();
     let mut args = args.into_iter();
+    let mut conflicting_smoke = false;
     while let Some(arg) = args.next() {
         if arg == "--save-dir" {
             let value = args
@@ -24,28 +26,11 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<plutonian_rpg:
                 .filter(|value| !value.is_empty() && !value.to_string_lossy().starts_with("--"))
                 .ok_or("--config-dir requires a non-empty directory path")?;
             options.config_dir = Some(PathBuf::from(value));
-        } else if arg == "--smoke-test" {
-            options.arena = true;
-        } else if arg == "--smoke-world" {
-            options.world = true;
-        } else if arg == "--smoke-nemi" {
-            options.nemi = true;
-        } else if arg == "--smoke-quest-tracking" {
-            options.quest_tracking = true;
-        } else if arg == "--smoke-drill" {
-            options.drill = true;
-        } else if arg == "--smoke-statuses" {
-            options.statuses = true;
-        } else if arg == "--smoke-console" {
-            options.console = true;
-        } else if arg == "--smoke-audio" {
-            options.audio = true;
-        } else if arg == "--smoke-bench" {
-            options.bench = true;
-        } else if arg == "--smoke-residency" {
-            options.residency = true;
-        } else if arg == "--smoke-population" {
-            options.population = true;
+        } else if let Some(scenario) = smoke_scenario(&arg) {
+            conflicting_smoke |= options
+                .smoke
+                .replace(scenario)
+                .is_some_and(|previous| previous != scenario);
         } else if arg == "--no-screenshots" {
             options.no_screenshots = true;
         } else if arg == "--no-vsync" {
@@ -56,32 +41,16 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<plutonian_rpg:
             return Err("smoke scenarios require building with --features smoke".into());
         }
     }
-    let smoke_count = [
-        options.arena,
-        options.world,
-        options.nemi,
-        options.quest_tracking,
-        options.drill,
-        options.statuses,
-        options.audio,
-        options.console,
-        options.bench,
-        options.residency,
-        options.population,
-    ]
-    .into_iter()
-    .filter(|mode| *mode)
-    .count();
-    if cfg!(not(feature = "smoke")) && smoke_count > 0 {
+    if cfg!(not(feature = "smoke")) && options.smoke.is_some() {
         return Err("smoke scenarios require building with --features smoke".into());
     }
-    if smoke_count > 1 {
+    if conflicting_smoke {
         return Err("choose one smoke mode".into());
     }
-    if options.no_screenshots && smoke_count == 0 {
+    if options.no_screenshots && options.smoke.is_none() {
         return Err("--no-screenshots requires a smoke scenario".into());
     }
-    if smoke_count == 0 {
+    if options.smoke.is_none() {
         if let Some(path) = options.save_dir.take() {
             options.save_dir = Some(resolve_dir("--save-dir", path)?);
         }
@@ -90,6 +59,23 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<plutonian_rpg:
         }
     }
     Ok(options)
+}
+
+fn smoke_scenario(arg: &std::ffi::OsStr) -> Option<SmokeScenario> {
+    Some(match arg.to_str()? {
+        "--smoke-test" => SmokeScenario::Arena,
+        "--smoke-world" => SmokeScenario::World,
+        "--smoke-nemi" => SmokeScenario::Nemi,
+        "--smoke-quest-tracking" => SmokeScenario::QuestTracking,
+        "--smoke-drill" => SmokeScenario::Drill,
+        "--smoke-statuses" => SmokeScenario::Statuses,
+        "--smoke-audio" => SmokeScenario::Audio,
+        "--smoke-console" => SmokeScenario::Console,
+        "--smoke-bench" => SmokeScenario::Bench,
+        "--smoke-residency" => SmokeScenario::Residency,
+        "--smoke-population" => SmokeScenario::Population,
+        _ => return None,
+    })
 }
 
 fn resolve_dir(flag: &str, path: PathBuf) -> Result<PathBuf, String> {
@@ -142,7 +128,7 @@ mod tests {
             "--smoke-world",
         ])
         .expect("smoke options");
-        assert!(options.world);
+        assert_eq!(options.smoke, Some(SmokeScenario::World));
         assert_eq!(options.save_dir, Some(PathBuf::from("golden")));
         assert_eq!(options.config_dir, Some(PathBuf::from("cfg")));
     }
@@ -186,29 +172,74 @@ mod tests {
         }
     }
 
+    const SMOKE_FLAGS: [(&str, SmokeScenario); 11] = [
+        ("--smoke-test", SmokeScenario::Arena),
+        ("--smoke-world", SmokeScenario::World),
+        ("--smoke-nemi", SmokeScenario::Nemi),
+        ("--smoke-quest-tracking", SmokeScenario::QuestTracking),
+        ("--smoke-drill", SmokeScenario::Drill),
+        ("--smoke-statuses", SmokeScenario::Statuses),
+        ("--smoke-audio", SmokeScenario::Audio),
+        ("--smoke-console", SmokeScenario::Console),
+        ("--smoke-bench", SmokeScenario::Bench),
+        ("--smoke-residency", SmokeScenario::Residency),
+        ("--smoke-population", SmokeScenario::Population),
+    ];
+
+    #[test]
+    fn ordinary_startup_selects_no_smoke_scenario() {
+        for args in [&[][..], &["--windowed"][..], &["--unrelated"][..]] {
+            assert_eq!(parse(args).expect("ordinary options").smoke, None);
+        }
+    }
+
     #[cfg(feature = "smoke")]
     #[test]
-    fn smoke_flags_set_their_mode_and_reject_a_second_mode() {
-        // One row per scenario flag beyond the arena/world/nemi cases
-        // covered above: the flag selects exactly its scenario's mode,
-        // and combining it with any second smoke mode is rejected.
-        let cases: [(&str, &str, fn(&plutonian_rpg::Options) -> bool); 4] = [
-            ("--smoke-quest-tracking", "--smoke-world", |options| {
-                options.quest_tracking
-            }),
-            ("--smoke-drill", "--smoke-test", |options| options.drill),
-            ("--smoke-statuses", "--smoke-world", |options| {
-                options.statuses
-            }),
-            ("--smoke-audio", "--smoke-world", |options| options.audio),
-        ];
-        for (flag, second, selected) in cases {
-            let options = parse(&[flag]).expect("smoke flag option");
-            assert!(selected(&options), "{flag} must select its smoke mode");
-            assert!(
-                parse(&[flag, second]).is_err(),
-                "{flag} combined with {second} must be rejected"
-            );
+    fn each_smoke_flag_selects_its_scenario_and_may_repeat() {
+        for (flag, scenario) in SMOKE_FLAGS {
+            for args in [&[flag][..], &[flag, flag][..]] {
+                let options = parse(args).expect("one smoke scenario");
+                assert_eq!(options.smoke, Some(scenario), "{args:?}");
+            }
+        }
+    }
+
+    #[cfg(feature = "smoke")]
+    #[test]
+    fn two_distinct_smoke_flags_are_rejected_in_either_order() {
+        for (first, _) in SMOKE_FLAGS {
+            for (second, _) in SMOKE_FLAGS {
+                if first == second {
+                    continue;
+                }
+                for args in [&[first, second][..], &[first, second, first][..]] {
+                    assert_eq!(
+                        parse(args).err().as_deref(),
+                        Some("choose one smoke mode"),
+                        "{args:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[cfg(not(feature = "smoke"))]
+    #[test]
+    fn smoke_flags_require_the_smoke_feature() {
+        for (flag, _) in SMOKE_FLAGS {
+            let message = parse(&[flag]).err().expect("smoke is not built");
+            assert!(message.contains("--features smoke"), "{message}");
+        }
+    }
+
+    #[test]
+    fn only_benchmarks_run_uncapped_and_only_two_fix_the_window() {
+        for (flag, scenario) in SMOKE_FLAGS {
+            let bench = flag == "--smoke-bench";
+            let fixed = matches!(flag, "--smoke-residency" | "--smoke-population");
+            assert_eq!(scenario.is_uncapped(), bench || fixed, "{flag}");
+            assert_eq!(scenario.has_fixed_window(), fixed, "{flag}");
+            assert_eq!(scenario.takes_screenshots(), !bench, "{flag}");
         }
     }
 }

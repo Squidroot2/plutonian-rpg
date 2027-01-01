@@ -49,11 +49,13 @@ pub(crate) use plutonian_game::level;
 pub mod sim;
 #[cfg(feature = "smoke")]
 mod smoke;
+mod smoke_scenario;
 #[cfg(test)]
 use bevy::window::{PresentMode, PrimaryWindow};
 use bevy::window::{WindowMode, WindowResizeConstraints};
 use bevy::{asset::io::AssetSourceBuilder, prelude::*, render::RenderPlugin};
 pub(crate) use plutonian_ui as ui;
+pub use smoke_scenario::SmokeScenario;
 
 /// Run the `plutonian-population` command line.
 #[cfg(feature = "population")]
@@ -69,23 +71,8 @@ pub fn navmesh_cli(args: impl IntoIterator<Item = String>) -> std::process::Exit
 
 /// Process options needed to construct the game application.
 pub struct Options {
-    pub arena: bool,
-    pub world: bool,
-    pub nemi: bool,
-    pub quest_tracking: bool,
-    pub drill: bool,
-    /// Exercise the shared temporary status lifecycle and HUD on desktop.
-    pub statuses: bool,
-    /// Exercise the Music and Effects mix on desktop.
-    pub audio: bool,
-    /// Exercise the developer console's skill commands on desktop.
-    pub console: bool,
-    /// Run the real-time multi-phase walk benchmark across Nivalis and the northern trail.
-    pub bench: bool,
-    /// Run the real-time world loading, memory and residency benchmark.
-    pub residency: bool,
-    /// Run one actor population workload in real time and time its frames.
-    pub population: bool,
+    /// The scripted run to launch in place of ordinary play.
+    pub smoke: Option<SmokeScenario>,
     /// Skip screenshot captures during the selected smoke scenario.
     pub no_screenshots: bool,
     pub windowed: bool,
@@ -104,17 +91,7 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         Self {
-            arena: false,
-            world: false,
-            nemi: false,
-            quest_tracking: false,
-            drill: false,
-            statuses: false,
-            audio: false,
-            console: false,
-            bench: false,
-            residency: false,
-            population: false,
+            smoke: None,
             no_screenshots: false,
             windowed: false,
             diagnostics: cfg!(feature = "diagnostics"),
@@ -127,38 +104,16 @@ impl Default for Options {
 /// Construct and run the game with the selected process options.
 pub fn run(options: Options) {
     let Options {
-        arena,
-        world,
-        nemi,
-        quest_tracking,
-        drill,
-        statuses,
-        audio,
-        console,
-        bench,
-        residency,
-        population,
+        smoke: scenario,
         windowed,
         diagnostics,
         save_dir,
         config_dir,
         ..
     } = options;
-    let smoke = arena
-        || world
-        || nemi
-        || quest_tracking
-        || drill
-        || statuses
-        || audio
-        || console
-        || bench
-        || residency
-        || population;
-    // Benchmarks measure uncapped frames in real time.
-    let uncapped = bench || residency || population;
-    // Every run of a benchmark that compares frame times draws the same number of pixels.
-    let fixed_size = residency || population;
+    let smoke = scenario.is_some();
+    let uncapped = scenario.is_some_and(SmokeScenario::is_uncapped);
+    let fixed_size = scenario.is_some_and(SmokeScenario::has_fixed_window);
     let settings = ui::settings::SettingsPlugin::load(
         smoke,
         config_dir,
@@ -210,22 +165,10 @@ pub fn run(options: Options) {
         CombatAudio::Enabled,
     );
     #[cfg(feature = "smoke")]
-    if residency {
-        app.add_plugins(smoke::ResidencyPlugin);
-    } else if population {
-        app.add_plugins(smoke::PopulationSmokePlugin);
-    } else if smoke {
+    if let Some(scenario) = scenario {
         app.add_plugins(smoke::SmokePlugin {
-            arena,
-            world,
-            nemi,
-            quest_tracking,
-            drill,
-            statuses,
-            audio,
-            console,
-            bench,
-            no_screenshots: options.no_screenshots || bench,
+            scenario,
+            no_screenshots: options.no_screenshots,
         });
     }
     app.run();
