@@ -3,10 +3,8 @@
 //! Nemi's return home and refusal dialogue are covered headlessly in
 //! `headless::crossing::flee_home`; Relay entry is covered in `headless::relay`
 //! and `smoke::statuses`.
-use super::{
-    ClickPhase, SmokeCommands, capture,
-    input::{send_click_at, send_ui_click},
-};
+use super::{SmokeCommands, capture};
+use crate::desktop_automation::{ClickPhase, send_click_at, send_ui_click};
 use crate::{
     camera::Orbit,
     combat::{Dead, Health},

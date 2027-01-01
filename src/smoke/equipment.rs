@@ -1,6 +1,7 @@
 //! Opt-in equipment playthrough using the live inventory UI and animated player rig.
 use super::SmokeCommands;
-use super::inventory::{InventorySmoke, click, equip_candidate, pointer_click, walk};
+use super::inventory::{InventorySmoke, equip_candidate, walk};
+use crate::desktop_automation::click;
 use crate::{
     GameState,
     attributes::{AttributeId, AttributeRanks},
@@ -9,7 +10,7 @@ use crate::{
     combat_feedback::AttackImpact,
     content::Items,
     equipment::{Equipment, EquipmentSlot, Handedness, WeaponKind, WornEquipment},
-    interaction::{InteractionTarget, Nearby},
+    interaction::{InteractionTarget, Nearby, pointer_click},
     inventory::{Inventory, InventoryKey, ItemKind, Pickup},
     loading::PendingScene,
     player::PlayerRead,

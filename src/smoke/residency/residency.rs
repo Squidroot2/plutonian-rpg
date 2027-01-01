@@ -21,12 +21,12 @@ use crate::{
     camera::Orbit,
     combat::Health,
     content::SaveCatalogResources,
+    desktop_automation::{DesktopInputPlugin, directional_shadows_env_override},
     dungeon::{PortalMouth, UseDungeonTarget},
     loading::LoadStatus,
     navigation::NavigationMeshes,
     player::{NewPlayerName, PLAYER_GROUND_OFFSET, Player},
     save::{RunSave, SaveSlot},
-    smoke::{SmokeInputPlugin, directional_shadows_env_override},
     terrain::walkable_height,
     world::{
         AreaId, AreaInstance, AreaMember, DirectionalShadowPreference, SmokeRun, transfer::Transfer,
@@ -254,7 +254,7 @@ impl Plugin for ResidencyPlugin {
         if shipped.is_some() || cache.is_some() {
             app.insert_resource(NavigationMeshes::with_stores(shipped, cache));
         }
-        app.add_plugins(SmokeInputPlugin)
+        app.add_plugins(DesktopInputPlugin)
             .insert_resource(SmokeRun(Instant::now()))
             .insert_resource(Residency::from_env())
             .insert_resource(SurfaceCopies(copies))

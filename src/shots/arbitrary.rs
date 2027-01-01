@@ -2,6 +2,7 @@ use super::{FRAME_STEP, OutputDir, SETTLE_FRAMES, ShotStep, capture_to, fail, pl
 use crate::{
     attributes::MAX_RANK,
     content::{ItemKind, Items},
+    desktop_automation::percentile,
     equipment::Equipment,
     inventory::Inventory,
     lantern::LanternState,
@@ -559,9 +560,9 @@ fn log_frame_stats(file: &str, samples_ms: &[f64]) {
     let count_f64 = f64::from(u32::try_from(count).expect("sample count fits in u32"));
     let mean = sorted.iter().sum::<f64>() / count_f64;
     let fps = if mean > 0.0 { 1_000.0 / mean } else { 0.0 };
-    let p50 = crate::smoke::percentile(&sorted, 0.50);
-    let p95 = crate::smoke::percentile(&sorted, 0.95);
-    let p99 = crate::smoke::percentile(&sorted, 0.99);
+    let p50 = percentile(&sorted, 0.50);
+    let p95 = percentile(&sorted, 0.95);
+    let p99 = percentile(&sorted, 0.99);
     println!(
         "FRAME_TIME {file} count={count} mean={mean:.3}ms ({fps:.1} fps) p50={p50:.3}ms p95={p95:.3}ms p99={p99:.3}ms"
     );
