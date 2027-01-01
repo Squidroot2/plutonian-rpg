@@ -35,13 +35,30 @@ Targeted maintenance commands on existing sources:
 - `-- --build-ice` — rebake scoured ice and `Ice tint` vertex colors into the existing outpost and Listening Flats after moving buildings, cliffs, waystones, or tracks by hand.
 - `blender --background -noaudio art/outpost.blend --python scripts/blender/render_title.py` — refresh the title-screen render after editing outpost scenery.
 
-After exporting, always run the headless asset validator from the repository root:
+After exporting, always run the headless asset checker from the repository root:
 
 ```sh
 cargo run --locked -p plutonian-assets
 ```
 
+To repeat the full `Asset validation` CI job locally, run each command separately from the repository root so each package builds with its own features:
+
+```sh
+cargo test --locked -p plutonian-asset-contracts
+cargo test --locked -p plutonian-assets
+cargo run --locked -p plutonian-assets
+```
+
 It validates GLB structure, Blender source coverage, embedded resources, collision companions, rig clips, and gear/pickup bounds against `data/items/catalog.item.ron`, `data/gear/catalog.gear.ron`, and the runtime registries.
+The checker builds no gameplay or engine code and needs no desktop dependencies,
+but it still needs the full source tree with Git LFS assets present
+because it reads the editable `.blend` sources under `art/`, the shipped GLBs under `assets/models/`, the catalogs under `data/`, and the GLB literals under `crates/plutonian-asset-contracts/src`.
+In CI the shipped asset check runs once in the `Asset validation` job,
+while gameplay catalog validation, golden save round trips, and the save schema check run in the `Asset and save validation` job;
+see [verification](verification.md#command-cheatsheet) for the commands each job runs.
+Put a declaration in `crates/plutonian-asset-contracts` when gameplay and the checker must agree on it (model paths, rig bones, clips, timing),
+in `crates/plutonian-assets` when only the checker enforces it (authored solids, tolerances, export requirements with no gameplay counterpart),
+and keep behavior that loads, spawns, or plays the asset in `crates/plutonian-game`.
 
 ## Authoring, rig, and collision conventions
 
