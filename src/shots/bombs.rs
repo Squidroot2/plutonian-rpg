@@ -1,6 +1,9 @@
 //! Thrown bomb captures in dim light: readable arcing flight, detonation bursts,
 //! and equipped consumable HUD icons for both Methane Bomb and Frost Bomb.
-use super::{OutputDir, SETTLE_FRAMES, ShotStep, capture_to, place_player};
+use super::{
+    OutputDir, SETTLE_FRAMES, capture_to, place_player,
+    runner::{DriverSystems, track},
+};
 use crate::{
     camera::Orbit,
     consumables::{BombBurst, ThrownBomb},
@@ -43,10 +46,18 @@ const SUBJECTS: [Subject; 2] = [
     },
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Step {
-    subject: usize,
-    phase: Phase,
+/// Bombs progress, shared by the PreUpdate input and PostUpdate capture
+/// systems so arc and detonation captures stay in flight together.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    /// First frame after startup hands off: stock every subject bomb,
+    /// then stage the first subject.
+    WaitPlaying,
+    Bombs {
+        /// Index into [`SUBJECTS`].
+        subject: usize,
+        phase: Phase,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,14 +80,18 @@ enum Phase {
     WaitForCaptures([Option<Entity>; 2]),
 }
 
-impl Step {
-    fn at(self, phase: Phase) -> ShotStep {
-        ShotStep::Bombs(Self { phase, ..self })
-    }
+/// Installs the bombs driver and its typed progress.
+pub(super) fn install(app: &mut App) {
+    track(app, Step::WaitPlaying);
+    app.add_systems(PreUpdate, drive_input.in_set(DriverSystems::PlayingInput))
+        .add_systems(
+            PostUpdate,
+            drive_captures.in_set(DriverSystems::PlayingCapture),
+        );
 }
 
-pub(super) fn drive_input(
-    mut step: ResMut<ShotStep>,
+fn drive_input(
+    mut step: ResMut<Step>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut orbit: ResMut<Orbit>,
     items: Res<Items>,
@@ -93,22 +108,26 @@ pub(super) fn drive_input(
     mut commands: Commands,
 ) {
     let (entity, player, dodge, transform, bag, equipped) = &mut *player;
-    if *step == ShotStep::WaitPlaying {
+    if *step == Step::WaitPlaying {
         keys.release(KeyCode::Enter);
         for subject in &SUBJECTS {
             let _ = bag.add(subject.item, 3, &items);
         }
-        *step = ShotStep::Bombs(Step {
+        *step = Step::Bombs {
             subject: 0,
             phase: Phase::Stage,
-        });
+        };
         return;
     }
-    let ShotStep::Bombs(current) = *step else {
+    let Step::Bombs {
+        subject: index,
+        phase,
+    } = *step
+    else {
         return;
     };
-    let subject = &SUBJECTS[current.subject];
-    match current.phase {
+    let subject = &SUBJECTS[index];
+    match phase {
         Phase::Stage => {
             place_player(
                 &spatial,
@@ -124,19 +143,31 @@ pub(super) fn drive_input(
                 CAMERA_DISTANCE_M,
             );
             commands.trigger(SelectConsumable(Some(subject.item)));
-            *step = current.at(Phase::Settle(SETTLE_FRAMES));
+            *step = Step::Bombs {
+                subject: index,
+                phase: Phase::Settle(SETTLE_FRAMES),
+            };
         }
         Phase::Settle(_) if dialogue.is_open() => {
             keys.press(KeyCode::Escape);
-            *step = current.at(Phase::Settle(SETTLE_FRAMES));
+            *step = Step::Bombs {
+                subject: index,
+                phase: Phase::Settle(SETTLE_FRAMES),
+            };
         }
         Phase::Settle(remaining) if remaining > 0 => {
             keys.release(KeyCode::Escape);
-            *step = current.at(Phase::Settle(remaining - 1));
+            *step = Step::Bombs {
+                subject: index,
+                phase: Phase::Settle(remaining - 1),
+            };
         }
         Phase::Settle(0) if player.grounded && equipped.kind() == Some(subject.item) => {
             keys.press(USE_KEY);
-            *step = current.at(Phase::WaitForBomb);
+            *step = Step::Bombs {
+                subject: index,
+                phase: Phase::WaitForBomb,
+            };
         }
         Phase::InFlight { .. } | Phase::WaitForBurst { .. } | Phase::Detonated { .. } => {
             keys.release(USE_KEY);
@@ -148,8 +179,8 @@ pub(super) fn drive_input(
     }
 }
 
-pub(super) fn drive_captures(
-    mut step: ResMut<ShotStep>,
+fn drive_captures(
+    mut step: ResMut<Step>,
     new_bombs: Query<Entity, Added<ThrownBomb>>,
     bombs: Query<(), With<ThrownBomb>>,
     new_bursts: Query<Entity, Added<BombBurst>>,
@@ -159,17 +190,24 @@ pub(super) fn drive_captures(
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
 ) {
-    let ShotStep::Bombs(current) = *step else {
+    let Step::Bombs {
+        subject: index,
+        phase,
+    } = *step
+    else {
         return;
     };
-    let subject = &SUBJECTS[current.subject];
-    match current.phase {
+    let subject = &SUBJECTS[index];
+    match phase {
         Phase::WaitForBomb => {
             if new_bombs.iter().next().is_some() {
-                *step = current.at(Phase::InFlight {
-                    spawned_at: time.elapsed(),
-                    arc_capture: None,
-                });
+                *step = Step::Bombs {
+                    subject: index,
+                    phase: Phase::InFlight {
+                        spawned_at: time.elapsed(),
+                        arc_capture: None,
+                    },
+                };
             }
         }
         Phase::InFlight {
@@ -178,28 +216,40 @@ pub(super) fn drive_captures(
         } => {
             if arc_capture.is_none() && time.elapsed() - spawned_at >= ARC_CAPTURE_AGE {
                 arc_capture = Some(capture_to(&mut commands, &out_dir.0, subject.arc_file));
-                *step = current.at(Phase::InFlight {
-                    spawned_at,
-                    arc_capture,
-                });
+                *step = Step::Bombs {
+                    subject: index,
+                    phase: Phase::InFlight {
+                        spawned_at,
+                        arc_capture,
+                    },
+                };
             }
             if new_bursts.iter().next().is_some() {
-                *step = current.at(Phase::Detonated {
-                    spawned_at: time.elapsed(),
-                    arc_capture,
-                    burst_capture: None,
-                });
+                *step = Step::Bombs {
+                    subject: index,
+                    phase: Phase::Detonated {
+                        spawned_at: time.elapsed(),
+                        arc_capture,
+                        burst_capture: None,
+                    },
+                };
             } else if bombs.is_empty() {
-                *step = current.at(Phase::WaitForBurst { arc_capture });
+                *step = Step::Bombs {
+                    subject: index,
+                    phase: Phase::WaitForBurst { arc_capture },
+                };
             }
         }
         Phase::WaitForBurst { arc_capture } => {
             if new_bursts.iter().next().is_some() {
-                *step = current.at(Phase::Detonated {
-                    spawned_at: time.elapsed(),
-                    arc_capture,
-                    burst_capture: None,
-                });
+                *step = Step::Bombs {
+                    subject: index,
+                    phase: Phase::Detonated {
+                        spawned_at: time.elapsed(),
+                        arc_capture,
+                        burst_capture: None,
+                    },
+                };
             }
         }
         Phase::Detonated {
@@ -213,7 +263,10 @@ pub(super) fn drive_captures(
                     &out_dir.0,
                     subject.detonation_file,
                 ));
-                *step = current.at(Phase::WaitForCaptures([arc_capture, burst_capture]));
+                *step = Step::Bombs {
+                    subject: index,
+                    phase: Phase::WaitForCaptures([arc_capture, burst_capture]),
+                };
             }
         }
         Phase::WaitForCaptures(pending) => {
@@ -222,11 +275,11 @@ pub(super) fn drive_captures(
                 .flatten()
                 .all(|entity| !captures.contains(entity));
             if done {
-                if current.subject + 1 < SUBJECTS.len() {
-                    *step = ShotStep::Bombs(Step {
-                        subject: current.subject + 1,
+                if index + 1 < SUBJECTS.len() {
+                    *step = Step::Bombs {
+                        subject: index + 1,
                         phase: Phase::Stage,
-                    });
+                    };
                 } else {
                     exit.write(AppExit::Success);
                 }

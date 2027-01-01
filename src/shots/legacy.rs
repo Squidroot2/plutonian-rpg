@@ -6,8 +6,7 @@
 //! migrates (see #1580).
 
 use super::{
-    arbitrary, bombs, cast, dialogue, inn_cellar, map, outdoor_area, power_cavern, quest_hud,
-    relay, roster, worm_nest,
+    dialogue, inn_cellar, outdoor_area, power_cavern, quest_hud, relay, roster, worm_nest,
 };
 use bevy::prelude::*;
 
@@ -17,11 +16,6 @@ use bevy::prelude::*;
 pub(super) enum ShotStep {
     #[default]
     WaitPlaying,
-    OpenMap(map::View),
-    SettleMap(map::View, u8),
-    WaitMapCapture(map::View, Entity),
-    Cast(cast::Step),
-    Bombs(bombs::Step),
     WormNest(worm_nest::Step),
     InnCellar(inn_cellar::Step),
     OutdoorArea(outdoor_area::Step),
@@ -30,7 +24,6 @@ pub(super) enum ShotStep {
     Roster(roster::Step),
     QuestHud(quest_hud::Step),
     Dialogue(dialogue::Step),
-    Arbitrary(arbitrary::Step),
 }
 
 /// Tracks a legacy driver from `WaitPlaying` with the typed watchdog.
