@@ -455,11 +455,20 @@ fn each_outdoor_pass_resolves_shifted_geometry_from_its_injected_catalog() {
             pass: &super::clara_abbey::CLARA,
             return_name: "Clara pass return",
             landmarks: &CLARA_LANDMARKS,
+            // The dais civilian and the camp confrontation leader are
+            // Clara's placed actor and encounter sites.
+            civilian: Some(ContentId::new("abbey_dais")),
+            encounter: Some(ContentId::new("clara_camp_leader")),
+            pickup: None,
         },
         ShiftFixture {
             pass: &super::trapper_ridge::RIDGE,
             return_name: "Trapper pass return",
             landmarks: &TRAPPER_LANDMARKS,
+            civilian: None,
+            encounter: None,
+            // The west methane-ice seam is the Ridge's renewing pickup.
+            pickup: Some(ContentId::new("trapper_camp_methane_ice_west")),
         },
     ];
     let shift = Vec3::new(13.0, 2.5, -17.0);
@@ -474,6 +483,9 @@ struct ShiftFixture {
     pass: &'static Pass,
     return_name: &'static str,
     landmarks: &'static [&'static str],
+    civilian: Option<ContentId>,
+    encounter: Option<ContentId>,
+    pickup: Option<ContentId>,
 }
 
 const CLARA_LANDMARKS: [&str; 1] = ["Clan hunting note"];
@@ -500,6 +512,9 @@ fn assert_shifted_pass(fixture: ShiftFixture, shift: Vec3) {
     let original_arrival = pass.arrival(app.world());
     assert_landed(&app, pass.area, original_arrival, pass.arrival_yaw);
     let original_spawns = spawned_positions(&mut app, fixture);
+    let baseline_sites = catalog_sites(&mut app, fixture);
+    let baseline_region = region_at_site(app.world(), pass.area, original_arrival);
+    discover_settlement(&mut app, pass.area);
     pass.leave(&mut app);
     assert_landed(&app, AreaId::NivalisBasin, pass.home, pass.home_yaw);
 
@@ -555,6 +570,15 @@ fn assert_shifted_pass(fixture: ShiftFixture, shift: Vec3) {
         portal_position(app.world_mut(), pass.entrance),
         entrance_position,
         "the Nivalis Basin mouth is restored at its authored anchor"
+    );
+
+    assert_fresh_shifted_pass_sites(
+        fixture,
+        &baseline_sites,
+        &baseline_region,
+        original_arrival,
+        entrance_position,
+        other_area_origin,
     );
 }
 
@@ -619,6 +643,318 @@ fn assert_borders_shifted(
         let after = Vec3::from_array(after.position);
         assert!((after - before).distance(shift) < 0.0001);
     }
+}
+
+/// One catalog actor or pickup snapshot from a fresh campaign, keyed by
+/// its stable placement identity with its live label and owning Area.
+struct CatalogSite {
+    key: String,
+    position: Vec3,
+    origin: Vec3,
+    name: String,
+    owner_area: AreaId,
+}
+
+fn instance_area_of(world: &World, instance: Entity) -> AreaId {
+    world
+        .get::<AreaInstance>(instance)
+        .expect("the owning instance is an Area")
+        .area
+}
+
+fn catalog_sites(app: &mut App, fixture: ShiftFixture) -> Vec<CatalogSite> {
+    use bevy::ecs::system::RunSystemOnce;
+
+    let pass = fixture.pass;
+    let world = app.world_mut();
+    let origin = area_origin(world, pass.area);
+    let placements = world.resource::<crate::content::Placements>().clone();
+    let mut sites = Vec::new();
+
+    if let Some(placement_id) = fixture.civilian {
+        let npc = {
+            let entry = placements
+                .npc_placements()
+                .find(|entry| entry.id == placement_id)
+                .unwrap_or_else(|| panic!("{placement_id} resolves in the placements catalog"));
+            assert_eq!(
+                entry.area, pass.area,
+                "the civilian stands in the pass Area"
+            );
+            entry.npc
+        };
+        let mut query = world.query::<(&NpcId, &Transform, &AreaMember, Option<&Name>)>();
+        let (position, name, owner) = query
+            .iter(world)
+            .find_map(|(found, transform, owner, name)| {
+                (*found == npc).then_some((
+                    transform.translation,
+                    name.expect("civilian label").as_str().to_owned(),
+                    owner.0,
+                ))
+            })
+            .unwrap_or_else(|| panic!("placed civilian {npc} must spawn"));
+        sites.push(CatalogSite {
+            key: format!("civilian:{placement_id}"),
+            position,
+            origin,
+            name,
+            owner_area: instance_area_of(world, owner),
+        });
+    }
+
+    if let Some(encounter_id) = fixture.encounter {
+        let entry = placements
+            .encounters()
+            .find(|entry| entry.id == encounter_id)
+            .unwrap_or_else(|| panic!("{encounter_id} resolves in the placements catalog"));
+        assert_eq!(
+            entry.area, pass.area,
+            "the encounter stands in the pass Area"
+        );
+        assert!(
+            entry.speaker.is_some(),
+            "the fixture encounter is the camp confrontation leader"
+        );
+        let wanted = crate::save::EncounterId::Added(encounter_id);
+        let mut query = world.query::<(
+            &crate::save::EncounterId,
+            &Transform,
+            &AreaMember,
+            Option<&Name>,
+        )>();
+        let (position, name, owner) = query
+            .iter(world)
+            .find_map(|(found, transform, owner, name)| {
+                (*found == wanted).then_some((
+                    transform.translation,
+                    name.expect("encounter label").as_str().to_owned(),
+                    owner.0,
+                ))
+            })
+            .unwrap_or_else(|| panic!("placed encounter {encounter_id} must spawn"));
+        sites.push(CatalogSite {
+            key: format!("encounter:{encounter_id}"),
+            position,
+            origin,
+            name,
+            owner_area: instance_area_of(world, owner),
+        });
+    }
+
+    if let Some(pickup_id) = fixture.pickup {
+        let entry = placements
+            .pickups()
+            .find(|entry| entry.id == pickup_id)
+            .unwrap_or_else(|| panic!("{pickup_id} resolves in the placements catalog"));
+        assert_eq!(entry.area, pass.area, "the pickup stands in the pass Area");
+        assert!(
+            entry.renews,
+            "the fixture pickup is a renewing material source"
+        );
+        let (placement, position, name, owner) = {
+            let mut query = world.query::<(
+                &crate::content::PlacedPickup,
+                &Transform,
+                &AreaMember,
+                Option<&Name>,
+            )>();
+            query
+                .iter(world)
+                .find_map(|(placed, transform, owner, name)| {
+                    (placed.id == pickup_id).then_some((
+                        *placed,
+                        transform.translation,
+                        name.expect("placed pickup label").as_str().to_owned(),
+                        owner.0,
+                    ))
+                })
+                .unwrap_or_else(|| panic!("placed pickup {pickup_id} must spawn"))
+        };
+        world
+            .run_system_once(
+                move |spatial: SpatialQuery,
+                      locations: Res<Locations>,
+                      areas: Res<crate::content::Areas>| {
+                    assert_pickup_grounded(&spatial, &locations, &areas, placement, position);
+                },
+            )
+            .expect("the pickup grounding probe must run");
+        sites.push(CatalogSite {
+            key: format!("pickup:{pickup_id}"),
+            position,
+            origin,
+            name,
+            owner_area: instance_area_of(world, owner),
+        });
+    }
+
+    sites
+}
+
+fn assert_sites_moved(before: &[CatalogSite], after: &[CatalogSite], shift: Vec3, area: AreaId) {
+    assert_eq!(
+        before.len(),
+        after.len(),
+        "{area:?} sampled catalog sites changed across the shift"
+    );
+    for (before_site, after_site) in before.iter().zip(after) {
+        assert_eq!(before_site.key, after_site.key, "stable placement identity");
+        assert_eq!(
+            before_site.name, after_site.name,
+            "{} label follows its stable placement",
+            before_site.key
+        );
+        assert_eq!(before_site.owner_area, area, "{} owner", before_site.key);
+        assert_eq!(after_site.owner_area, area, "{} owner", after_site.key);
+        let moved = after_site.position - before_site.position;
+        assert!(
+            (moved - shift).length() < LANDING_TOLERANCE_M,
+            "{} moved by {moved:?}, expected the Area shift {shift:?}",
+            before_site.key
+        );
+        let local_before = before_site.position - before_site.origin;
+        let local_after = after_site.position - after_site.origin;
+        assert!(
+            (local_after - local_before).length() < LANDING_TOLERANCE_M,
+            "{} local offset changed across the shift: {local_before:?} vs {local_after:?}",
+            before_site.key
+        );
+    }
+}
+
+fn region_at_site(world: &World, area: AreaId, position: Vec3) -> (ContentId, String) {
+    let areas = world.resource::<crate::content::Areas>();
+    let locations = world.resource::<Locations>();
+    locations
+        .region_at(areas, area, position.to_array())
+        .map(|region| (region.id, region.label.clone()))
+        .unwrap_or_else(|| panic!("{area:?} landing {position} stands in a named region"))
+}
+
+/// The one settlement-kind discovery location the Area catalogs.
+fn settlement_location(world: &World, area: AreaId) -> crate::content::LocationDefinition {
+    let settlements: Vec<_> = world
+        .resource::<Locations>()
+        .locations
+        .iter()
+        .filter(|location| {
+            location.area == area && location.kind == crate::content::LocationKind::Settlement
+        })
+        .collect();
+    assert_eq!(
+        settlements.len(),
+        1,
+        "{area:?} catalogs one settlement location to sample"
+    );
+    settlements[0].clone()
+}
+
+/// Stand at the Area's settlement center and let the real discovery
+/// system reward it once, naming the cataloged place.
+fn discover_settlement(app: &mut App, area: AreaId) {
+    let settlement = settlement_location(app.world(), area);
+    let center = Vec3::from_array(
+        settlement
+            .position_world(app.world().resource::<crate::content::Areas>())
+            .expect("the settlement center resolves against the Areas"),
+    );
+    place_player(app, center + Vec3::Y * 2.0);
+    step_until(app, 200, |world| {
+        world
+            .resource::<QuestJournal>()
+            .is_location_discovered(settlement.id)
+    });
+    app.update();
+    let notice = app
+        .world()
+        .resource::<crate::experience::ExperienceNotice>()
+        .text
+        .clone()
+        .expect("discovery publishes a notice");
+    assert!(
+        notice.contains(&settlement.name),
+        "discovery notice {notice:?} must name the cataloged settlement"
+    );
+}
+
+/// A fresh campaign whose catalog shifts only the pass Area before
+/// loading: its actor and pickup sites, landing region and settlement
+/// discovery all follow the shift, while the Nivalis mouth and the
+/// other outdoor neighbor stay put.
+fn assert_fresh_shifted_pass_sites(
+    fixture: ShiftFixture,
+    baseline_sites: &[CatalogSite],
+    baseline_region: &(ContentId, String),
+    baseline_landing: Vec3,
+    entrance_position: Vec3,
+    other_area_origin: Vec3,
+) {
+    let pass = fixture.pass;
+    let other_area = if pass.area == AreaId::ClaraAbbey {
+        AreaId::TrapperRidge
+    } else {
+        AreaId::ClaraAbbey
+    };
+    let shift = Vec3::new(150.0, 11.0, -230.0);
+
+    let mut app = game();
+    step_until(&mut app, 10_000, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::Title
+    });
+    crate::content::shift_area_origin(
+        &mut app.world_mut().resource_mut::<crate::content::Areas>(),
+        pass.area,
+        shift,
+    );
+    load_session(&mut app);
+
+    assert_eq!(
+        portal_position(app.world_mut(), pass.entrance),
+        entrance_position,
+        "the Nivalis Basin mouth stays in its own frame in the fresh shifted campaign"
+    );
+    assert_eq!(
+        area_origin(app.world(), other_area),
+        other_area_origin,
+        "the neighboring outdoor Area keeps its shipped origin"
+    );
+
+    pass.enter(&mut app);
+    assert_landed(&app, pass.area, pass.arrival(app.world()), pass.arrival_yaw);
+    let sites = catalog_sites(&mut app, fixture);
+    assert_sites_moved(baseline_sites, &sites, shift, pass.area);
+
+    assert_eq!(
+        region_at_site(app.world(), pass.area, pass.arrival(app.world())),
+        *baseline_region,
+        "the shifted landing resolves to the same named region"
+    );
+    let old_region = {
+        let world = app.world();
+        world
+            .resource::<Locations>()
+            .region_at(
+                world.resource::<crate::content::Areas>(),
+                pass.area,
+                baseline_landing.to_array(),
+            )
+            .map(|region| region.id)
+    };
+    assert_ne!(
+        old_region,
+        Some(baseline_region.0),
+        "the unshifted landing no longer resolves to the shifted region"
+    );
+
+    let settlement = settlement_location(app.world(), pass.area);
+    assert!(
+        !app.world()
+            .resource::<QuestJournal>()
+            .is_location_discovered(settlement.id),
+        "the fresh shifted campaign has not discovered the settlement yet"
+    );
+    discover_settlement(&mut app, pass.area);
 }
 
 fn portal_position(world: &mut World, expected: &str) -> Vec3 {
