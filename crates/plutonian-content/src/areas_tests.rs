@@ -1302,11 +1302,15 @@ fn station_sites_default_empty_and_reject_invalid_records_with_context() {
 #[test]
 fn readable_notice_sites_default_empty_allow_reuse_and_reject_invalid_records() {
     let base = shipped();
-    assert!(
-        base.areas
-            .iter()
-            .all(|area| area.readable_notices.is_empty())
-    );
+    let without_notices = r#"(
+        id: "empty_notices",
+        hud_label: "EMPTY",
+        scenes: [(visual: "models/old_relay.glb", collision: "models/old_relay_collision.glb")],
+        lighting: old_relay,
+    )"#;
+    let parsed: AreaDefinition =
+        crate::parse_ron(without_notices.as_bytes()).expect("readable notices default to empty");
+    assert!(parsed.readable_notices.is_empty());
 
     let site = ReadableNoticeDefinition {
         id: ContentId::new("trail_sign"),
