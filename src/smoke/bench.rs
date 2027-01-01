@@ -6,7 +6,7 @@ use crate::{
     camera::{FollowCamera, Orbit},
     campaign_sites,
     config::DirectionalShadowQuality,
-    content::Areas,
+    content::{Areas, world_point},
     dungeon::{PortalMouth, UseDungeonTarget},
     player::{Dodge, PLAYER_GROUND_OFFSET, Player},
     terrain::walkable_height,
@@ -76,11 +76,24 @@ impl BenchPhase {
         }
     }
 
+    /// World-space placement anchors, resolved once from Basin-local staging points.
     fn placement(self, areas: &Areas) -> Option<(Vec3, f32, f32)> {
         match self {
-            Self::Courtyard => Some((Vec3::new(3.8, 2.0, -4.5), 0.25, 0.25)),
-            Self::NorthWalk => Some((Vec3::new(0.0, 2.0, -16.0), 0.0, 0.22)),
-            Self::LookingSouth => Some((Vec3::new(0.0, 2.0, -55.0), std::f32::consts::PI, 0.22)),
+            Self::Courtyard => Some((
+                world_point(areas, AreaId::NivalisBasin, Vec3::new(3.8, 2.0, -4.5)),
+                0.25,
+                0.25,
+            )),
+            Self::NorthWalk => Some((
+                world_point(areas, AreaId::NivalisBasin, Vec3::new(0.0, 2.0, -16.0)),
+                0.0,
+                0.22,
+            )),
+            Self::LookingSouth => Some((
+                world_point(areas, AreaId::NivalisBasin, Vec3::new(0.0, 2.0, -55.0)),
+                std::f32::consts::PI,
+                0.22,
+            )),
             Self::SurfaceCove => Some((
                 campaign_sites::worm_nest_return_probe(areas),
                 std::f32::consts::FRAC_PI_2,
@@ -131,7 +144,7 @@ pub(super) fn drive(
     mut keys: ResMut<ButtonInput<KeyCode>>,
     spatial: SpatialQuery,
     game: Res<State<GameState>>,
-    areas: Res<Areas>,
+    areas: Option<Res<Areas>>,
     targets: Query<(Entity, &PortalMouth)>,
     overlay: Query<&BackgroundColor, With<TransferOverlay>>,
     hud: Query<&Text, With<RegionText>>,
@@ -165,6 +178,11 @@ pub(super) fn drive(
     if *game.get() != GameState::Playing {
         return;
     }
+    // Catalogs publish `Areas` before `Playing`, but `drive` is scheduled
+    // unconditionally from `Boot` so its parameter must be optional.
+    let Some(areas) = areas.as_deref() else {
+        return;
+    };
     let Ok(mut player) = players.single_mut() else {
         return;
     };
@@ -178,7 +196,7 @@ pub(super) fn drive(
             "BENCH: VSync off (PresentMode::AutoNoVsync); frame stats are uncapped, not player-facing frame pacing"
         );
         select_bench_shadow_preset(shadows.as_deref_mut());
-    } else if state.phase.placement(&areas).is_some() {
+    } else if state.phase.placement(areas).is_some() {
         // Only the placed phases measure the surface. Warmup is left out so
         // the preset has applied before the first check.
         assert_bench_shadow_preset(shadows.as_deref(), &key_lights);
@@ -196,7 +214,7 @@ pub(super) fn drive(
     }
 
     if !state.placed
-        && let Some((anchor, yaw, pitch)) = state.phase.placement(&areas)
+        && let Some((anchor, yaw, pitch)) = state.phase.placement(areas)
     {
         let (entity, ref mut controller, ref mut dodge, ref mut transform) = player;
         let filter = SpatialQueryFilter::from_excluded_entities([entity]);
