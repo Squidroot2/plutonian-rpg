@@ -1,8 +1,9 @@
 use super::{
-    arbitrary, bombs, cast, checkpoint,
+    COURTYARD_LOOK_TARGET, COURTYARD_SPOT, NEMI_APPROACH_SPOT, OutputDir, arbitrary, bombs,
+    capture_to, cast, checkpoint,
     cli::{self, ShotOptions},
-    crafting, creation, dialogue, inn_cellar, map, orbit, outdoor_area, power_cavern, quest_hud,
-    relay, roster, settings, sleep_allocation, worm_nest,
+    crafting, creation, dialogue, fail, inn_cellar, map, orbit, outdoor_area, place_player,
+    power_cavern, quest_hud, relay, roster, settings, sleep_allocation, tent_bed_anchor, worm_nest,
 };
 use crate::world::WorldSite;
 
@@ -14,11 +15,10 @@ use crate::{
     dialogue::Dialogue,
     interaction::{InteractionTarget, Nearby},
     loading::LoadStatus,
-    player::{Dodge, PLAYER_GROUND_OFFSET, Player},
+    player::{Dodge, Player},
     player_menu::{MenuTab, PlayerMenu},
     save::{SavePlugin, SaveSlot},
     smoke::{SmokeInputPlugin, inventory::click},
-    terrain::walkable_height,
     ui::title::{
         TitleBackdrop, TitleInput,
         profession::{ProfessionIllustration, ProfessionPicker},
@@ -34,19 +34,15 @@ use bevy::{
         keyboard::{Key, KeyboardInput},
     },
     prelude::*,
-    render::{
-        RenderPlugin,
-        view::screenshot::{Screenshot, ScreenshotCaptured},
-    },
+    render::{RenderPlugin, view::screenshot::Screenshot},
     time::TimeUpdateStrategy,
     window::{WindowMode, WindowResizeConstraints},
     winit::WinitSettings,
 };
 use std::{
     ffi::OsString,
-    fmt::Display,
     fs,
-    path::{Path, PathBuf},
+    path::PathBuf,
     time::{Duration, Instant},
 };
 
@@ -60,21 +56,8 @@ const CONVERSATION_SETTLE_FRAMES: u8 = 30;
 const WALL_TIMEOUT: Duration = Duration::from_mins(5);
 
 const PLAYER_NAME: &str = "Plutonian";
-/// The starting tent bed's interaction point, for framing shots of it.
-pub(super) fn tent_bed_anchor(areas: &plutonian_game::content::Areas) -> Vec3 {
-    let bed = areas
-        .bed(plutonian_game::save::STARTING_TENT_BED)
-        .expect("the tent bed is required");
-    Vec3::from_array(bed.anchor)
-}
-pub(super) const COURTYARD_SPOT: Vec3 = Vec3::new(3.8, 4.0, -4.5);
-pub(super) const COURTYARD_LOOK_TARGET: Vec3 = Vec3::new(0.0, 2.5, 5.0);
-pub(super) const NEMI_APPROACH_SPOT: Vec3 = Vec3::new(4.3, 4.0, -2.2);
 const CAVERN_CHAMBER_SPOT: Vec3 = Vec3::new(6.4, CHAMBER_FLOOR_Y + 3.0, 130.0);
 const CAVERN_LOOK_TARGET: Vec3 = Vec3::new(4.6, CHAMBER_FLOOR_Y + 1.5, 124.4);
-
-#[derive(Resource)]
-pub(super) struct OutputDir(pub(super) PathBuf);
 
 #[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ShotSuite {
@@ -364,35 +347,6 @@ fn stage_checkpoint(
             );
     }
     Ok(staged)
-}
-
-pub(super) fn capture_to(commands: &mut Commands, out_dir: &Path, filename: &str) -> Entity {
-    let path = out_dir.join(filename);
-    commands
-        .spawn(Screenshot::primary_window())
-        .observe(
-            move |capture: On<ScreenshotCaptured>, mut exit: MessageWriter<AppExit>| {
-                let result = capture
-                    .image
-                    .clone()
-                    .try_into_dynamic()
-                    .map_err(|error| error.to_string())
-                    .and_then(|image| {
-                        image
-                            .into_rgb8()
-                            .save(&path)
-                            .map_err(|error| error.to_string())
-                    });
-                match result {
-                    Ok(()) => println!("{}", path.display()),
-                    Err(error) => fail(
-                        &mut exit,
-                        format_args!("Could not save {}: {error}", path.display()),
-                    ),
-                }
-            },
-        )
-        .id()
 }
 
 #[derive(SystemParam)]
@@ -987,32 +941,6 @@ fn drive_ui_steps(drive: &mut WorldDrive) {
     }
 }
 
-pub(super) fn place_player(
-    spatial: &SpatialQuery,
-    filter: &SpatialQueryFilter,
-    player: &mut Player,
-    dodge: &mut Dodge,
-    transform: &mut Transform,
-    orbit: &mut Orbit,
-    area: AreaId,
-    probe: Vec3,
-    look_target: Vec3,
-    pitch: f32,
-    distance: f32,
-) {
-    let ground = walkable_height(spatial, filter, probe, 12.0, 0.0)
-        .unwrap_or_else(|| panic!("missing walkable ground below {probe}"));
-    let pos = Vec3::new(probe.x, ground + PLAYER_GROUND_OFFSET, probe.z);
-    player.respawn(dodge, transform, pos);
-    player.area = area;
-    let delta = look_target - pos;
-    let yaw = (-delta.x).atan2(-delta.z);
-    transform.rotation = Quat::from_rotation_y(yaw);
-    orbit.yaw = yaw;
-    orbit.pitch = pitch;
-    orbit.distance = distance;
-}
-
 fn watchdog(
     run: Res<SmokeRun>,
     state: Res<State<GameState>>,
@@ -1038,10 +966,4 @@ fn watchdog(
             ),
         );
     }
-}
-
-pub(super) fn fail(exit: &mut MessageWriter<AppExit>, error: impl Display) {
-    error!("{error}");
-    eprintln!("{error}");
-    exit.write(AppExit::error());
 }
