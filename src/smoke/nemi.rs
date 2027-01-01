@@ -20,9 +20,10 @@ use crate::{
     player::PlayerWrite,
     player::{Dodge, Player},
     player_menu::{MenuTab, PlayerMenu},
-    quest::{Beacon, LAST_LIGHT, QuestStatus, RELIGHT_BEACON},
+    quest::{LAST_LIGHT, QuestStatus, RELIGHT_BEACON},
     ui::quest_ui::{QuestRow, QuestSelection, QuestSubtab, QuestSubtabButton},
     weapon::{GRIP_SIDE, WeaponAttack},
+    world::Beacon,
 };
 use avian3d::prelude::*;
 use bevy::{

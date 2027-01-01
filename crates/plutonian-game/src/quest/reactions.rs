@@ -376,7 +376,6 @@ mod tests {
             QuestPlugin,
         ))
         .insert_state(GameState::Playing)
-        .init_asset::<StandardMaterial>()
         .add_message::<ActorDefeated>()
         .init_resource::<Hostility>()
         .insert_resource(npcs)

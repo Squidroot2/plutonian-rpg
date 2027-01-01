@@ -1,3 +1,4 @@
+use super::Beacon;
 use crate::{
     appearance::bind_actor_appearance,
     attributes::{AttributeId, AttributeRanks},
@@ -17,7 +18,6 @@ use crate::{
         ActorVisual, CharacterProgress, PLAYER_COLLIDER_LENGTH, PLAYER_GROUND_OFFSET,
         PLUTONIAN_COLLIDER_RADIUS_M, Player, SavedProgress, bind_actor_animation,
     },
-    quest::Beacon,
     save::{CheckpointOrigin, RunSave, STARTING_TENT_BED, checkpoint_origin},
     skills::SkillRanks,
     statuses::{ActorStatuses, StatusProfile},
@@ -193,6 +193,7 @@ impl Plugin for WorldPlugin {
         super::lighting::install(app);
         super::sole_contact::install(app);
         super::ambient::install(app);
+        super::beacon::install(app);
         app.init_resource::<WorldLayout>()
             .add_observer(spawn_world)
             .add_observer(spawn_checkpoint_beds)
@@ -413,18 +414,17 @@ fn spawn_surface(
     if !journal.has_occurred(crate::quest::QuestAction::RecoveredCore) {
         spawn_core(&mut commands, &gltfs, &assets, at(WorldSite::Core));
     }
-    spawn_beacon(
+    super::beacon::spawn(
         &mut commands,
         &mut meshes,
         &mut materials,
-        at(WorldSite::Beacon),
-        at(WorldSite::BeaconSocket),
+        *layout,
+        &areas,
         journal.beacon_powered(),
     );
     if *layout == WorldLayout::SmokeArena {
         spawn_smoke_arena_lights(&mut commands);
     }
-    commands.trigger(crate::quest::SpawnBeaconLens(at(WorldSite::Beacon)));
 }
 
 fn spawn_player(
@@ -600,49 +600,6 @@ fn spawn_core(commands: &mut Commands, gltfs: &Assets<Gltf>, assets: &GameAssets
             Transform::from_translation(position),
         ))
         .observe(scene_ready);
-}
-
-fn spawn_beacon(
-    commands: &mut Commands,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-    position: Vec3,
-    socket: Vec3,
-    powered: bool,
-) {
-    commands.spawn((
-        SessionEntity,
-        Beacon,
-        PointLight {
-            color: Color::srgb(0.2, 0.85, 1.0),
-            intensity: crate::quest::beacon_intensity(powered),
-            range: 45.0,
-            ..default()
-        },
-        Transform::from_translation(position),
-    ));
-    commands
-        .spawn((
-            SessionEntity,
-            Name::new("Beacon core socket"),
-            Target::BeaconSocket,
-            Transform::from_translation(socket),
-            Mesh3d(meshes.add(Cuboid::new(0.65, 0.60, 0.50))),
-            MeshMaterial3d(materials.add(StandardMaterial {
-                base_color: Color::srgb(0.14, 0.22, 0.27),
-                metallic: 0.7,
-                ..default()
-            })),
-        ))
-        .with_child((
-            Mesh3d(meshes.add(Torus::new(0.12, 0.20))),
-            MeshMaterial3d(materials.add(StandardMaterial {
-                base_color: Color::srgb(0.18, 0.62, 0.68),
-                emissive: LinearRgba::rgb(0.02, 0.30, 0.38),
-                ..default()
-            })),
-            Transform::from_xyz(0.0, 0.31, 0.0),
-        ));
 }
 
 /// Marks the open-sky key light whose shadow configuration follows

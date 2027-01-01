@@ -4,11 +4,11 @@ use crate::{
     headless_harness::{SleepMenuChoice, confirm_sleep_choice, open_sleep_menu},
     inventory::{Pickup, PickupArea, pickup_scene, spawn_pickup_with_scene},
     loading::{GameAssets, PendingScene},
-    quest::Beacon,
     save::{ActiveBed, CheckpointBed, EncounterId, LiveRestoreMode, RunSave, capture_area_records},
     storage::{RackDisplay, WeaponRackStorage},
     world::{
-        AreaInstance, AreaMember, AreaMembers, SessionEntity, build_area, own_in_area, remove_area,
+        AreaInstance, AreaMember, AreaMembers, Beacon, SessionEntity, build_area, own_in_area,
+        remove_area,
     },
 };
 use bevy::gltf::Gltf;

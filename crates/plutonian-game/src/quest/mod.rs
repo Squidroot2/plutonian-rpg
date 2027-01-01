@@ -26,8 +26,8 @@ pub use journal::{
 pub use plutonian_content::HitQuestAction;
 #[cfg(any(test, feature = "test-support"))]
 pub use quest::MYCELIUM_GOAL;
-pub(crate) use quest::beacon_intensity;
-pub use quest::{AutoTrackNewQuests, Beacon, QuestPlugin, SpawnBeaconLens};
+pub(crate) use quest::QuestRestoreSystems;
+pub use quest::{AutoTrackNewQuests, QuestPlugin};
 pub(crate) use reactions::{PlayerHitQuestActionSystems, hit_quest_action};
 pub use reactions::{QuestActionOnPlayerHit, QuestTransitionSystems};
 #[cfg(test)]

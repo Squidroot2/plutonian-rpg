@@ -822,7 +822,6 @@ mod tests {
             crate::quest::QuestPlugin,
         ))
         .insert_state(GameState::Playing)
-        .init_asset::<StandardMaterial>()
         .init_resource::<Dialogue>()
         .insert_resource(crate::content::test_npcs())
         .insert_resource(journal);
