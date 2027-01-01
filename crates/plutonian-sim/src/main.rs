@@ -1,3 +1,4 @@
+mod progression;
 mod report;
 
 use plutonian_game::travel::TravelCandidate;
