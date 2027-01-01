@@ -1,12 +1,12 @@
 use super::{areas, builds, expectations, gear, geometry, inventory, rig};
 
 use glam::{Mat4, Vec3};
+use plutonian_asset_contracts::enemy::{ENEMY_MODELS, EnemyModel, charger_roach, spitter_roach};
 use plutonian_asset_contracts::models::CHARACTER_MODEL;
 use plutonian_content::{
     Areas, BARE_MARKING_FIT, Catalog, EquipmentSlot, GROWTH_FACET_MATERIAL, GrowthStyle, ItemKind,
     Items, MARKING_MATERIAL, MarkingStyle, SurfaceRole, marking_fit, read_ron,
 };
-use plutonian_game::runtime::enemy::{ENEMY_MODELS, EnemyModel};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
@@ -432,31 +432,51 @@ const MAX_FRAME_ROTATION_STEP_RAD: f32 = 0.35;
 
 fn check_roach_variant_continuity(models: &BTreeMap<String, Model>, failures: &mut Failures) {
     let variants = [
-        (
-            plutonian_game::runtime::charger_roach::MODEL.path,
-            "ChargerIdle",
-            "ChargerCrawl",
-            "ChargerCharge",
-            plutonian_game::runtime::charger_roach::RECOVERY_CLIP,
-        ),
-        (
-            plutonian_game::runtime::spitter_roach::MODEL.path,
-            "SpitterIdle",
-            "SpitterCrawl",
-            "SpitterSpit",
-            plutonian_game::runtime::spitter_roach::RECOVERY_CLIP,
-        ),
+        (charger_roach::MODEL, charger_roach::RECOVERY_CLIP),
+        (spitter_roach::MODEL, spitter_roach::RECOVERY_CLIP),
     ];
-    for (path, idle, crawl, attack, recovery) in variants {
-        let Some(model) = models.get(path) else {
-            continue;
-        };
-        check_clip_seam(path, model, idle, true, idle, false, failures);
+    for (variant, recovery_name) in variants {
+        check_variant_continuity(&variant, recovery_name, models, failures);
+    }
+}
+
+fn check_variant_continuity(
+    variant: &EnemyModel,
+    recovery_name: &str,
+    models: &BTreeMap<String, Model>,
+    failures: &mut Failures,
+) {
+    let path = variant.path;
+    let [idle, attack, _death] = variant.clips.map(|clip| clip.name);
+    let crawl = variant.locomotion.map(|clip| clip.name);
+    failures.require(
+        crawl.is_some(),
+        path,
+        "expected a locomotion clip declaration",
+    );
+    let recovery = variant
+        .extra_clips
+        .iter()
+        .find_map(|clip| (clip.name == recovery_name).then_some(clip.name));
+    failures.require(
+        recovery.is_some(),
+        path,
+        format!("expected a {recovery_name:?} clip declaration"),
+    );
+    let Some(model) = models.get(path) else {
+        return;
+    };
+    check_clip_seam(path, model, idle, true, idle, false, failures);
+    if let Some(crawl) = crawl {
         check_clip_seam(path, model, crawl, true, crawl, false, failures);
-        check_clip_seam(path, model, idle, false, attack, false, failures);
+    }
+    check_clip_seam(path, model, idle, false, attack, false, failures);
+    if let Some(recovery) = recovery {
         check_clip_seam(path, model, attack, true, recovery, false, failures);
         check_clip_seam(path, model, recovery, true, idle, false, failures);
-        check_clip_smoothness(path, model, attack, failures);
+    }
+    check_clip_smoothness(path, model, attack, failures);
+    if let Some(recovery) = recovery {
         check_clip_smoothness(path, model, recovery, failures);
     }
 }
@@ -579,7 +599,7 @@ fn quat_angle(a: [f32; 4], b: [f32; 4]) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use plutonian_game::runtime::enemy::EnemyClip;
+    use plutonian_asset_contracts::enemy::EnemyClip;
 
     #[test]
     fn registry_entry_checks_missing_extra_clips_and_durations() {

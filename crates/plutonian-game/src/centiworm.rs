@@ -1,6 +1,6 @@
 use crate::{
     content::{EnemyDefinition, enemy_melee},
-    enemy::{self, EnemyClip, EnemyModel},
+    enemy,
     loading::EnemyVisuals,
     navigation::AgentSize,
     world::AreaId,
@@ -8,17 +8,8 @@ use crate::{
 use avian3d::prelude::Collider;
 use bevy::prelude::*;
 
-pub(crate) const MODEL: EnemyModel = EnemyModel {
-    path: "models/centiworm.glb",
-    clips: [
-        EnemyClip::new("CentiwormIdle", 1.6),
-        EnemyClip::new("CentiwormAttack", 1.0),
-        EnemyClip::new("CentiwormDeath", 0.8),
-    ],
-    visual_offset: Vec3::ZERO,
-    locomotion: Some(EnemyClip::new("CentiwormSkitter", 0.5)),
-    extra_clips: &[],
-};
+pub(crate) use plutonian_asset_contracts::enemy::centiworm::MODEL;
+
 pub const GROUND_OFFSET: f32 = 0.42;
 const WINDUP_EMISSIVE_BOOST: f32 = 1.5;
 

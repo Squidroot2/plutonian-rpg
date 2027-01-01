@@ -53,41 +53,7 @@ pub(crate) const DESTINATION_EPSILON_SQUARED: f32 = 0.0001;
 pub(crate) const ANIMATION_MOVEMENT_EPSILON_SQUARED: f32 = 0.000_001;
 const LOCOMOTION_BLEND: Duration = Duration::from_millis(100);
 
-/// The registry used by both runtime loading and the headless asset checker.
-pub const ENEMY_MODELS: &[EnemyModel] = &[
-    crate::worm::MODEL,
-    crate::centiworm::MODEL,
-    crate::broodmother::MODEL,
-    crate::roach::MODEL,
-    crate::charger_roach::MODEL,
-    crate::spitter_roach::MODEL,
-    crate::hushcap::MODEL,
-    crate::gullet_moth::MODEL,
-    crate::sawjaw::MODEL,
-];
-
-#[derive(Clone, Copy)]
-pub struct EnemyClip {
-    pub name: &'static str,
-    /// Duration of the authored export, independent of runtime playback speed.
-    pub duration_s: f32,
-}
-
-impl EnemyClip {
-    pub const fn new(name: &'static str, duration_s: f32) -> Self {
-        Self { name, duration_s }
-    }
-}
-
-pub struct EnemyModel {
-    pub path: &'static str,
-    /// Idle, attack, and death, in that order.
-    pub clips: [EnemyClip; 3],
-    pub locomotion: Option<EnemyClip>,
-    /// Additional named clips beyond idle/attack/death/locomotion (e.g. `SawjawRelease`).
-    pub extra_clips: &'static [EnemyClip],
-    pub visual_offset: Vec3,
-}
+pub use plutonian_asset_contracts::enemy::{ENEMY_MODELS, EnemyClip, EnemyModel};
 
 pub struct EnemyVisual {
     pub(crate) scene: Handle<WorldAsset>,

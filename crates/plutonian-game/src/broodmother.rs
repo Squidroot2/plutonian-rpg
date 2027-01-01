@@ -1,6 +1,6 @@
 use crate::{
     content::{Areas, ContentId, EnemyDefinition, enemy_melee, natural_regeneration},
-    enemy::{self, ChamberBounds, EnemyClip, EnemyModel, MeleeProfile},
+    enemy::{self, ChamberBounds, MeleeProfile},
     loading::EnemyVisuals,
     world::AreaId,
 };
@@ -9,17 +9,8 @@ use bevy::prelude::*;
 
 pub const ENCOUNTER_ID: ContentId = ContentId::new("worm_nest_broodmother");
 
-pub(crate) const MODEL: EnemyModel = EnemyModel {
-    path: "models/broodmother.glb",
-    clips: [
-        EnemyClip::new("BroodmotherIdle", 2.4),
-        EnemyClip::new("BroodmotherSlam", 3.3),
-        EnemyClip::new("BroodmotherDeath", 1.5),
-    ],
-    visual_offset: Vec3::ZERO,
-    locomotion: Some(EnemyClip::new("BroodmotherShift", 1.2)),
-    extra_clips: &[],
-};
+pub(crate) use plutonian_asset_contracts::enemy::broodmother::MODEL;
+
 pub const GROUND_OFFSET: f32 = 1.45;
 const SIGHT_TARGET_OFFSET: Vec3 = Vec3::new(0.0, 1.15, 0.0);
 pub(crate) const ATTACK_ORIGIN: Vec3 = Vec3::new(0.0, 0.40, 2.10);

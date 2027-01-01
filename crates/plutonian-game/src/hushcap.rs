@@ -1,7 +1,7 @@
 use crate::{
     content::{EnemyDefinition, enemy_body},
     enemy::{
-        self, EnemyClip, EnemyModel,
+        self,
         ranged::{ChargeLight, RangedAttack, SpitSource},
     },
     loading::EnemyVisuals,
@@ -10,17 +10,8 @@ use crate::{
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
-pub(crate) const MODEL: EnemyModel = EnemyModel {
-    path: "models/hushcap.glb",
-    clips: [
-        EnemyClip::new("HushcapIdle", 2.0),
-        EnemyClip::new("HushcapSpit", 2.1),
-        EnemyClip::new("HushcapDeath", 0.8),
-    ],
-    visual_offset: Vec3::ZERO,
-    locomotion: None,
-    extra_clips: &[],
-};
+pub(crate) use plutonian_asset_contracts::enemy::hushcap::MODEL;
+
 const CHARGE_LUMENS: f32 = 2_600.0;
 const CHARGE_RANGE_M: f32 = 2.4;
 

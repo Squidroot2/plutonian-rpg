@@ -12,6 +12,7 @@
 use glam as _;
 use plutonian_content as _;
 
+pub mod enemy;
 pub mod geometry;
 pub mod models;
 pub mod timing;
