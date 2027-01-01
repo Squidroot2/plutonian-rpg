@@ -1,14 +1,15 @@
 use super::{Failures, Model, Node, expectations::*, geometry::world_bounds};
 use glam::Vec3;
 use plutonian_asset_contracts::{
+    crossing::{
+        DEAD_GLASS_PREFIX, FLATS_MODEL, GATE_ENTITY_NAME, GATE_MODEL, GATE_SIZE,
+        REPAIRABLE_WAYSTONES, SPENT_CELL_PREFIX, VELLIK_LEGS, VELLIK_MODEL, WAGON_MODEL,
+        WAGON_WHEEL_PREFIX,
+    },
     geometry::{PLAYER_COLLIDER_LENGTH, PLAYER_GROUND_OFFSET, PLUTONIAN_COLLIDER_RADIUS_M},
     models::{OUTPOST_COLLISION_MODEL, OUTPOST_MODEL, SKY_NODE_NAMES},
 };
 use plutonian_content::{AreaId, Areas};
-use plutonian_game::runtime::crossing::{
-    DEAD_GLASS_PREFIX, FLATS_MODEL, GATE_ENTITY_NAME, GATE_MODEL, GATE_SIZE, REPAIRABLE_WAYSTONES,
-    SPENT_CELL_PREFIX, VELLIK_LEGS, VELLIK_MODEL, WAGON_MODEL, WAGON_WHEEL_PREFIX,
-};
 use std::collections::{BTreeMap, BTreeSet};
 
 type Models = BTreeMap<String, Model>;
