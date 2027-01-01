@@ -3,15 +3,53 @@
 use super::super::game;
 use crate::{
     GameState,
-    content::{shift_area_origin, test_areas},
-    crossing::{
-        CrossingGate, ILO_COUNT_BOOK_LOCAL, InnAuditorStation, gate_center, inn_auditor_post,
-    },
+    content::{ContentId, NpcId, shift_area_origin, test_areas},
+    crossing::{CrossingGate, InnAuditorStation, gate_center, inn_auditor_post, offstage_post},
+    dialogue::Speaker,
     headless_harness::{journal_with_cavern_gate_open, load_session, step_until},
     interaction::ReadableNotice,
     world::AreaId,
 };
 use bevy::prelude::*;
+
+const ILO_COUNT_BOOK_ID: ContentId = ContentId::new("ilo_count_book");
+
+#[test]
+fn a_shifted_basin_holds_the_auditor_offstage_until_the_meeting() {
+    let delta = Vec3::new(120.0, 35.0, -240.0);
+    let mut app = game();
+    step_until(&mut app, 10_000, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::Title
+    });
+    shift_area_origin(
+        &mut app.world_mut().resource_mut::<crate::content::Areas>(),
+        AreaId::NivalisBasin,
+        delta,
+    );
+    load_session(&mut app);
+    step_until(&mut app, 10_000, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::Playing
+            && world
+                .query::<(&NpcId, &Transform)>()
+                .iter(world)
+                .any(|(id, _)| *id == NpcId::Auditor)
+    });
+    let world = app.world_mut();
+    let mut auditors = world.query::<(&NpcId, &Transform, &Visibility)>();
+    let (_, pose, visibility) = auditors
+        .iter(world)
+        .find(|(id, ..)| **id == NpcId::Auditor)
+        .expect("the auditor is spawned");
+    assert_eq!(pose.translation, offstage_post(&test_areas()) + delta);
+    assert_eq!(*visibility, Visibility::Hidden);
+    assert!(
+        world
+            .query::<(&NpcId, &Speaker)>()
+            .iter(world)
+            .all(|(id, _)| *id != NpcId::Auditor),
+        "the offstage auditor has no speaker"
+    );
+}
 
 #[test]
 fn a_shifted_basin_moves_the_crossing_and_restores_its_gate_without_accumulating_lift() {
@@ -44,10 +82,21 @@ fn a_shifted_basin_moves_the_crossing_and_restores_its_gate_without_accumulating
         .expect("the count book")
         .1
         .translation;
+    let anchor = test_areas()
+        .get(AreaId::NivalisBasin)
+        .expect("Nivalis Basin is catalogued")
+        .readable_notices
+        .iter()
+        .find(|site| site.id == ILO_COUNT_BOOK_ID)
+        .expect("the count book is a Basin readable site")
+        .anchor_local;
     assert_eq!(
         book,
-        crate::content::world_point(&test_areas(), AreaId::NivalisBasin, ILO_COUNT_BOOK_LOCAL)
-            + delta
+        crate::content::world_point(
+            &test_areas(),
+            AreaId::NivalisBasin,
+            Vec3::from_array(anchor)
+        ) + delta
     );
     let station = world
         .query_filtered::<&Transform, With<InnAuditorStation>>()

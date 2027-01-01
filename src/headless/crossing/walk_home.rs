@@ -8,7 +8,7 @@ use crate::headless_harness::{journal_with_cavern_gate_open, step_until};
 use crate::{
     content::NpcId,
     crossing::{
-        COURTYARD_AUDITOR_POST, CrossingGate, GATE_SIZE, VILLAGER_BODY_SIZE, gate_center,
+        CrossingGate, GATE_SIZE, VILLAGER_BODY_SIZE, courtyard_auditor_post, gate_center,
         village::{self, Homebound},
     },
     dialogue::Speaker,
@@ -36,12 +36,16 @@ fn send_auditor_home(app: &mut App, from: Vec3) -> Entity {
         .iter(world)
         .find_map(|(entity, id)| (*id == NpcId::Auditor).then_some(entity))
         .expect("the auditor is spawned");
+    let walk = {
+        let areas = world.resource::<crate::content::Areas>();
+        Homebound::new(areas, NpcId::Auditor)
+    };
     let mut actor = world.entity_mut(auditor);
     actor
         .get_mut::<Transform>()
         .expect("the auditor has a pose")
         .translation = start;
-    actor.insert((Homebound::new(NpcId::Auditor), village::travel()));
+    actor.insert((walk, village::travel()));
     auditor
 }
 
@@ -61,6 +65,7 @@ fn hold(app: &mut App) {
 }
 
 fn finish_walk(app: &mut App, auditor: Entity, name: &str) {
+    let courtyard = courtyard_auditor_post(&crate::content::test_areas());
     let mut last = position(app.world(), auditor);
     for _ in 0..WALK_BUDGET {
         app.update();
@@ -73,7 +78,7 @@ fn finish_walk(app: &mut App, auditor: Entity, name: &str) {
         last = at;
         if world.get::<Homebound>(auditor).is_none() {
             assert!(
-                at.xz().distance(COURTYARD_AUDITOR_POST.xz()) < ARRIVAL_TOLERANCE_M,
+                at.xz().distance(courtyard.xz()) < ARRIVAL_TOLERANCE_M,
                 "{name}: stopped at {at}"
             );
             assert!(world.get::<Speaker>(auditor).is_some());

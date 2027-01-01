@@ -111,11 +111,6 @@ impl NoticeId {
     pub const WaystoneScrapFull: Self = Self::new("waystone_scrap_full");
     pub const ClaraPassObstructed: Self = Self::new("clara_pass_obstructed");
     pub const TrapperPassObstructed: Self = Self::new("trapper_pass_obstructed");
-    pub const IloCountBook: Self = Self::new("ilo_count_book");
-    pub const FellowFirstNote: Self = Self::new("fellow_first_note");
-    pub const FellowShelfNote: Self = Self::new("fellow_shelf_note");
-    pub const FellowLastNote: Self = Self::new("fellow_last_note");
-    pub const ClanHuntingNote: Self = Self::new("clan_hunting_note");
     pub const QuestMainThreadBroken: Self = Self::new("quest_main_thread_broken");
 
     /// The notices Rust raises, which the catalog must supply.
@@ -142,11 +137,6 @@ impl NoticeId {
         Self::WaystoneScrapFull,
         Self::ClaraPassObstructed,
         Self::TrapperPassObstructed,
-        Self::IloCountBook,
-        Self::FellowFirstNote,
-        Self::FellowShelfNote,
-        Self::FellowLastNote,
-        Self::ClanHuntingNote,
         Self::QuestMainThreadBroken,
     ];
 }

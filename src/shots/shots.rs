@@ -11,12 +11,12 @@ use crate::{
     camera::{FollowCamera, Orbit},
     cave::CHAMBER_FLOOR_Y,
     content::{BackgroundId, Backgrounds, Locations},
+    desktop_automation::click,
     dialogue::Dialogue,
     interaction::{InteractionTarget, Nearby},
     loading::LoadStatus,
     player::{Dodge, Player},
     player_menu::{MenuTab, PlayerMenu},
-    smoke::inventory::click,
     ui::title::{
         TitleBackdrop,
         profession::{ProfessionIllustration, ProfessionPicker},

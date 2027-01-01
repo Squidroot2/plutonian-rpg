@@ -139,9 +139,9 @@ const FAULTS: &[Fault] = &[
         name: "readable-notice",
         path: "areas/catalog.area.ron",
         write: Write::Prepend {
-            list: r#"id: "nivalis_basin","#,
-            entry: r#"readable_notices: [(id: "lost_sign", name: "Lost sign", prompt: "Read",
-                anchor_local: (0.0, 0.0, 0.0), notice: "no_such_notice")],"#,
+            list: r#"readable_notices: ["#,
+            entry: r#"(id: "lost_sign", name: "Lost sign", prompt: "Read",
+                anchor_local: (0.0, 0.0, 0.0), notice: "no_such_notice"),"#,
         },
         group: Group::Session,
         needles: &["nivalis_basin", "lost_sign", "notice", "no_such_notice"],
@@ -250,9 +250,9 @@ fn a_new_note_authored_only_in_data_can_be_read() {
     );
     prepend(
         "areas/catalog.area.ron",
-        r#"id: "nivalis_basin","#,
-        r#"readable_notices: [(id: "trail_sign", name: "Trail sign", prompt: "Read the sign",
-            anchor_local: (9.7, -0.4, -1.7), notice: "trail_warning_text")],"#,
+        r#"readable_notices: ["#,
+        r#"(id: "trail_sign", name: "Trail sign", prompt: "Read the sign",
+            anchor_local: (9.7, -0.4, -1.7), notice: "trail_warning_text"),"#,
     );
 
     let mut app = game_with_data(temp.path());

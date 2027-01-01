@@ -417,7 +417,7 @@ fn the_auditor_walks_up_only_after_the_player_looks_and_the_light_moves_first() 
     assert!(
         walking_pos
             .xz()
-            .distance(crate::crossing::COURTYARD_AUDITOR_POST.xz())
+            .distance(crate::crossing::courtyard_auditor_post(&crate::content::test_areas()).xz())
             > 20.0
     );
 }
@@ -604,7 +604,7 @@ fn auditor_moves_to_the_inn_after_sleep_and_the_debrief_pays_once() {
     assert!(!auditor_within(
         &app,
         auditor,
-        crate::crossing::COURTYARD_AUDITOR_POST,
+        crate::crossing::courtyard_auditor_post(&crate::content::test_areas()),
         20.0
     ));
     assert_eq!(
@@ -749,7 +749,7 @@ fn a_bed_save_reload_keeps_the_auditor_at_the_inn() {
     assert!(!auditor_within(
         &app,
         auditor,
-        crate::crossing::COURTYARD_AUDITOR_POST,
+        crate::crossing::courtyard_auditor_post(&crate::content::test_areas()),
         20.0
     ));
     // Sleep and Save captures the courtyard pose with the next day;
@@ -818,7 +818,7 @@ fn auditor_resumes_walking_to_nivalis_after_an_area_round_trip() {
     assert!(
         mid_walk
             .xz()
-            .distance(crate::crossing::COURTYARD_AUDITOR_POST.xz())
+            .distance(crate::crossing::courtyard_auditor_post(&crate::content::test_areas()).xz())
             > 20.0
     );
 
@@ -861,17 +861,15 @@ fn auditor_resumes_walking_to_nivalis_after_an_area_round_trip() {
             .get::<crate::crossing::village::Homebound>(restored)
             .is_none()
             && world.get::<Transform>(restored).is_some_and(|transform| {
-                transform
-                    .translation
-                    .xz()
-                    .distance(crate::crossing::COURTYARD_AUDITOR_POST.xz())
-                    < 0.25
+                transform.translation.xz().distance(
+                    crate::crossing::courtyard_auditor_post(&crate::content::test_areas()).xz(),
+                ) < 0.25
             })
     });
     assert!(auditor_within(
         &app,
         restored,
-        crate::crossing::COURTYARD_AUDITOR_POST,
+        crate::crossing::courtyard_auditor_post(&crate::content::test_areas()),
         0.25
     ));
 }

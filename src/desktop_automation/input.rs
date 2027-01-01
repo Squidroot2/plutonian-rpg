@@ -1,4 +1,4 @@
-use crate::{camera::CursorGrabAllowed, ui::title::TitleInput};
+use crate::{camera::CursorGrabAllowed, interaction::pointer_click, ui::title::TitleInput};
 use bevy::{
     camera::NormalizedRenderTarget,
     input::{
@@ -105,9 +105,24 @@ pub(crate) fn send_ui_click<'a, T>(
     send_click_at(window, pointer, &layout, &transform, phase)
 }
 
-pub(crate) struct SmokeInputPlugin;
+/// Trigger the targeted action `action` on its UI entity, for drivers that
+/// cannot aim a physical pointer at the node this frame.
+pub(crate) fn click<T: Component + PartialEq>(
+    commands: &mut Commands,
+    action: T,
+    actions: &Query<(Entity, &T)>,
+) {
+    let entity = actions
+        .iter()
+        .find(|(_, kind)| **kind == action)
+        .expect("missing UI action")
+        .0;
+    commands.trigger(pointer_click(entity));
+}
 
-impl Plugin for SmokeInputPlugin {
+pub(crate) struct DesktopInputPlugin;
+
+impl Plugin for DesktopInputPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(CursorGrabAllowed(false))
             .init_resource::<PointerInputSettings>()
@@ -136,14 +151,15 @@ impl Plugin for SmokeInputPlugin {
 }
 
 /// Runs the drivers that send text before the title and inventory UI read it.
+/// Only smoke scenarios send scripted text, so shots never name this set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, SystemSet)]
-pub(super) struct ScriptText;
+pub(crate) struct ScriptText;
 
 #[derive(Message)]
-pub(super) struct ScriptedTextInput(KeyboardInput);
+pub(crate) struct ScriptedTextInput(KeyboardInput);
 
 impl ScriptedTextInput {
-    pub(super) fn press(
+    pub(crate) fn press(
         window: Entity,
         key_code: KeyCode,
         logical_key: Key,
@@ -270,7 +286,7 @@ mod tests {
     #[test]
     fn smoke_filters_desktop_input_and_delivers_scripted_text_once() {
         let mut app = App::new();
-        app.add_plugins((InputPlugin, SmokeInputPlugin))
+        app.add_plugins((InputPlugin, DesktopInputPlugin))
             .add_message::<WindowEvent>()
             .add_message::<PointerInput>()
             .init_resource::<ReceivedText>()
@@ -372,7 +388,7 @@ mod tests {
     #[test]
     fn scripted_pointer_moves_measure_deltas_from_the_previous_move() {
         let mut app = App::new();
-        app.add_plugins((InputPlugin, SmokeInputPlugin))
+        app.add_plugins((InputPlugin, DesktopInputPlugin))
             .add_message::<WindowEvent>()
             .add_message::<PointerInput>()
             .init_resource::<MeasuredDeltas>()

@@ -3,7 +3,7 @@
 //! The workload and its driver are shared with the headless runner,
 //! in `crate::population`. `scripts/population_bench.py` runs both.
 
-use super::{SmokeInputPlugin, directional_shadows_env_override};
+use crate::desktop_automation::{DesktopInputPlugin, directional_shadows_env_override};
 use crate::{
     population::PopulationPlugin,
     world::{DirectionalShadowPreference, SmokeRun},
@@ -15,7 +15,7 @@ pub(crate) struct PopulationSmokePlugin;
 
 impl Plugin for PopulationSmokePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((SmokeInputPlugin, PopulationPlugin::from_env()))
+        app.add_plugins((DesktopInputPlugin, PopulationPlugin::from_env()))
             .insert_resource(SmokeRun(Instant::now()))
             .add_systems(Update, select_shadows.run_if(run_once));
     }

@@ -5,8 +5,6 @@ use super::{caravan, village};
     reason = "Arrival variants are named by live-record tests and transfers in #537"
 )]
 pub(crate) use caravan::Arrival;
-#[cfg(any(test, feature = "test-support"))]
-pub use caravan::COURTYARD_AUDITOR_POST;
 pub(crate) use caravan::OVERLOOK_LOCATION_ID;
 #[cfg(any(test, feature = "test-support"))]
 pub use caravan::PET_CROWN_LEAN_RAD;
@@ -24,8 +22,6 @@ pub use plutonian_asset_contracts::crossing::{
 use crate::{
     GameState,
     content::{Areas, WorldRules, world_point},
-    dialogue::NoticeId,
-    interaction::ReadableNotice,
     loading::{GameAssets, PendingScene, scene_ready, spawn_static_scenes},
     quest::QuestJournal,
     world::{AreaId, SessionEntity, SpawnAreaContent},
@@ -37,8 +33,13 @@ use bevy::{gltf::Gltf, prelude::*};
 const GATE_CENTER_LOCAL: Vec3 = Vec3::new(-30.0, 2.30, 27.2);
 
 const INN_AUDITOR_POST_LOCAL: Vec3 = Vec3::new(-109.0, -1.46, 514.0);
-/// Nivalis-Basin-local interaction anchor for Ilo's count book on the stand inside his tent.
-pub const ILO_COUNT_BOOK_LOCAL: Vec3 = Vec3::new(-109.85, -0.62, 165.4);
+/// The auditor's standing post in Nivalis on the meeting day, facing Nemi
+/// at conversational distance (feet origin, grounded by probe).
+pub(super) const COURTYARD_AUDITOR_POST_LOCAL: Vec3 = Vec3::new(3.86, 0.0, 0.58);
+/// Staging point outside the playable surface that holds a saveable actor
+/// until it is placed; resolved with the Basin so it stays offstage
+/// relative to the shifted terrain.
+const OFFSTAGE_LOCAL: Vec3 = Vec3::new(-145.0, 0.0, 70.0);
 /// Sealed cellar hatch floor center and interaction anchor inside the east storeroom.
 pub const INN_CELLAR_HATCH: Vec3 = Vec3::new(-92.5, -1.46, 512.2);
 /// Safe return landing north of the sealed cellar hatch, facing north (`yaw = 0.0`) into the storeroom.
@@ -60,9 +61,21 @@ pub fn gate_center(areas: &Areas) -> Vec3 {
     basin_point(areas, GATE_CENTER_LOCAL)
 }
 
-/// World-space post where the auditor stands at the inn.
+/// World-space post where the auditor stands at the inn. The
+/// `InnAuditorStation` entity is spawned at this same post.
 pub fn inn_auditor_post(areas: &Areas) -> Vec3 {
     basin_point(areas, INN_AUDITOR_POST_LOCAL)
+}
+
+/// World-space post where the auditor stands in the courtyard on the
+/// meeting day.
+pub fn courtyard_auditor_post(areas: &Areas) -> Vec3 {
+    basin_point(areas, COURTYARD_AUDITOR_POST_LOCAL)
+}
+
+/// World-space staging point outside the playable surface.
+pub fn offstage_post(areas: &Areas) -> Vec3 {
+    basin_point(areas, OFFSTAGE_LOCAL)
 }
 
 /// The auditor-room door, holding the world position it was built closed at.
@@ -245,7 +258,6 @@ fn spawn_crossing(
     );
 
     spawn_inn_fixtures(&mut commands, &areas, &mut meshes, &mut materials);
-    spawn_ilo_camp_fixtures(&mut commands, &areas);
 
     let model = models
         .get(&crossing.gate)
@@ -350,20 +362,6 @@ fn spawn_inn_fixtures(
         Name::new("Inn auditor station"),
         Transform::from_translation(inn_auditor_post(areas))
             .with_rotation(crate::terrain::ground_heading(Vec3::NEG_Z)),
-    ));
-}
-
-fn spawn_ilo_camp_fixtures(commands: &mut Commands, areas: &Areas) {
-    commands.spawn((
-        SessionEntity,
-        Name::new("Ilo's count book"),
-        ReadableNotice {
-            id: NoticeId::IloCountBook.id(),
-            area: AreaId::NivalisBasin,
-            label: "Read the count book".into(),
-            notice: NoticeId::IloCountBook,
-        },
-        Transform::from_translation(basin_point(areas, ILO_COUNT_BOOK_LOCAL)),
     ));
 }
 

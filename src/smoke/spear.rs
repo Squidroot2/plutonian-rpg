@@ -2,7 +2,8 @@
 use super::SmokeCommands;
 use bevy::{input::InputSystems, prelude::*};
 
-use super::inventory::{InventorySmoke, click, pointer_click, walk};
+use super::inventory::{InventorySmoke, walk};
+use crate::desktop_automation::click;
 use crate::{
     GameState,
     camera::Orbit,
@@ -10,7 +11,7 @@ use crate::{
     combat_feedback::AttackImpact,
     content::{ContentId, Items, SkillModifierTarget, Skills},
     equipment::{Equipment, EquipmentSlot, WeaponKind, WornEquipment},
-    interaction::{InteractionTarget, Nearby},
+    interaction::{InteractionTarget, Nearby, pointer_click},
     inventory::{Inventory, ItemKind, Pickup},
     loading::PendingScene,
     player::Player,

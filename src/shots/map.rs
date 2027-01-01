@@ -1,12 +1,12 @@
 use super::{OutputDir, SETTLE_FRAMES, ShotStep, capture_to, checkpoint::CheckpointLoader, fail};
 use crate::{
     content::{LocationId, Locations},
+    desktop_automation::{CompactCapture, CompactSize},
     experience::{DiscoveredLocations, LastDiscovery, VisitedAreas},
     interaction::pointer_click,
     player::Player,
     player_menu::{MenuTab, PlayerMenu},
     save::{PlutonianDate, RespawnClock},
-    smoke::compact_capture::{CompactCapture, CompactSize},
     ui::{
         map_ui::{MapSheet, SheetLink},
         menu_ui::PlayerMenuScreen,

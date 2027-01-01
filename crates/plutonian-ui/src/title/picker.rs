@@ -388,9 +388,7 @@ fn spawn_screen(commands: &mut Commands, host: GameState) {
     let error = commands
         .spawn((Text::default(), TextColor(Color::srgb(1.0, 0.6, 0.5))))
         .id();
-    let prompt = commands
-        .spawn(Text::new("Delete this save permanently?"))
-        .id();
+    let prompt = commands.spawn(Text::default()).id();
     // Its action names the file, so `render` adds it with the prompt.
     let confirm = spawn_button(commands, "Delete");
     let cancel = spawn_button(commands, "Cancel");
@@ -480,7 +478,7 @@ fn render(
             view.followed = picker.steps;
             reveal.0.clone_from(&picker.selected);
         }
-        if !opened && !picker.is_changed() && !bindings.is_changed() {
+        if !opened && !picker.is_changed() && !slot.is_changed() && !bindings.is_changed() {
             continue;
         }
         let confirming = picker.confirming.is_some();
@@ -504,6 +502,16 @@ fn render(
                 node.display = display;
             }
         }
+        set_text(
+            &mut texts,
+            view.prompt,
+            picker
+                .confirming
+                .as_deref()
+                .and_then(|path| position(&slot.entries, path))
+                .map(|index| delete_prompt(&slot.entries[index]))
+                .unwrap_or_default(),
+        );
         set_text(
             &mut texts,
             view.error,
@@ -795,6 +803,18 @@ fn entry_label(entry: &SaveEntry) -> String {
     format!("{name}{day}  —  {}", format_time(entry.modified))
 }
 
+/// Confirmation text naming the file `picker.confirming` would remove.
+fn delete_prompt(entry: &SaveEntry) -> String {
+    let filename = entry.path.file_name().map_or_else(
+        || entry.path.to_string_lossy(),
+        |name| name.to_string_lossy(),
+    );
+    format!(
+        "Delete this save permanently?\n{} ({filename})",
+        entry_label(entry)
+    )
+}
+
 // Convert filesystem timestamps to a stable UTC date without depending on the local timezone.
 fn format_time(time: Option<SystemTime>) -> String {
     let Some(seconds) = time
@@ -862,6 +882,16 @@ mod tests {
 
     fn selected(app: &App) -> Option<PathBuf> {
         app.world().resource::<SavePicker>().selected.clone()
+    }
+
+    fn prompt_text(app: &mut App) -> String {
+        let world = app.world_mut();
+        let prompt = world
+            .query::<&PickerView>()
+            .single(world)
+            .expect("one picker")
+            .prompt;
+        world.get::<Text>(prompt).expect("prompt text").0.clone()
     }
 
     fn files(app: &App) -> Vec<bool> {
@@ -933,6 +963,32 @@ mod tests {
                 app.world().resource::<SavePicker>().confirming.as_ref(),
                 Some(&last),
                 "{host:?}"
+            );
+            let last_name = last
+                .file_name()
+                .expect("save filename")
+                .to_string_lossy()
+                .into_owned();
+            let prompt = prompt_text(&mut app);
+            assert!(
+                prompt.contains("Unreadable save") && prompt.contains(&last_name),
+                "{host:?}: {prompt}"
+            );
+            // Updating only the slot metadata refreshes the open prompt.
+            if let Some(entry) = app
+                .world_mut()
+                .resource_mut::<SaveSlot>()
+                .entries
+                .iter_mut()
+                .find(|entry| entry.path == last)
+            {
+                entry.name = Some("Renamed".into());
+            }
+            app.update();
+            let prompt = prompt_text(&mut app);
+            assert!(
+                prompt.contains("Renamed") && prompt.contains(&last_name),
+                "{host:?}: {prompt}"
             );
             press(&mut app, KeyCode::Escape);
 
@@ -1051,12 +1107,24 @@ mod tests {
         assert_eq!(row_path(&mut app, "Day 5"), paths[1]);
 
         // Delete a preceding row, then act on a remaining one.
-        for target in [&paths[0], &paths[2], &paths[3]] {
+        for (target, expected_label, expected_file) in [
+            (&paths[0], "Twin · Day 1", "a.save"),
+            (&paths[2], "Day 7", "c.save"),
+            (&paths[3], "Unreadable save", "d.save"),
+        ] {
             click_button(
                 &mut app,
                 |a| matches!(a, PickerAction::Delete(p) if p == target),
             );
             app.update();
+            let prompt = prompt_text(&mut app);
+            assert!(
+                prompt.contains("Delete this save permanently?")
+                    && prompt.contains(expected_label)
+                    && prompt.contains(expected_file)
+                    && !prompt.contains(&dir.0.to_string_lossy().into_owned()),
+                "{prompt}"
+            );
             click_button(
                 &mut app,
                 |a| matches!(a, PickerAction::Confirm(p) if p == target),
@@ -1303,15 +1371,24 @@ mod tests {
                 let path = dir.0.join(format!("{index}.save"));
                 fs::write(&path, "unreadable").expect("write a save");
                 // Every other name wraps, so no row height predicts another.
-                let name = "Ada the long-winded wanderer ".repeat(1 + index % 2 * 6);
+                let name = format!(
+                    "Ada {index} {}",
+                    "the long-winded wanderer ".repeat(1 + index % 2 * 6)
+                );
                 SaveEntry {
                     path,
                     name: Some(name),
-                    day: None,
-                    modified: None,
+                    day: Some(u32::try_from(index).expect("index fits")),
+                    modified: Some(
+                        UNIX_EPOCH
+                            + Duration::from_secs(
+                                u64::try_from(index).expect("index fits") * 86_400,
+                            ),
+                    ),
                 }
             })
             .collect();
+        let expected_labels: Vec<_> = entries.iter().map(entry_label).collect();
         let paths: Vec<_> = entries.iter().map(|entry| entry.path.clone()).collect();
         let mut app = picker_layout_app(GameState::Title, UVec2::new(1280, 800), entries);
         let short_height = row_height(&mut app, &paths[0]);
@@ -1350,6 +1427,14 @@ mod tests {
         let manual = offset(&mut app);
         assert!(manual < revealed, "the wheel moved the list");
         tap(&mut app, KeyCode::Delete);
+        let prompt = prompt_text(&mut app);
+        assert!(
+            prompt.contains("Delete this save permanently?")
+                && prompt.contains(&expected_labels[5])
+                && prompt.contains("5.save")
+                && !prompt.contains(&dir.0.to_string_lossy().into_owned()),
+            "{prompt}"
+        );
         tap(&mut app, KeyCode::Escape);
         set_pane_height(&mut app, tall_height + 20.0);
         assert_eq!(offset(&mut app), manual);
@@ -1361,6 +1446,14 @@ mod tests {
         tap(&mut app, KeyCode::ArrowDown);
         wheel_to_top(&mut app);
         tap(&mut app, KeyCode::Delete);
+        let prompt = prompt_text(&mut app);
+        assert!(
+            prompt.contains("Delete this save permanently?")
+                && prompt.contains(&expected_labels[7])
+                && prompt.contains("7.save")
+                && !prompt.contains(&dir.0.to_string_lossy().into_owned()),
+            "{prompt}"
+        );
         tap(&mut app, KeyCode::Enter);
         assert_eq!(selected(&app).as_ref(), Some(&paths[6]));
         assert_selection_in_view(&mut app);

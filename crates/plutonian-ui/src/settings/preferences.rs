@@ -1,7 +1,9 @@
 use super::settings::{
-    FULLSCREEN_MODE, FpsPosition, TutorialsEnabled, VsyncEnabled, ssao_supported,
+    FULLSCREEN_MODE, FpsPosition, TutorialsEnabled, VsyncEnabled, WindowSizePreference,
+    ssao_supported,
 };
-use bevy::window::PrimaryWindow;
+use super::window_size::{Monitors, next_size};
+use bevy::window::{OnMonitor, PrimaryWindow};
 use bevy::{
     ecs::system::SystemParam, pbr::ScreenSpaceAmbientOcclusion, prelude::*, window::WindowMode,
 };
@@ -19,6 +21,7 @@ use plutonian_game::{
 #[derive(Clone, Copy)]
 pub(super) enum PreferenceAction {
     ToggleDisplay,
+    CycleWindowSize,
     ToggleVsync,
     CycleAntiAliasing,
     CycleBloom,
@@ -34,7 +37,9 @@ pub(super) enum PreferenceAction {
 pub(super) struct PreferenceEdits<'w, 's> {
     config: Res<'w, ConfigFile>,
     fps: ResMut<'w, FpsPosition>,
-    windows: Query<'w, 's, &'static mut Window, With<PrimaryWindow>>,
+    windows: Query<'w, 's, (&'static mut Window, Option<&'static OnMonitor>), With<PrimaryWindow>>,
+    monitors: Monitors<'w, 's>,
+    window_size: ResMut<'w, WindowSizePreference>,
     vsync: ResMut<'w, VsyncEnabled>,
     anti_aliasing: ResMut<'w, AntiAliasingPreference>,
     bloom: ResMut<'w, BloomPreference>,
@@ -54,12 +59,23 @@ impl PreferenceEdits<'_, '_> {
     pub(super) fn apply(&mut self, action: PreferenceAction) {
         match action {
             PreferenceAction::ToggleDisplay => {
-                if let Ok(mut window) = self.windows.single_mut() {
+                if let Ok((mut window, _)) = self.windows.single_mut() {
                     window.mode = if window.mode == WindowMode::Windowed {
                         FULLSCREEN_MODE
                     } else {
                         WindowMode::Windowed
                     };
+                }
+            }
+            PreferenceAction::CycleWindowSize => {
+                // The row is inactive in fullscreen.
+                if let Ok((window, on_monitor)) = self.windows.single()
+                    && window.mode == WindowMode::Windowed
+                    && let Some(next) =
+                        next_size(self.window_size.0, self.monitors.bounds(window, on_monitor))
+                {
+                    self.window_size.0 = next;
+                    self.config.save_window_size(next);
                 }
             }
             PreferenceAction::ToggleVsync => {

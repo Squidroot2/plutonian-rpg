@@ -7,7 +7,7 @@ rust-version = "1.100.0"
 license = "MIT"
 
 [workspace]
-members = [".", "crates/plutonian-content", "crates/plutonian-asset-contracts", "crates/plutonian-game", "crates/plutonian-ui", "crates/plutonian-art-preview", "crates/plutonian-save", "crates/plutonian-assets", "crates/plutonian-validate"]
+members = [".", "crates/plutonian-content", "crates/plutonian-asset-contracts", "crates/plutonian-game", "crates/plutonian-ui", "crates/plutonian-art-preview", "crates/plutonian-save", "crates/plutonian-assets", "crates/plutonian-validate", "crates/plutonian-sim"]
 default-members = [".", "crates/plutonian-content", "crates/plutonian-asset-contracts", "crates/plutonian-game", "crates/plutonian-ui", "crates/plutonian-art-preview", "crates/plutonian-save", "crates/plutonian-assets", "crates/plutonian-validate"]
 resolver = "3"
 
@@ -50,8 +50,6 @@ headless = []
 smoke = []
 # The headless population benchmark, with its work counts.
 population = ["headless", "plutonian-game/workload-counters"]
-# Deterministic, headless balance report built from the shipped catalogs.
-sim = []
 diagnostics = ["plutonian-ui/diagnostics"]
 trace = ["bevy/trace_tracy"]
 trace-memory = ["trace", "bevy/trace_tracy_memory"]
@@ -80,12 +78,6 @@ test = false
 name = "plutonian-navmesh"
 path = "src/bin/plutonian-navmesh.rs"
 required-features = ["headless"]
-test = false
-
-[[bin]]
-name = "plutonian-sim"
-path = "src/bin/plutonian-sim.rs"
-required-features = ["sim"]
 test = false
 
 [dependencies]

@@ -24,7 +24,7 @@ use plutonian_game::{
     camera::{
         AntiAliasingPreference, BloomPreference, MouseSensitivity, SsaoPreference, SsaoSupport,
     },
-    config::{self, ConfigFile, UserConfig},
+    config::{self, ConfigFile, UserConfig, WindowSize},
     controls::{Control, KeybindSlot},
     pause::PauseInputSystems,
     quest::AutoTrackNewQuests,
@@ -38,6 +38,10 @@ pub(super) struct MasterVolume(pub(super) f32);
 
 #[derive(Resource, Clone, Copy, PartialEq, Eq)]
 pub(super) struct VsyncEnabled(pub(super) bool);
+
+/// The saved windowed size, which may be larger than the current monitor.
+#[derive(Resource, Clone, Copy, PartialEq, Eq)]
+pub(super) struct WindowSizePreference(pub(super) WindowSize);
 
 /// Whether contextual tutorial popups are shown during play.
 /// Synced onto [`TutorialTips`] at startup and whenever toggled via
@@ -96,6 +100,13 @@ impl SettingsPlugin {
     /// snapshot.
     pub fn initial_present_mode(&self) -> PresentMode {
         vsync_present_mode(self.startup.vsync)
+    }
+
+    /// The windowed size for the window created with this prepared settings
+    /// snapshot, before any monitor is known.
+    /// A size too large for the monitor is replaced once it is.
+    pub fn initial_window_size(&self) -> UVec2 {
+        self.startup.window_size.size()
     }
 }
 
@@ -208,6 +219,7 @@ pub enum Action {
     OpenSound,
     OpenControls,
     ToggleDisplay,
+    CycleWindowSize,
     ToggleVsync,
     CycleAntiAliasing,
     CycleBloom,
@@ -253,6 +265,7 @@ impl Plugin for SettingsPlugin {
         let effects_volume = EffectsVolume(self.startup.effects_volume);
         let mouse_sensitivity = MouseSensitivity(self.startup.mouse_sensitivity);
         let vsync_enabled = VsyncEnabled(self.startup.vsync);
+        let window_size = WindowSizePreference(self.startup.window_size);
         let anti_aliasing = AntiAliasingPreference(self.startup.anti_aliasing);
         let auto_track_new_quests = AutoTrackNewQuests(self.startup.auto_track_new_quests);
         let tutorials_enabled = TutorialsEnabled(self.startup.tutorials);
@@ -283,6 +296,7 @@ impl Plugin for SettingsPlugin {
             .insert_resource(effects_volume)
             .insert_resource(mouse_sensitivity)
             .insert_resource(vsync_enabled)
+            .insert_resource(window_size)
             .insert_resource(anti_aliasing)
             .insert_resource(auto_track_new_quests)
             .insert_resource(tutorials_enabled)
@@ -316,6 +330,7 @@ impl Plugin for SettingsPlugin {
                 (
                     apply::apply_master_volume,
                     apply::apply_vsync,
+                    apply::apply_window_size,
                     apply::apply_auto_track,
                     apply::apply_tutorials.before(TutorialSystems),
                 ),
@@ -937,8 +952,11 @@ mod tests {
     use super::*;
     use crate::{settings::slider::SliderTrack, title::TitlePlugin};
     use bevy::{
-        asset::AssetPlugin, pbr::ScreenSpaceAmbientOcclusion, picking::hover::PickingInteraction,
-        state::app::StatesPlugin, window::PrimaryWindow,
+        asset::AssetPlugin,
+        pbr::ScreenSpaceAmbientOcclusion,
+        picking::hover::PickingInteraction,
+        state::app::StatesPlugin,
+        window::{Monitor, PrimaryWindow},
     };
     use plutonian_game::{
         GameState,
@@ -1969,6 +1987,7 @@ mod tests {
         press(app, KeyCode::KeyS);
         press(app, KeyCode::KeyS);
         press(app, KeyCode::KeyS);
+        press(app, KeyCode::KeyS);
         assert_eq!(
             app.world().resource::<SettingsSelection>().0,
             SelectionTarget::Action(Action::CycleBloom),
@@ -2304,6 +2323,62 @@ mod tests {
         click_settings_action(&mut app, Action::ToggleVsync, PointerButton::Primary);
         assert_eq!(present_mode(&app), PresentMode::AutoNoVsync);
         assert!(!ConfigFile(Some(dir.file())).load().vsync);
+    }
+
+    #[test]
+    fn window_size_is_inactive_in_fullscreen_and_applies_live_and_persists_in_windowed() {
+        let dir = IsolatedConfigDir::new("window-size");
+        let file = ConfigFile(Some(dir.file()));
+        file.save_window_size(WindowSize::W1600H900);
+        let mut app = paused_settings_app(&dir);
+        app.world_mut().spawn(Monitor {
+            name: None,
+            physical_width: 1920,
+            physical_height: 1080,
+            physical_position: IVec2::ZERO,
+            refresh_rate_millihertz: None,
+            scale_factor: 1.0,
+            video_modes: Vec::new(),
+        });
+        let window = app
+            .world_mut()
+            .spawn((
+                Window {
+                    mode: FULLSCREEN_MODE,
+                    ..default()
+                },
+                PrimaryWindow,
+            ))
+            .id();
+        app.update();
+        let size = |app: &App| {
+            app.world()
+                .get::<Window>(window)
+                .expect("the primary window")
+                .resolution
+                .size()
+        };
+
+        open_paused_settings(&mut app);
+        click_settings_action(&mut app, Action::OpenDisplay, PointerButton::Primary);
+        let fullscreen_size = size(&app);
+        click_settings_action(&mut app, Action::CycleWindowSize, PointerButton::Primary);
+        press_key(&mut app, KeyCode::Enter);
+        assert_eq!(size(&app), fullscreen_size);
+        assert_eq!(file.load().window_size, WindowSize::W1600H900);
+
+        click_settings_action(&mut app, Action::ToggleDisplay, PointerButton::Primary);
+        app.update();
+        assert_eq!(size(&app), WindowSize::W1600H900.size().as_vec2());
+
+        click_settings_action(&mut app, Action::CycleWindowSize, PointerButton::Primary);
+        assert_eq!(size(&app), WindowSize::W1920H1080.size().as_vec2());
+        assert_eq!(file.load().window_size, WindowSize::W1920H1080);
+
+        // 2560×1440 does not fit this monitor, so the cycle wraps past it.
+        press_key(&mut app, KeyCode::Enter);
+        assert_eq!(size(&app), WindowSize::W1280H720.size().as_vec2());
+        assert_eq!(file.load().window_size, WindowSize::W1280H720);
     }
 
     #[test]

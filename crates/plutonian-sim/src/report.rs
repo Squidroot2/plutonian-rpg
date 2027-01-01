@@ -5,25 +5,24 @@
 //! as the game. It models direct hits only, with no AI, movement, stamina,
 //! blocking, hit protection, or projectile travel.
 
-use crate::{
-    attributes::{AttributeId, AttributeRanks, DEFAULT_RANK, MAX_RANK, MovementCosts},
+use az::CheckedAs;
+use plutonian_content::{
+    AttributeId, Backgrounds, CONTAIN_THE_HUSHCAPS, CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE,
+    CatalogSelection, ContentId, DEFAULT_RANK, Enemies, EnemyArchetype, EnemyDefinition,
+    EquipmentSlot, ItemKind, Items, LAST_LIGHT, Level, MAX_RANK, NpcId, Npcs, OLD_RELAY,
+    Placements, PowerTargeting, Powers, QuestCatalog, QuestId, Recipes, load_catalogs,
+};
+use plutonian_game::{
+    attributes::{AttributeRanks, MovementCosts},
     combat::mitigated_damage,
-    content::{
-        Backgrounds, CatalogSelection, ContentId, Enemies, EnemyArchetype, EnemyDefinition, Items,
-        NpcId, Npcs, Placements, PowerTargeting, Powers, Recipes, build_starting_state,
-        clan_loadout, enemy_body, enemy_melee, load_catalogs,
-    },
-    equipment::{Equipment, EquipmentSlot},
+    content::{build_starting_state, clan_loadout, enemy_body, enemy_melee, npc_loadout},
+    equipment::Equipment,
     experience::{Experience, ExperienceReward},
-    inventory::ItemKind,
-    level::Level,
     player::CharacterProgress,
-    quest::{self, QuestCatalog, QuestId},
     ranged::POST_FIRE_RECOVERY_S,
     travel::{TravelCandidate, crossover, full_bar_actions, selected_ranks},
     weapon::weapon_timing,
 };
-use az::CheckedAs;
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
@@ -357,7 +356,7 @@ fn guard_stats(
     items: &Items,
     npcs: &Npcs,
 ) -> Result<EnemyStats, String> {
-    let (ranks, _, equipment) = plutonian_game::content::npc_loadout(npcs, NpcId::Sella, items);
+    let (ranks, _, equipment) = npc_loadout(npcs, NpcId::Sella, items);
     melee_humanoid_stats(archetype, definition, items, &ranks, &equipment)
         .ok_or_else(|| "the guard needs a main-hand weapon".to_owned())
 }
@@ -697,7 +696,7 @@ fn route_steps(quests: &QuestCatalog) -> Vec<RouteStep> {
         },
         RouteStep {
             id: ContentId::new("cavern_worm"),
-            quest: Some(quest::LAST_LIGHT),
+            quest: Some(LAST_LIGHT),
             note: "Core cavern, then return to Nemi".to_owned(),
         },
         RouteStep {
@@ -712,22 +711,19 @@ fn route_steps(quests: &QuestCatalog) -> Vec<RouteStep> {
         },
         RouteStep {
             id: ContentId::new("relay_archive_hushcap"),
-            quest: Some(quest::OLD_RELAY),
+            quest: Some(OLD_RELAY),
             note: "Old Relay archive (optional kill)".to_owned(),
         },
     ];
     let cavern_requirement = quests
-        .defeat_requirement(
-            quest::CONTAIN_THE_HUSHCAPS,
-            quest::CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE,
-        )
+        .defeat_requirement(CONTAIN_THE_HUSHCAPS, CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE)
         .expect("shipped cavern defeat requirement");
     let cavern_goal = usize::try_from(cavern_requirement.threshold).expect("threshold fits usize");
     for (index, &id) in cavern_requirement.placements.iter().enumerate() {
         let required = index < cavern_goal;
         steps.push(RouteStep {
             id,
-            quest: (index + 1 == cavern_goal).then_some(quest::CONTAIN_THE_HUSHCAPS),
+            quest: (index + 1 == cavern_goal).then_some(CONTAIN_THE_HUSHCAPS),
             note: if required {
                 format!(
                     "Cavern Hushcap {index}/{goal}{report}",
@@ -795,10 +791,7 @@ fn write_experience(out: &mut String, catalogs: &SimCatalogs) -> Result<(), Stri
         + usize::try_from(
             catalogs
                 .quests
-                .defeat_requirement(
-                    quest::CONTAIN_THE_HUSHCAPS,
-                    quest::CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE,
-                )
+                .defeat_requirement(CONTAIN_THE_HUSHCAPS, CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE)
                 .expect("shipped cavern defeat requirement")
                 .threshold,
         )
@@ -1128,14 +1121,15 @@ fn optional_metres(value: Option<f64>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
+    use bevy::{prelude::*, state::app::StatesPlugin};
+    use plutonian_content::test_support::{
+        shipped_data_root, test_enemies, test_items, test_npcs, test_powers, test_recipes,
+    };
+    use plutonian_game::{
         GameState,
         combat::{CombatPlugin, Dead, Defense, Health, Hit},
-        content::{test_enemies, test_items, test_npcs, test_powers, test_recipes},
         dialogue::Dialogue,
-        inventory::ItemKind,
     };
-    use bevy::{prelude::*, state::app::StatesPlugin};
 
     fn worm_enemies(health: u32) -> Enemies {
         ron::from_str(&format!(
@@ -1167,6 +1161,7 @@ mod tests {
         let mut candidate = TravelCandidate::shipped();
         candidate.sprint_speed_mps = 9.0;
         let options = SimOptions {
+            data_root: shipped_data_root(),
             travel_candidate: Some(candidate),
             ..SimOptions::default()
         };
@@ -1179,6 +1174,7 @@ mod tests {
         let mut invalid = TravelCandidate::shipped();
         invalid.walk_speed_mps = 0.0;
         let invalid_options = SimOptions {
+            data_root: shipped_data_root(),
             travel_candidate: Some(invalid),
             ..SimOptions::default()
         };

@@ -1,0 +1,20 @@
+[package]
+name = "plutonian-sim"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100.0"
+license = "MIT"
+
+[lints]
+workspace = true
+
+[dependencies]
+az = "1"
+plutonian-content = { path = "../plutonian-content" }
+plutonian-game = { path = "../plutonian-game" }
+strum = { version = "0.28", features = ["derive"] }
+
+[dev-dependencies]
+bevy.workspace = true
+plutonian-content = { path = "../plutonian-content", features = ["test-support"] }
+ron = "0.12"
