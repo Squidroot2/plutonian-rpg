@@ -306,7 +306,6 @@ pub(crate) fn take_corpse_stack(app: &mut App, corpse: Entity, index: usize) {
 }
 
 /// Take the live corpse stack holding `item`, wherever it currently sits.
-#[cfg(test)]
 pub(crate) fn take_corpse_item(app: &mut App, corpse: Entity, item: crate::inventory::ItemKind) {
     let index = app
         .world()
