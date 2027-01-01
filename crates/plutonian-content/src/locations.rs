@@ -67,7 +67,24 @@ pub struct Landmark {
     pub id: ContentId,
     #[serde(default)]
     pub area: AreaId,
-    pub kind: LandmarkKind,
+    /// Geometry in `area`'s local metres; see [`Self::points_world`].
+    pub geometry_local: LandmarkKind,
+}
+
+impl Landmark {
+    /// Every geometry vertex in world space, translated by this landmark's
+    /// own `area` origin, in authored order. A vertex that does not
+    /// translate yields its error in place.
+    pub fn points_world<'a>(
+        &'a self,
+        areas: &'a Areas,
+    ) -> impl Iterator<Item = Result<[f32; 3], String>> + 'a {
+        let area = self.area;
+        self.geometry_local
+            .points()
+            .iter()
+            .map(move |point| areas.local_to_world(area, *point))
+    }
 }
 
 #[derive(Clone, Deserialize)]
@@ -78,6 +95,7 @@ pub enum LandmarkKind {
 }
 
 impl LandmarkKind {
+    /// The authored points in the owning Area's local metres.
     pub fn points(&self) -> &[[f32; 3]] {
         match self {
             Self::Beacon(point) | Self::Hatch(point) => std::slice::from_ref(point),
@@ -181,7 +199,8 @@ impl Locations {
     }
 
     /// Every location, landmark and region must name a defined Area,
-    /// and every location center must translate into world space.
+    /// and every location center and landmark vertex must translate
+    /// into world space.
     pub fn validate_area_references(&self, areas: &Areas) -> Result<(), String> {
         for location in &self.locations {
             areas.require(
@@ -197,6 +216,14 @@ impl Locations {
                 landmark.area,
                 &format!("Landmark {} field area", landmark.id),
             )?;
+            for (index, point) in landmark.points_world(areas).enumerate() {
+                point.map_err(|error| {
+                    format!(
+                        "Landmark {} vertex {index} field geometry_local: {error}",
+                        landmark.id
+                    )
+                })?;
+            }
         }
         for region in &self.regions {
             areas.require(region.area, &format!("Region {} field area", region.id))?;
@@ -226,8 +253,8 @@ impl Locations {
             if !ids.insert(landmark.id) {
                 return Err(format!("Duplicate landmark ID {}", landmark.id));
             }
-            let points = landmark.kind.points();
-            if matches!(landmark.kind, LandmarkKind::Escarpment(_)) && points.len() < 2 {
+            let points = landmark.geometry_local.points();
+            if matches!(landmark.geometry_local, LandmarkKind::Escarpment(_)) && points.len() < 2 {
                 return Err(format!(
                     "Landmark {} needs at least two points",
                     landmark.id
@@ -296,7 +323,7 @@ mod tests {
         let areas = shipped_areas();
         let base = shipped_locations();
 
-        let cases: Vec<(&str, Box<dyn Fn(&mut Locations)>, bool)> = vec![
+        let cases: Vec<(&str, Box<dyn Fn(&mut Locations)>, bool, &[&str])> = vec![
             (
                 "duplicate location",
                 Box::new(|catalog| {
@@ -304,11 +331,13 @@ mod tests {
                     catalog.locations.push(duplicate);
                 }),
                 false,
+                &[],
             ),
             (
                 "non-positive radius",
                 Box::new(|catalog| catalog.locations[0].radius_m = 0.0),
                 false,
+                &[],
             ),
             (
                 "duplicate landmark",
@@ -317,11 +346,13 @@ mod tests {
                     catalog.landmarks.push(duplicate);
                 }),
                 false,
+                &[],
             ),
             (
                 "excessive discovery xp",
                 Box::new(|catalog| catalog.locations[0].xp = MAX_DISCOVERY_XP + 1),
                 false,
+                &[],
             ),
             (
                 "duplicate region",
@@ -330,15 +361,33 @@ mod tests {
                     catalog.regions.push(duplicate);
                 }),
                 false,
+                &[],
             ),
             (
                 "unknown region area",
                 Box::new(|catalog| catalog.regions[0].area = AreaId::new("missing_area")),
                 true,
+                &["missing_area", "unknown area"],
+            ),
+            (
+                "non-finite landmark vertex",
+                Box::new(|catalog| {
+                    let landmark = catalog
+                        .landmarks
+                        .iter_mut()
+                        .find(|landmark| landmark.id == ContentId::new("trapper_ridge_escarpment"))
+                        .expect("shipped Ridge landmark");
+                    let LandmarkKind::Escarpment(points) = &mut landmark.geometry_local else {
+                        panic!("shipped Ridge landmark is an escarpment");
+                    };
+                    points[1][2] = f32::INFINITY;
+                }),
+                true,
+                &["trapper_ridge_escarpment", "vertex 1"],
             ),
         ];
 
-        for (label, mutate, check_area_refs) in cases {
+        for (label, mutate, check_area_refs, expected) in cases {
             let mut catalog = base.clone();
             mutate(&mut catalog);
             let result = if check_area_refs {
@@ -347,11 +396,8 @@ mod tests {
                 catalog.validate()
             };
             let error = result.expect_err(label);
-            if check_area_refs {
-                assert!(
-                    error.contains("missing_area") && error.contains("unknown area"),
-                    "{label}: {error}"
-                );
+            for expected in expected {
+                assert!(error.contains(expected), "{label}: {error}");
             }
         }
     }

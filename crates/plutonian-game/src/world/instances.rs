@@ -403,7 +403,7 @@ fn finish_build(world: &mut World, entity: Entity) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::area_point_lights::spawn_area_point_lights;
+    use crate::world::{area_point_lights::spawn_area_point_lights, world::spawn_area_readables};
 
     #[test]
     fn area_point_lights_are_removed_and_rebuilt_once_with_their_area() {
@@ -454,6 +454,66 @@ mod tests {
             expected
         );
         assert_eq!(point_light_count(app.world_mut()), expected);
+    }
+
+    #[test]
+    fn area_readables_follow_their_translated_area_through_rebuilds() {
+        use crate::interaction::ReadableNotice;
+
+        let area = AreaId::OldRelay;
+        let id = crate::content::ContentId::new("test_site");
+        let mut areas = crate::content::test_areas();
+        let definition = areas
+            .areas
+            .iter_mut()
+            .find(|definition| definition.id == area)
+            .expect("Old Relay definition");
+        definition.origin = [10.0, 20.0, 30.0];
+        definition.readable_notices = vec![crate::content::ReadableNoticeDefinition {
+            id,
+            name: "Test site".to_owned(),
+            prompt: "Read the test site".to_owned(),
+            anchor_local: [1.0, 2.0, 3.0],
+            notice: crate::dialogue::NoticeId::OldRelaySurveyLog,
+        }];
+        let mut app = App::new();
+        app.insert_resource(areas)
+            .insert_resource(WorldLayout::Campaign)
+            .add_observer(own_build_root)
+            .add_observer(spawn_area_readables);
+
+        let build = |world: &mut World, seed_pickups| {
+            let instance = world
+                .spawn((AreaInstance::for_test(area), AreaMembers::default()))
+                .id();
+            world.insert_resource(BuildingArea(AreaMember(instance)));
+            world.trigger(SpawnAreaContent { area, seed_pickups });
+            world.flush();
+            world.remove_resource::<BuildingArea>();
+            instance
+        };
+        let sites = |world: &mut World| {
+            world
+                .query::<(&ReadableNotice, &AreaMember, &Transform)>()
+                .iter(world)
+                .map(|(site, owner, pose)| (site.id, owner.0, pose.translation))
+                .collect::<Vec<_>>()
+        };
+        let point = Vec3::new(11.0, 22.0, 33.0);
+
+        let first = build(app.world_mut(), true);
+        assert_eq!(sites(app.world_mut()), [(id, first, point)]);
+
+        remove_area(app.world_mut(), first);
+        assert_eq!(sites(app.world_mut()), []);
+
+        let restored = build(app.world_mut(), false);
+        assert_eq!(sites(app.world_mut()), [(id, restored, point)]);
+
+        remove_area(app.world_mut(), restored);
+        app.insert_resource(WorldLayout::SmokeArena);
+        build(app.world_mut(), true);
+        assert_eq!(sites(app.world_mut()), []);
     }
 
     fn owned_light_count(world: &mut World, instance: Entity) -> usize {

@@ -1172,11 +1172,19 @@
         ],
         "crafted": 0,
         "outcome": "Completed"
+      },
+      "to_clara_abbey": {
+        "completed": [],
+        "crafted": 0,
+        "outcome": {
+          "Active": "ask_auditor_next"
+        }
       }
     },
     "remembered": [],
     "tracked": [
-      "greet_the_caravan"
+      "greet_the_caravan",
+      "to_clara_abbey"
     ]
   },
   "lantern": {

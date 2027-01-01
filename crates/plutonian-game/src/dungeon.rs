@@ -478,8 +478,9 @@ fn spawn_relay_notes(commands: &mut Commands, areas: &Areas) {
             SessionEntity,
             Name::new(name),
             crate::interaction::ReadableNotice {
+                id: notice.id(),
                 area: AreaId::OldRelay,
-                label,
+                label: label.into(),
                 notice,
             },
             Transform::from_translation(crate::content::world_point(

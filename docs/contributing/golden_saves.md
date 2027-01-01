@@ -46,25 +46,76 @@ cargo run --locked --bin plutonian-save -- inspect --json "$check_dir/scenario.s
 When a schema or catalog change breaks a fixture, update or recapture it;
 preserve array order and the coordinate precision emitted by `inspect --json`.
 
-## Recapture a scripted fixture
+## Starting states
 
-Headless-derived fixtures can be recaptured reproducibly without manual play:
+| Scenario             | Starting state                                                              |
+| -------------------- | --------------------------------------------------------------------------- |
+| `before-broodmother` | Starting tent; level 2, Broodmother sighted and still alive.                |
+| `after-old-relay`    | Starting tent, after reporting the archive sighting; caverns unvisited.     |
+| `after-broodmother`  | Starting tent after Worm Nest renewal; Broodmother dead, corpse unlooted.   |
+| `caravan-arrived`    | Starting tent; caravan families settled in Nivalis, Mycelium sold to Tovan. |
+| `after-inn-cellar`   | Crossing Inn bed, with the storeroom and cellar clear.                      |
+
+Each is a no-spending checkpoint: level-up attribute and skill points stay banked.
+
+## Recapture scripted fixtures
+
+Every tracked fixture has a headless runner, so recapture needs no manual play.
+Recapture one scenario, or all of them:
 
 ```sh
 python3 scripts/saves/golden_saves.py --recapture after-broodmother
+python3 scripts/saves/golden_saves.py --recapture-all
 ```
 
-This runs the headless scenario, exports the bed save to `golden-saves/<scenario>/<scenario>.json`, and runs `--check`.
+Both run each selected scenario into a temporary directory,
+round-trip-check the result,
+and only then replace `golden-saves/<scenario>/<scenario>.json`.
+`--recapture-all` takes its scenarios from `plutonian-golden-capture --list`,
+and refuses to start if a tracked fixture has no runner.
+
+### Recovery
+
+- A discovery, capture or validation failure names the scenario and phase,
+  and leaves every tracked fixture as it was.
+  Fix the cause and rerun.
+- A publication I/O error lists the files already replaced.
+  The batch is not atomic across files,
+  so either rerun it or restore those files with `git restore`.
+- A missing or stale fixture needs no repair first; recapture recreates it.
+
+### Review the diff
+
+Simulation details can vary between runs, so read `git diff golden-saves/` before committing:
+
+- The scenario's milestone still holds: quests, facts, defeated encounters and location.
+- Level is as expected, and no attribute or skill points were spent.
+- Inventory, money and equipment changes follow from the change you made.
+- Drop incidental churn (positions, clocks and the like) from unrelated fixtures.
+
 `cargo test --locked` (and CI) runs every scenario in `scenario_names()` into a temporary directory and validates the output through the save creation path,
 without comparing its exact contents to the committed fixture.
-To list available scenarios or write to an explicit path, invoke `plutonian-golden-capture` directly:
+It also checks the progression invariants of every registered scenario's committed JSON.
+To write a scenario to an explicit path, invoke `plutonian-golden-capture` directly:
 
 ```sh
 cargo run --locked --features headless --bin plutonian-golden-capture -- --list
 cargo run --locked --features headless --bin plutonian-golden-capture -- after-broodmother --output /tmp/after-broodmother.json
 ```
 
-## Capture a new fixture manually
+## Register a new runner
+
+1. Write the runner in `src/golden_capture/`.
+2. Add it to `SCENARIOS` in `src/golden_capture/golden_capture.rs`.
+3. Generate its fixture with `--recapture <scenario>` and commit the JSON.
+
+That enrolls it in `--recapture-all` and the progression check automatically;
+there is no second list to edit.
+
+## Export a save manually
+
+A manual export is for local exploration.
+A tracked fixture needs a runner, or `--recapture-all` and CI's progression check will not cover it.
 
 1. Launch the game with a separate save directory (not `target/golden-saves/`):
 
@@ -78,10 +129,11 @@ cargo run --locked --features headless --bin plutonian-golden-capture -- after-b
 
    ```sh
    cargo run --locked --bin plutonian-save -- inspect --json "$capture_dir" > "$capture_dir/fixture.json" &&
-       mkdir -p golden-saves/before-caverns &&
-       mv "$capture_dir/fixture.json" golden-saves/before-caverns/before-caverns.json
+       mkdir -p target/manual-saves &&
+       mv "$capture_dir/fixture.json" target/manual-saves/before-caverns.json
    ```
 
-4. Run `pwsh scripts/play_golden_saves.ps1` to verify the new row opens as expected, then commit the JSON fixture.
+4. Rebuild a save from the export with
+   `cargo run --locked --bin plutonian-save -- create target/manual-saves/before-caverns.json --output <path>.save`.
 
 See the [save design](../design/saves.md) for snapshot contents and the save/load lifecycle.

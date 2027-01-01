@@ -36,6 +36,26 @@ pub(super) fn game() -> App {
     crate::headless_harness::game()
 }
 
+/// Every quest lifecycle message emitted since a test last cleared the list.
+#[derive(Resource, Default)]
+pub(super) struct RecordedTransitions(pub(super) Vec<crate::quest::QuestTransition>);
+
+/// Collect lifecycle messages after the journal's normal drain.
+pub(super) fn record_quest_transitions(app: &mut App) {
+    fn record(
+        mut reader: MessageReader<crate::quest::QuestTransition>,
+        mut recorded: ResMut<RecordedTransitions>,
+    ) {
+        recorded.0.extend(reader.read().cloned());
+    }
+    app.init_resource::<RecordedTransitions>().add_systems(
+        Update,
+        record
+            .after(crate::quest::QuestTransitionSystems)
+            .run_if(in_state(GameState::Playing)),
+    );
+}
+
 pub(crate) fn playing_game() -> App {
     let mut app = game();
     step_until(&mut app, 10_000, |world| {

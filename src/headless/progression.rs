@@ -4,13 +4,17 @@
 //! Inn bed, *Rest Before the Relay* leveling rest, failed saves, disk reloads,
 //! death rollback via **Continue**, and multi-level no-spending challenge runs.
 
-use super::{game, load_session, playing_game, step_until, tap_key};
+use super::{
+    RecordedTransitions, game, load_session, playing_game, record_quest_transitions, step_until,
+    tap_key,
+};
 use crate::{
     GameState,
     attributes::{AttributeId, AttributeRanks},
     combat::{Health, Hit, Uumma},
     content::{ContentId, test_items, test_placements, test_powers, test_recipes, test_skills},
     experience::{DiscoveredLocations, Experience, ExperienceNotice, test_support::earned},
+    golden_capture,
     headless_harness::{
         LevelGains, SleepMenuChoice, click_allocation_control, open_allocation_at_bed,
         open_sleep_menu, place_player, record_level_gains, save_at_checkpoint_bed,
@@ -44,13 +48,6 @@ use plutonian_game::save::test_support::{record_unknown_fact, write_edited_save}
 use std::{fs, path::PathBuf};
 
 const TENT_BED_APPROACH: Vec3 = Vec3::new(9.45, 0.08, -3.55);
-const GOLDEN_FIXTURES: [&str; 5] = [
-    "before-broodmother",
-    "after-old-relay",
-    "after-broodmother",
-    "caravan-arrived",
-    "after-inn-cellar",
-];
 
 struct TempSaveDir(PathBuf);
 
@@ -1356,13 +1353,13 @@ fn leveling_rest_awards_once_handles_failed_save_and_banks_unspent_skill_points(
     );
 }
 
+fn golden_fixture_path(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(golden_capture::default_output_path(name))
+}
+
 fn verify_golden_fixtures_keep_all_points_unspent() {
-    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    for name in GOLDEN_FIXTURES {
-        let path = manifest_dir
-            .join("golden-saves")
-            .join(name)
-            .join(format!("{name}.json"));
+    for name in golden_capture::scenario_names() {
+        let path = golden_fixture_path(name);
         let raw = fs::read_to_string(&path)
             .unwrap_or_else(|error| panic!("failed to read {}: {error}", path.display()));
         let json: serde_json::Value = serde_json::from_str(&raw)
@@ -1414,10 +1411,7 @@ fn boot_from_golden_fixture(name: &str, tutorials_enabled: bool) -> (App, TempSa
     app.world_mut()
         .resource_mut::<TutorialTips>()
         .set_enabled(tutorials_enabled);
-    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("golden-saves")
-        .join(name)
-        .join(format!("{name}.json"));
+    let fixture = golden_fixture_path(name);
     let save_path = temp_dir.0.join(format!("{name}.save"));
     crate::save::create_from_json(&fixture, &save_path)
         .unwrap_or_else(|error| panic!("could not stage {name}: {error}"));
@@ -1735,16 +1729,6 @@ fn map_tab_tracks_six_day_week_across_sleep_reload_and_death_rollback() {
     );
 }
 
-#[derive(Resource, Default)]
-struct RecordedTransitions(Vec<crate::quest::QuestTransition>);
-
-fn record_transitions(
-    mut reader: MessageReader<crate::quest::QuestTransition>,
-    mut recorded: ResMut<RecordedTransitions>,
-) {
-    recorded.0.extend(reader.read().cloned());
-}
-
 fn quest_title(app: &App, id: crate::quest::QuestId) -> String {
     app.world()
         .resource::<QuestJournal>()
@@ -1841,10 +1825,7 @@ fn quest_transition_banners_fire_once_across_dialogue_world_failure_and_save_rel
     use crate::{
         guard::OUTPOST_GROUP,
         hostility::Hostility,
-        quest::{
-            FIND_YOUR_FOOTING, LAST_LIGHT, OLD_RELAY, QuestTransitionKind, QuestTransitionSystems,
-            WORM_NEST,
-        },
+        quest::{FIND_YOUR_FOOTING, LAST_LIGHT, OLD_RELAY, QuestTransitionKind, WORM_NEST},
         ui::quest_banner::{
             BANNER_BELOW_LEVEL_TOP_PERCENT, QuestBanner, QuestBannerOverlay, QuestBannerQueue,
         },
@@ -1852,12 +1833,7 @@ fn quest_transition_banners_fire_once_across_dialogue_world_failure_and_save_rel
 
     let mut app = playing_game();
     let _temp_dir = TempSaveDir::of(&app);
-    app.init_resource::<RecordedTransitions>().add_systems(
-        Update,
-        record_transitions
-            .after(QuestTransitionSystems)
-            .run_if(in_state(GameState::Playing)),
-    );
+    record_quest_transitions(&mut app);
     for _ in 0..3 {
         app.update();
     }

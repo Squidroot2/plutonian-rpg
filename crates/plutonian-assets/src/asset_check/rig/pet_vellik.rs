@@ -11,11 +11,11 @@ use plutonian_asset_contracts::rig::{
     HOLSTER_ROOT_BONE, LEFT_SWORD_GRIP, RIGHT_SWORD_GRIP, SPINE_BONE, WEAPON_ARM_BONES,
 };
 use plutonian_asset_contracts::{
+    animation::{CLIPS, PET_VELLIK, PET_VELLIK_CLIP},
     crossing::{VELLIK_COLLIDER_SIZE, VELLIK_MODEL},
     geometry::PLUTONIAN_COLLIDER_RADIUS_M,
     models::CHARACTER_MODEL,
 };
-use plutonian_game::runtime::player::{CLIPS, PET_VELLIK, PET_VELLIK_CLIP};
 use std::collections::BTreeMap;
 
 const HEAD_BONE: &str = "head";
