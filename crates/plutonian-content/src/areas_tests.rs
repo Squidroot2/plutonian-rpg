@@ -1302,6 +1302,16 @@ fn station_sites_default_empty_and_reject_invalid_records_with_context() {
 #[test]
 fn readable_notice_sites_allow_reuse_and_reject_invalid_records() {
     let base = shipped();
+    let without_notices = r#"(
+        id: "empty_notices",
+        hud_label: "EMPTY",
+        scenes: [(visual: "models/old_relay.glb", collision: "models/old_relay_collision.glb")],
+        lighting: old_relay,
+    )"#;
+    let parsed: AreaDefinition =
+        crate::parse_ron(without_notices.as_bytes()).expect("readable notices default to empty");
+    assert!(parsed.readable_notices.is_empty());
+
     for area in &base.areas {
         let shipped: &[&str] = match area.id {
             AreaId::NivalisBasin => &["ilo_count_book"],
@@ -1310,6 +1320,12 @@ fn readable_notice_sites_allow_reuse_and_reject_invalid_records() {
                 "old_relay_watch_ledger",
                 "old_relay_maintenance_log",
                 "old_relay_calibration_note",
+            ],
+            AreaId::ClaraAbbey => &[
+                "fellow_first_note",
+                "fellow_shelf_note",
+                "fellow_last_note",
+                "clan_hunting_note",
             ],
             _ => &[],
         };

@@ -1,7 +1,7 @@
 //! Live placement state: spawning, renewal and chest storage built from the
 //! placement catalog, whose definitions and checks live in `plutonian-content`.
 
-use super::{ContentId, Enemies, Items, Placements};
+use super::{Areas, ContentId, Enemies, EnemyDefinition, Items, PlacedEncounter, Placements};
 use crate::{
     enemy,
     loading::EnemyVisuals,
@@ -56,7 +56,7 @@ pub(crate) fn renew_encounters(
     placements: Res<Placements>,
     enemies: Res<Enemies>,
     visuals: Res<EnemyVisuals>,
-    areas: Res<crate::content::Areas>,
+    areas: Res<Areas>,
     existing: Query<(Entity, &EncounterId)>,
     mut commands: Commands,
 ) {
@@ -86,22 +86,12 @@ pub(crate) fn renew_encounters(
             for (entity, _) in existing.iter().filter(|(_, found)| **found == id) {
                 commands.entity(entity).despawn();
             }
-            let sawjaw_chamber = entry.chamber.map(|id| {
-                placements
-                    .sawjaw_chamber(id)
-                    .expect("validated Sawjaw encounter must reference an authored chamber")
-            });
-            let home = Transform::from_translation(entry.position.into())
-                .with_rotation(Quat::from_rotation_y(entry.yaw_degrees.to_radians()));
-            let entity = enemy::spawn_variant(
+            let entity = spawn_placed(
                 &mut commands,
                 &visuals,
                 definition,
-                home,
-                entry.area,
-                id,
-                entry.class(),
-                sawjaw_chamber,
+                entry,
+                &placements,
                 &areas,
             );
             commands.entity(entity).insert(enemy::RenewedEncounter);
@@ -115,7 +105,7 @@ pub(crate) fn spawn_encounters(
     placements: Res<Placements>,
     enemies: Res<Enemies>,
     visuals: Res<EnemyVisuals>,
-    areas: Res<crate::content::Areas>,
+    areas: Res<Areas>,
     mut commands: Commands,
 ) {
     if *layout != WorldLayout::Campaign {
@@ -125,8 +115,6 @@ pub(crate) fn spawn_encounters(
         .encounters()
         .filter(|entry| entry.area == event.area)
     {
-        let home = Transform::from_translation(entry.position.into())
-            .with_rotation(Quat::from_rotation_y(entry.yaw_degrees.to_radians()));
         let definition = enemies
             .get(entry.enemy)
             .expect("placed encounters must reference validated enemies");
@@ -134,23 +122,52 @@ pub(crate) fn spawn_encounters(
         if definition.archetype().is_clan() {
             continue;
         }
-        let sawjaw_chamber = entry.chamber.map(|id| {
-            placements
-                .sawjaw_chamber(id)
-                .expect("validated Sawjaw encounter must reference an authored chamber")
-        });
-        enemy::spawn_variant(
+        spawn_placed(
             &mut commands,
             &visuals,
             definition,
-            home,
-            entry.area,
-            EncounterId::Added(entry.id),
-            entry.class(),
-            sawjaw_chamber,
+            entry,
+            &placements,
             &areas,
         );
     }
+}
+
+/// Where an authored encounter stands in the world, facing its authored yaw.
+pub(crate) fn encounter_home(entry: &PlacedEncounter, areas: &Areas) -> Transform {
+    let position = entry
+        .position_world(areas)
+        .expect("validated encounter position must resolve");
+    Transform::from_translation(position.into())
+        .with_rotation(Quat::from_rotation_y(entry.yaw_degrees.to_radians()))
+}
+
+/// Spawn one non-Clan encounter at its authored home, for first builds and
+/// renewals alike.
+fn spawn_placed(
+    commands: &mut Commands,
+    visuals: &EnemyVisuals,
+    definition: &EnemyDefinition,
+    entry: &PlacedEncounter,
+    placements: &Placements,
+    areas: &Areas,
+) -> Entity {
+    let sawjaw_chamber = entry.chamber.map(|id| {
+        placements
+            .sawjaw_chamber(id)
+            .expect("validated Sawjaw encounter must reference an authored chamber")
+    });
+    enemy::spawn_variant(
+        commands,
+        visuals,
+        definition,
+        encounter_home(entry, areas),
+        entry.area,
+        EncounterId::Added(entry.id),
+        entry.class(),
+        sawjaw_chamber,
+        areas,
+    )
 }
 
 #[cfg(test)]
@@ -400,5 +417,60 @@ mod tests {
                 .translation,
             pose
         );
+    }
+
+    #[test]
+    fn shifting_an_origin_moves_fresh_and_renewed_homes_alike() {
+        let items = variant_items();
+        let enemies = variant_enemies(&items);
+        let placements = variant_placements(&items, &enemies);
+        let id = ContentId::new("basin_roach_site");
+        let delta = Vec3::new(40.0, 3.0, -25.0);
+        let authored = Vec3::from(
+            placements
+                .encounters()
+                .find(|entry| entry.id == id)
+                .expect("authored roach")
+                .position_local,
+        );
+
+        let mut app = test_app_builder();
+        app.insert_resource(placements)
+            .insert_resource(enemies)
+            .insert_resource(EnemyVisuals::test_stub(&roach::MODEL))
+            .insert_resource(test_journal())
+            .add_observer(spawn_encounters);
+        app.init_resource::<Messages<crate::save::RenewArea>>();
+        app.finish();
+        app.cleanup();
+        let world = app.world_mut();
+        crate::content::shift_area_origin(
+            &mut world.resource_mut::<Areas>(),
+            AreaId::NivalisBasin,
+            delta,
+        );
+        world.trigger(SpawnAreaContent {
+            area: AreaId::NivalisBasin,
+            seed_pickups: true,
+        });
+        world.flush();
+
+        let id = EncounterId::Added(id);
+        let fresh = encounter_entity(world, id);
+        let home = |world: &World, actor| {
+            world
+                .get::<Transform>(actor)
+                .expect("encounter pose")
+                .translation
+        };
+        assert_eq!(home(world, fresh), authored + delta);
+
+        world.write_message(crate::save::RenewArea(AreaId::NivalisBasin));
+        world
+            .run_system_once(renew_encounters)
+            .expect("renewal system");
+        let renewed = encounter_entity(world, id);
+        assert_ne!(renewed, fresh);
+        assert_eq!(home(world, renewed), authored + delta);
     }
 }

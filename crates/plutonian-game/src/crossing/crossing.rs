@@ -5,8 +5,6 @@ use super::{caravan, village};
     reason = "Arrival variants are named by live-record tests and transfers in #537"
 )]
 pub(crate) use caravan::Arrival;
-#[cfg(any(test, feature = "test-support"))]
-pub use caravan::COURTYARD_AUDITOR_POST;
 pub(crate) use caravan::OVERLOOK_LOCATION_ID;
 #[cfg(any(test, feature = "test-support"))]
 pub use caravan::PET_CROWN_LEAN_RAD;
@@ -35,6 +33,13 @@ use bevy::{gltf::Gltf, prelude::*};
 const GATE_CENTER_LOCAL: Vec3 = Vec3::new(-30.0, 2.30, 27.2);
 
 const INN_AUDITOR_POST_LOCAL: Vec3 = Vec3::new(-109.0, -1.46, 514.0);
+/// The auditor's standing post in Nivalis on the meeting day, facing Nemi
+/// at conversational distance (feet origin, grounded by probe).
+pub(super) const COURTYARD_AUDITOR_POST_LOCAL: Vec3 = Vec3::new(3.86, 0.0, 0.58);
+/// Staging point outside the playable surface that holds a saveable actor
+/// until it is placed; resolved with the Basin so it stays offstage
+/// relative to the shifted terrain.
+const OFFSTAGE_LOCAL: Vec3 = Vec3::new(-145.0, 0.0, 70.0);
 /// Sealed cellar hatch floor center and interaction anchor inside the east storeroom.
 pub const INN_CELLAR_HATCH: Vec3 = Vec3::new(-92.5, -1.46, 512.2);
 /// Safe return landing north of the sealed cellar hatch, facing north (`yaw = 0.0`) into the storeroom.
@@ -56,9 +61,21 @@ pub fn gate_center(areas: &Areas) -> Vec3 {
     basin_point(areas, GATE_CENTER_LOCAL)
 }
 
-/// World-space post where the auditor stands at the inn.
+/// World-space post where the auditor stands at the inn. The
+/// `InnAuditorStation` entity is spawned at this same post.
 pub fn inn_auditor_post(areas: &Areas) -> Vec3 {
     basin_point(areas, INN_AUDITOR_POST_LOCAL)
+}
+
+/// World-space post where the auditor stands in the courtyard on the
+/// meeting day.
+pub fn courtyard_auditor_post(areas: &Areas) -> Vec3 {
+    basin_point(areas, COURTYARD_AUDITOR_POST_LOCAL)
+}
+
+/// World-space staging point outside the playable surface.
+pub fn offstage_post(areas: &Areas) -> Vec3 {
+    basin_point(areas, OFFSTAGE_LOCAL)
 }
 
 /// The auditor-room door, holding the world position it was built closed at.

@@ -409,7 +409,7 @@ fn quartermaster_data_root() -> (
     let mut catalogs =
         load_catalogs(temp.path(), CatalogSelection::ALL).expect("data-only fixture validates");
     catalogs.placements.encounters_mut().push(
-        ron::from_str(r#"(id: "quartermaster_roach", enemy: "relay_roach", area: "nivalis_basin", position: (14.0, 0.0, 14.0), consequential: true)"#)
+        ron::from_str(r#"(id: "quartermaster_roach", enemy: "relay_roach", area: "nivalis_basin", position_local: (14.0, 0.0, 14.0), consequential: true)"#)
             .expect("fixture encounter parses"),
     );
     catalogs.placements.npc_placements_mut().push(
