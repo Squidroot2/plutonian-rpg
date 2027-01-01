@@ -906,7 +906,11 @@ mod tests {
         for entry in crate::content::test_placements().guard_posts() {
             assert!(outpost_defends(&hostility, guard_home(entry).translation));
         }
-        assert!(outpost_defends(&hostility, WorldLayout::Campaign.keeper()));
+        let keeper = WorldLayout::Campaign.spawn_point(
+            &crate::content::test_areas(),
+            crate::world::WorldSite::Keeper,
+        );
+        assert!(outpost_defends(&hostility, keeper));
         assert!(outpost_defends(
             &hostility,
             center + Vec3::X * OUTPOST_RADIUS_M

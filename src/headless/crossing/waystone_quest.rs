@@ -21,8 +21,9 @@ use crate::{
     player::{CharacterProgress, PLAYER_GROUND_OFFSET, PlayerWorldExt},
     quest::{QuestJournal, QuestStatus, WAYSTONE_REPAIR},
     save::{EncounterId, checkpoint_origin},
-    world::{AreaId, WorldLayout},
+    world::AreaId,
 };
+use crate::{headless_harness::campaign_site, world::WorldSite};
 use bevy::prelude::*;
 
 const BATTERY_RECIPE_ID: ContentId = ContentId::new("battery");
@@ -41,8 +42,8 @@ fn ilo_approach() -> Vec3 {
     )
 }
 
-fn nemi_approach() -> Vec3 {
-    WorldLayout::Campaign.keeper() + Vec3::new(0.0, PLAYER_GROUND_OFFSET, 1.4)
+fn nemi_approach(world: &World) -> Vec3 {
+    campaign_site(world, WorldSite::Keeper) + Vec3::new(0.0, PLAYER_GROUND_OFFSET, 1.4)
 }
 
 fn player_xp(app: &App) -> u64 {
@@ -288,21 +289,14 @@ fn save_and_reload_at_cot(app: &mut App) {
 fn waystone_quest_full_road_loop_with_saves_at_each_objective() {
     let mut app = playing_game();
     let reward_xp = waystone_quest_xp(&app);
+    let nemi_spot = nemi_approach(app.world());
 
     // Nemi's waystone-keeper topic appears only once the southwest gate is open and before meeting Ilo.
-    assert!(!npc_offers_topic(
-        &mut app,
-        nemi_approach(),
-        "waystone_keeper"
-    ));
+    assert!(!npc_offers_topic(&mut app, nemi_spot, "waystone_keeper"));
     app.world_mut()
         .insert_resource(journal_with_cavern_gate_open());
     app.update();
-    assert!(npc_offers_topic(
-        &mut app,
-        nemi_approach(),
-        "waystone_keeper"
-    ));
+    assert!(npc_offers_topic(&mut app, nemi_spot, "waystone_keeper"));
 
     // Carry one battery beforehand to prove Ilo still hands over his spare battery.
     assert!(
@@ -325,11 +319,7 @@ fn waystone_quest_full_road_loop_with_saves_at_each_objective() {
             .status(WAYSTONE_REPAIR),
         None
     );
-    assert!(!npc_offers_topic(
-        &mut app,
-        nemi_approach(),
-        "waystone_keeper"
-    ));
+    assert!(!npc_offers_topic(&mut app, nemi_spot, "waystone_keeper"));
 
     // Accepting gives one battery (on top of the carried one), teaches the recipe, and starts the quest.
     choose_topic(&mut app, ilo_approach(), "accept_waystones");

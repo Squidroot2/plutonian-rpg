@@ -6,6 +6,7 @@
 //! and every capture waits for the camera to finish easing.
 
 use super::{NEMI_APPROACH_SPOT, OutputDir, ShotStep, capture_to, fail, place_player};
+use crate::world::WorldSite;
 use crate::{
     camera::{ConversationFraming, Orbit},
     content::{NpcId, Placements},
@@ -118,6 +119,7 @@ pub(super) struct Drive<'w, 's> {
     ui_scale: ResMut<'w, UiScale>,
     dialogue: Res<'w, Dialogue>,
     placements: Res<'w, Placements>,
+    areas: Res<'w, crate::content::Areas>,
     nearby: Res<'w, Nearby>,
     notice: Res<'w, ExperienceNotice>,
     banners: Query<'w, 's, (), With<LevelBanner>>,
@@ -259,7 +261,11 @@ fn advance(
 fn visit(drive: &mut Drive, npc: NpcId) -> Result<(), String> {
     let (probe, target, yaw_offset) = match npc {
         // Off the line to Nemi, so the player does not stand between them and the camera.
-        NpcId::Nemi => (NEMI_APPROACH_SPOT, WorldLayout::Campaign.keeper(), 0.30),
+        NpcId::Nemi => (
+            NEMI_APPROACH_SPOT,
+            WorldLayout::Campaign.spawn_point(&drive.areas, WorldSite::Keeper),
+            0.30,
+        ),
         NpcId::Innkeeper => {
             let post = drive
                 .placements

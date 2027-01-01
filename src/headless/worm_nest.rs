@@ -23,6 +23,7 @@ use crate::{
         VAULTED_CAVERN_CLEAR_MAX_LOCAL, VAULTED_CAVERN_CLEAR_MIN_LOCAL, WEST_ALCOVE_LOCAL,
     },
 };
+use crate::{headless_harness::campaign_site, world::WorldSite};
 use bevy::ecs::system::RunSystemOnce;
 
 const GROUND_TOLERANCE_M: f32 = 0.05;
@@ -3491,7 +3492,8 @@ fn defeat_encounter_with_hit(app: &mut App, target: Entity) {
 
 fn sleep_days_at_outpost_bed(app: &mut App, days: u32) {
     assert_resident(app.world_mut(), AreaId::NivalisBasin);
-    super::outpost::place_player(app, WorldLayout::Campaign.start());
+    let start = campaign_site(app.world(), WorldSite::Start);
+    super::outpost::place_player(app, start);
     // Teleporting away from the worm nest burrow leaves alerted surface worms
     // searching for up to SEARCH_SECONDS; wait for combat to clear before sleeping.
     step_until(app, 300, |world| {

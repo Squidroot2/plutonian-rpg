@@ -11,6 +11,7 @@ use crate::{
     terrain::{MAX_GROUND_STEP, walkable_height},
     world::perimeter::assert_blocked,
 };
+use crate::{headless_harness::campaign_site, world::WorldSite};
 use avian3d::prelude::*;
 use bevy::{input::ButtonState, prelude::*};
 
@@ -864,7 +865,7 @@ fn bat_cave_colony_persists_across_reloads_and_renews_each_roost_once() {
         headless_harness::save_at_checkpoint_bed,
         player::Player,
         save::RESPAWN_DAYS,
-        world::{AreaId, WorldLayout},
+        world::AreaId,
     };
 
     let mut app = crate::headless::playing_game();
@@ -911,7 +912,8 @@ fn bat_cave_colony_persists_across_reloads_and_renews_each_roost_once() {
     // Sleep at the tent bed through the normal Nivalis Basin renewal: the
     // defeated placement stays absent until the due sleep replaces it,
     // and the survivors are not replaced before that sleep.
-    place_player(&mut app, WorldLayout::Campaign.start());
+    let start = campaign_site(app.world(), WorldSite::Start);
+    place_player(&mut app, start);
     let survivor_center = crate::headless_harness::encounter(app.world_mut(), center_id);
     let survivor_east = crate::headless_harness::encounter(app.world_mut(), east_id);
     let max_sleeps = usize::try_from(RESPAWN_DAYS).expect("renewal period fits in usize") * 2;

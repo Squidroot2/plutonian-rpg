@@ -14,10 +14,12 @@ use bevy::{
     color::Mix, gltf::GltfMaterialName, prelude::*, world_serialization::WorldInstanceReady,
 };
 
+/// Nivalis Basin local: the lights hang over the surface mouth.
 const NEST_FILL_LIGHT_POS: Vec3 = Vec3::new(-113.0, 4.7, -82.5);
 const NEST_FILL_LIGHT_COLOR: Color = Color::srgb(0.28, 0.48, 0.74);
 const NEST_FILL_LIGHT_LUMENS: f32 = 35_000.0;
 const NEST_FILL_LIGHT_RANGE_M: f32 = 24.0;
+/// Nivalis Basin local.
 const NEST_LANTERN_POS: Vec3 = Vec3::new(-120.85, 1.09, -83.25);
 const NEST_LANTERN_COLOR: Color = Color::srgb(1.0, 0.52, 0.20);
 const NEST_LANTERN_LUMENS: f32 = 8_000.0;
@@ -104,6 +106,7 @@ impl Plugin for WormPlugin {
 fn spawn_nest_lights(
     event: On<SpawnAreaContent>,
     layout: Res<WorldLayout>,
+    areas: Res<crate::content::Areas>,
     mut commands: Commands,
 ) {
     if event.area != crate::world::AreaId::NivalisBasin {
@@ -137,7 +140,7 @@ fn spawn_nest_lights(
                 range,
                 ..default()
             },
-            Transform::from_translation(position),
+            Transform::from_translation(crate::content::world_point(&areas, event.area, position)),
         ));
     }
 }

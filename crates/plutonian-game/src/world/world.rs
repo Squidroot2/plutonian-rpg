@@ -5,7 +5,7 @@ use crate::{
     config::DirectionalShadowQuality,
     content::{
         ActorCapability, ActorKind, Areas, BackgroundId, Backgrounds, Items, NpcId, Npcs, Powers,
-        Recipes, Skills,
+        Recipes, Skills, world_point,
     },
     equipment::bind_equipment_attachments,
     experience::Experience,
@@ -38,13 +38,55 @@ pub enum WorldLayout {
     SmokeArena,
 }
 
-impl WorldLayout {
-    pub fn start(self) -> Vec3 {
+/// A fixture both layouts place.
+/// Its authored coordinates are layout data, not world positions:
+/// resolve them with [`WorldLayout::spawn_point`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorldSite {
+    /// Where drivers stand a player in open ground.
+    Start,
+    Keeper,
+    Core,
+    Dummy,
+    Beacon,
+    BeaconSocket,
+}
+
+impl WorldSite {
+    /// The campaign point, local to Nivalis Basin.
+    pub const fn campaign_local(self) -> Vec3 {
         match self {
-            Self::Campaign => Vec3::new(4.0, 0.5, 8.0),
-            Self::SmokeArena => Vec3::Y * PLAYER_GROUND_OFFSET,
+            Self::Start => Vec3::new(4.0, 0.5, 8.0),
+            Self::Keeper => Vec3::new(3.0, -0.95, -2.2),
+            Self::Core => Vec3::new(146.0, 18.5, -229.0),
+            Self::Dummy => Vec3::new(6.0, 2.0, 11.0),
+            Self::Beacon => Vec3::new(0.0, 7.5, 5.0),
+            Self::BeaconSocket => Vec3::new(0.0, 0.5, 8.0),
         }
     }
+
+    /// The arena point. The arena has no catalog Area, so this is world space.
+    const fn arena(self) -> Vec3 {
+        match self {
+            Self::Start => Vec3::new(0.0, PLAYER_GROUND_OFFSET, 0.0),
+            Self::Keeper => Vec3::new(-4.0, 0.0, 5.0),
+            Self::Core => Vec3::new(-1.0, 0.445, 5.0),
+            Self::Dummy => Vec3::new(6.0, 2.0, 4.0),
+            Self::Beacon => Vec3::new(-4.0, 2.8, 5.0),
+            Self::BeaconSocket => Vec3::new(-4.0, 0.5, 3.0),
+        }
+    }
+}
+
+impl WorldLayout {
+    /// The world position of `site`, through the live Basin definition for the campaign.
+    pub fn spawn_point(self, areas: &Areas, site: WorldSite) -> Vec3 {
+        match self {
+            Self::Campaign => world_point(areas, AreaId::NivalisBasin, site.campaign_local()),
+            Self::SmokeArena => site.arena(),
+        }
+    }
+
     /// Loading and spawning must agree on the destination. The arena has no beds.
     pub(crate) fn session_origin(self, areas: &Areas, run: &RunSave) -> CheckpointOrigin {
         match self {
@@ -57,7 +99,7 @@ impl WorldLayout {
             }
             Self::SmokeArena => CheckpointOrigin {
                 area: AreaId::default(),
-                arrival: self.start(),
+                arrival: WorldSite::Start.arena(),
             },
         }
     }
@@ -65,30 +107,6 @@ impl WorldLayout {
     /// Where a new session puts the player.
     pub fn initial_spawn(self, areas: &Areas) -> Vec3 {
         self.session_origin(areas, &RunSave::default()).arrival
-    }
-    pub fn keeper(self) -> Vec3 {
-        match self {
-            Self::Campaign => Vec3::new(3.0, -0.95, -2.2),
-            Self::SmokeArena => Vec3::new(-4.0, 0.0, 5.0),
-        }
-    }
-    pub fn core(self) -> Vec3 {
-        match self {
-            Self::Campaign => Vec3::new(146.0, 18.5, -229.0),
-            Self::SmokeArena => Vec3::new(-1.0, 0.445, 5.0),
-        }
-    }
-    pub fn dummy(self) -> Vec3 {
-        match self {
-            Self::Campaign => Vec3::new(6.0, 2.0, 11.0),
-            Self::SmokeArena => Vec3::new(6.0, 2.0, 4.0),
-        }
-    }
-    pub(crate) fn beacon(self) -> Vec3 {
-        match self {
-            Self::Campaign => Vec3::new(0.0, 7.5, 5.0),
-            Self::SmokeArena => Vec3::new(-4.0, 2.8, 5.0),
-        }
     }
 }
 
@@ -379,7 +397,7 @@ fn spawn_surface(
     layout: Res<WorldLayout>,
     journal: Res<crate::quest::QuestJournal>,
     items: Res<Items>,
-    npcs: Res<Npcs>,
+    (npcs, areas): (Res<Npcs>, Res<Areas>),
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
@@ -389,21 +407,24 @@ fn spawn_surface(
     if assets.area_scenes(AreaId::NivalisBasin).is_none() {
         spawn_arena(&mut commands, &mut meshes, &mut materials);
     }
-    spawn_nemi(&mut commands, &gltfs, &assets, *layout, &items, &npcs);
+    let at = |site| layout.spawn_point(&areas, site);
+    let keeper = at(WorldSite::Keeper);
+    spawn_nemi(&mut commands, &gltfs, &assets, keeper, &items, &npcs);
     if !journal.has_occurred(crate::quest::QuestAction::RecoveredCore) {
-        spawn_core(&mut commands, &gltfs, &assets, *layout);
+        spawn_core(&mut commands, &gltfs, &assets, at(WorldSite::Core));
     }
     spawn_beacon(
         &mut commands,
         &mut meshes,
         &mut materials,
-        *layout,
+        at(WorldSite::Beacon),
+        at(WorldSite::BeaconSocket),
         journal.beacon_powered(),
     );
     if *layout == WorldLayout::SmokeArena {
         spawn_smoke_arena_lights(&mut commands);
     }
-    commands.trigger(crate::quest::SpawnBeaconLens(layout.beacon()));
+    commands.trigger(crate::quest::SpawnBeaconLens(at(WorldSite::Beacon)));
 }
 
 fn spawn_player(
@@ -508,7 +529,7 @@ fn spawn_nemi(
     commands: &mut Commands,
     gltfs: &Assets<Gltf>,
     assets: &GameAssets,
-    layout: WorldLayout,
+    position: Vec3,
     items: &Items,
     npcs: &Npcs,
 ) {
@@ -533,7 +554,7 @@ fn spawn_nemi(
             crate::weapon::WeaponAttack::default(),
             crate::player::NpcGait::default(),
         ),
-        Transform::from_translation(layout.keeper()).with_rotation(Quat::from_rotation_y(0.5)),
+        Transform::from_translation(position).with_rotation(Quat::from_rotation_y(0.5)),
         Visibility::default(),
         RigidBody::Kinematic,
         CustomPositionIntegration,
@@ -560,12 +581,7 @@ fn spawn_nemi(
     });
 }
 
-fn spawn_core(
-    commands: &mut Commands,
-    gltfs: &Assets<Gltf>,
-    assets: &GameAssets,
-    layout: WorldLayout,
-) {
+fn spawn_core(commands: &mut Commands, gltfs: &Assets<Gltf>, assets: &GameAssets, position: Vec3) {
     commands
         .spawn((
             SessionEntity,
@@ -581,7 +597,7 @@ fn spawn_core(
                     .scenes[0]
                     .clone(),
             ),
-            Transform::from_translation(layout.core()),
+            Transform::from_translation(position),
         ))
         .observe(scene_ready);
 }
@@ -590,7 +606,8 @@ fn spawn_beacon(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
-    layout: WorldLayout,
+    position: Vec3,
+    socket: Vec3,
     powered: bool,
 ) {
     commands.spawn((
@@ -602,19 +619,14 @@ fn spawn_beacon(
             range: 45.0,
             ..default()
         },
-        Transform::from_translation(layout.beacon()),
+        Transform::from_translation(position),
     ));
-    let socket_offset = if layout == WorldLayout::Campaign {
-        3.0
-    } else {
-        -2.0
-    };
     commands
         .spawn((
             SessionEntity,
             Name::new("Beacon core socket"),
             Target::BeaconSocket,
-            Transform::from_translation(layout.beacon().with_y(0.5) + Vec3::Z * socket_offset),
+            Transform::from_translation(socket),
             Mesh3d(meshes.add(Cuboid::new(0.65, 0.60, 0.50))),
             MeshMaterial3d(materials.add(StandardMaterial {
                 base_color: Color::srgb(0.14, 0.22, 0.27),

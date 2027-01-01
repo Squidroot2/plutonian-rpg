@@ -2,6 +2,7 @@
 //! night in the Crossing Inn, once its storeroom and cellar are clear.
 //! Every quest step comes from the gameplay that advances it in a real run.
 
+use crate::{headless_harness::campaign_site, world::WorldSite};
 use std::path::Path;
 
 use super::golden_capture::{defeat_with_hit, wait_for_combat_clear};
@@ -21,7 +22,7 @@ use crate::{
     player::{NewBackground, NewPlayerName, PLAYER_GROUND_OFFSET},
     quest::{INN_DEBRIEF, INN_INFESTATION, QuestAction, QuestId, QuestJournal},
     save::{CROSSING_INN_BED, EncounterId, RunSave, SaveSlot, checkpoint_origin},
-    world::{AreaId, WorldLayout},
+    world::AreaId,
 };
 use bevy::prelude::*;
 
@@ -72,7 +73,7 @@ pub(super) fn capture_after_inn_cellar(save_dir: &Path) -> Result<(), String> {
 /// *The Last Light*: take the job from Nemi, fetch the core, and return it.
 fn restore_the_beacon(app: &mut App) -> Result<(), String> {
     talk_to_nemi(app, "last_light")?;
-    let core = WorldLayout::Campaign.core();
+    let core = campaign_site(app.world(), WorldSite::Core);
     place_player(app, core + Vec3::Z * 1.8);
     interact(app);
     require_occurred(app, QuestAction::RecoveredCore)?;
@@ -149,7 +150,8 @@ fn meet_the_auditor(app: &mut App) -> Result<(), String> {
     }
 
     // Plain sleep, so the inn bed save is the only save file.
-    place_player(app, WorldLayout::Campaign.start());
+    let start = campaign_site(app.world(), WorldSite::Start);
+    place_player(app, start);
     wait_for_combat_clear(app)?;
     close_dialogue(app);
     sleep_through_menu(app, TENT_COT_APPROACH, "tent cot", SleepMenuChoice::Sleep);
@@ -317,7 +319,7 @@ fn use_relay_fixture(app: &mut App, wanted: DungeonTarget, offset: Vec3) -> Resu
 }
 
 fn talk_to_nemi(app: &mut App, topic: &str) -> Result<(), String> {
-    let approach = WorldLayout::Campaign.keeper() + NEMI_APPROACH_OFFSET;
+    let approach = campaign_site(app.world(), WorldSite::Keeper) + NEMI_APPROACH_OFFSET;
     talk(app, NpcId::Nemi, approach, topic)
 }
 

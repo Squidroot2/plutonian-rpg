@@ -5,7 +5,7 @@ use crate::{
     GameState,
     combat::{CombatSystems, HitReaction, TrainingTarget},
     loading::{GameAssets, PendingScene, scene_ready},
-    world::{SessionEntity, SpawnAreaContent, WorldLayout},
+    world::{SessionEntity, SpawnAreaContent, WorldLayout, WorldSite},
 };
 
 const REACTION_DURATION: f32 = 0.42;
@@ -43,6 +43,7 @@ fn spawn_dummy(
     assets: Res<GameAssets>,
     models: Res<Assets<Gltf>>,
     layout: Res<WorldLayout>,
+    areas: Res<crate::content::Areas>,
 ) {
     if event.area != crate::world::AreaId::NivalisBasin {
         return;
@@ -61,7 +62,7 @@ fn spawn_dummy(
             HitReaction::new(REACTION_DURATION),
             RigidBody::Static,
             Collider::cuboid(0.72, 1.5, DUMMY_DEPTH_M),
-            Transform::from_translation(layout.dummy()),
+            Transform::from_translation(layout.spawn_point(&areas, WorldSite::Dummy)),
             Visibility::default(),
         ))
         .with_children(|parent| {
