@@ -200,6 +200,7 @@ impl Plugin for WorldPlugin {
             .add_observer(spawn_surface)
             .add_observer(super::area_point_lights::spawn_area_point_lights)
             .add_observer(crate::crafting::stations::spawn_area_stations)
+            .add_observer(spawn_area_readables)
             .add_plugins((
                 super::AreaInstancesPlugin,
                 super::transfer::TransferPlugin,
@@ -247,6 +248,37 @@ fn spawn_checkpoint_beds(
             crate::save::CheckpointBed(bed.id),
             Name::new(resolved.name.to_owned()),
             Transform::from_translation(Vec3::from_array(resolved.anchor)),
+        ));
+    }
+}
+
+/// Spawn the authored readable sites of each Campaign Area.
+pub(super) fn spawn_area_readables(
+    event: On<super::SpawnAreaContent>,
+    areas: Res<Areas>,
+    layout: Res<WorldLayout>,
+    mut commands: Commands,
+) {
+    if *layout != WorldLayout::Campaign {
+        return;
+    }
+    let Some(definition) = areas.get(event.area) else {
+        return;
+    };
+    for site in &definition.readable_notices {
+        let point = areas
+            .local_to_world(event.area, site.anchor_local)
+            .expect("validated readable world position");
+        commands.spawn((
+            SessionEntity,
+            Name::new(site.name.clone()),
+            crate::interaction::ReadableNotice {
+                id: site.id,
+                area: event.area,
+                label: site.prompt.clone(),
+                notice: site.notice,
+            },
+            Transform::from_translation(Vec3::from_array(point)),
         ));
     }
 }

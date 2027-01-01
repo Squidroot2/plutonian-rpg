@@ -72,10 +72,13 @@ pub enum InteractionTarget {
 }
 
 /// A readable world object (ledger, plaque, or book) that opens a catalog notice.
-#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct ReadableNotice {
+    /// Identity of the site, unique within its Area.
+    pub id: ContentId,
     pub area: AreaId,
-    pub label: &'static str,
+    /// The prompt offered while the site may be used.
+    pub label: String,
     pub notice: NoticeId,
 }
 
