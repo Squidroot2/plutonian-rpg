@@ -1131,35 +1131,40 @@ mod tests {
         };
         let mut assets = GameAssets::test_stub(&items, pickup_gltf);
         assets.outcrops.insert(ItemKind::FrostCrystal, outcrop_gltf);
-        let placements: Placements = ron::from_str(
-            r#"(
-                starter_stock: [
-                    (chest: Lamp, stacks: []),
-                    (chest: Supply, stacks: []),
-                    (chest: Gear, stacks: []),
-                ],
-                pickups: [
-                    (id: "renew_frost", area: "nivalis_basin", position_local: (2.0, 1.0, 0.0), stack: (item: "frost_crystal", quantity: 1), renews: true),
-                    (id: "renew_cord", area: "nivalis_basin", position_local: (6.0, 1.0, 0.0), stack: (item: "basalt_cord", quantity: 1), renews: true),
-                ],
-                encounters: [],
-            )"#,
-        )
-        .expect("placement fixture parses");
-
         let gltfs = app.world().resource::<Assets<Gltf>>();
-        for (id, expected) in [
-            ("renew_frost", &outcrop_scene_handle),
-            ("renew_cord", &pickup_scene_handle),
+        for (placement, expected) in [
+            (
+                crate::content::PickupPlacement {
+                    id: ContentId::new("renew_frost"),
+                    area: AreaId::NivalisBasin,
+                    position_local: [2.0, 1.0, 0.0],
+                    stack: Pickup {
+                        item: ItemKind::FrostCrystal,
+                        quantity: 1,
+                    },
+                    renews: true,
+                },
+                &outcrop_scene_handle,
+            ),
+            (
+                crate::content::PickupPlacement {
+                    id: ContentId::new("renew_cord"),
+                    area: AreaId::NivalisBasin,
+                    position_local: [6.0, 1.0, 0.0],
+                    stack: Pickup {
+                        item: ItemKind::BasaltCord,
+                        quantity: 1,
+                    },
+                    renews: true,
+                },
+                &pickup_scene_handle,
+            ),
         ] {
-            let placement = placements
-                .pickups()
-                .find(|entry| entry.id == ContentId::new(id))
-                .expect("fixture placement exists");
             assert_eq!(
-                placement_scene(&assets, gltfs, placement),
+                placement_scene(&assets, gltfs, &placement),
                 *expected,
-                "{id} must select the expected scene"
+                "{} must select the expected scene",
+                placement.id
             );
         }
     }
