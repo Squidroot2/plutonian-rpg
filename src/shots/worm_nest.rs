@@ -1,7 +1,8 @@
 use super::{OutputDir, SETTLE_FRAMES, ShotStep, capture_to, place_player};
 use crate::{
     camera::Orbit,
-    content::Areas,
+    campaign_sites,
+    content::{Areas, world_point},
     desktop_automation::click,
     dungeon::{PortalMouth, UseDungeonTarget},
     interaction::pointer_click,
@@ -12,8 +13,7 @@ use crate::{
     world::AreaId,
     worm_nest::{
         BROODMOTHER_ANCHOR_LOCAL, GALLERY_CENTER_LOCAL, INTERIOR_EXIT_LOCAL,
-        INTERIOR_LANDING_LOCAL, REVEAL_POINT_LOCAL, SURFACE_ENTRANCE, SURFACE_RETURN_LEDGE,
-        VAULTED_CAVERN_CENTER_LOCAL,
+        INTERIOR_LANDING_LOCAL, REVEAL_POINT_LOCAL, VAULTED_CAVERN_CENTER_LOCAL,
     },
 };
 use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
@@ -21,52 +21,57 @@ use bevy::{
     app::AppExit, ecs::system::SystemParam, prelude::*, render::view::screenshot::Screenshot,
 };
 
-const SHOTS: [(&str, AreaId, Vec3, Vec3, f32, f32); 5] = [
-    (
-        "worm-nest-surface-entrance.png",
-        AreaId::NivalisBasin,
-        Vec3::new(SURFACE_RETURN_LEDGE.x, 4.0, SURFACE_RETURN_LEDGE.z),
-        Vec3::new(SURFACE_ENTRANCE.x, 0.6, SURFACE_ENTRANCE.z),
-        0.28,
-        4.6,
-    ),
-    (
-        "worm-nest-vestibule.png",
-        AreaId::WormNest,
-        Vec3::new(INTERIOR_LANDING_LOCAL.x, 3.0, INTERIOR_LANDING_LOCAL.z),
-        Vec3::new(0.0, 1.4, -12.0),
-        0.18,
-        3.0,
-    ),
-    (
-        "worm-nest-gallery.png",
-        AreaId::WormNest,
-        Vec3::new(GALLERY_CENTER_LOCAL.x, 3.0, GALLERY_CENTER_LOCAL.z + 4.0),
-        Vec3::new(1.2, 1.4, -25.0),
-        0.18,
-        3.6,
-    ),
-    (
-        "worm-nest-vaulted.png",
-        AreaId::WormNest,
-        Vec3::new(
-            VAULTED_CAVERN_CENTER_LOCAL.x + 4.0,
-            3.0,
-            VAULTED_CAVERN_CENTER_LOCAL.z + 4.0,
+/// Height of the surface aim point above the Basin burrow mouth anchor.
+const SURFACE_AIM_HEIGHT_M: f32 = 0.6;
+
+fn shots(areas: &Areas) -> [(&'static str, AreaId, Vec3, Vec3, f32, f32); 5] {
+    [
+        (
+            "worm-nest-surface-entrance.png",
+            AreaId::NivalisBasin,
+            campaign_sites::worm_nest_return_probe(areas),
+            campaign_sites::worm_nest_entrance(areas) + Vec3::Y * SURFACE_AIM_HEIGHT_M,
+            0.28,
+            4.6,
         ),
-        Vec3::new(-5.0, 2.4, -34.0),
-        0.16,
-        5.5,
-    ),
-    (
-        "worm-nest-brood-reveal.png",
-        AreaId::WormNest,
-        Vec3::new(REVEAL_POINT_LOCAL.x, 3.0, REVEAL_POINT_LOCAL.z - 2.5),
-        Vec3::new(BROODMOTHER_ANCHOR_LOCAL.x, 2.4, BROODMOTHER_ANCHOR_LOCAL.z),
-        0.18,
-        3.2,
-    ),
-];
+        (
+            "worm-nest-vestibule.png",
+            AreaId::WormNest,
+            Vec3::new(INTERIOR_LANDING_LOCAL.x, 3.0, INTERIOR_LANDING_LOCAL.z),
+            Vec3::new(0.0, 1.4, -12.0),
+            0.18,
+            3.0,
+        ),
+        (
+            "worm-nest-gallery.png",
+            AreaId::WormNest,
+            Vec3::new(GALLERY_CENTER_LOCAL.x, 3.0, GALLERY_CENTER_LOCAL.z + 4.0),
+            Vec3::new(1.2, 1.4, -25.0),
+            0.18,
+            3.6,
+        ),
+        (
+            "worm-nest-vaulted.png",
+            AreaId::WormNest,
+            Vec3::new(
+                VAULTED_CAVERN_CENTER_LOCAL.x + 4.0,
+                3.0,
+                VAULTED_CAVERN_CENTER_LOCAL.z + 4.0,
+            ),
+            Vec3::new(-5.0, 2.4, -34.0),
+            0.16,
+            5.5,
+        ),
+        (
+            "worm-nest-brood-reveal.png",
+            AreaId::WormNest,
+            Vec3::new(REVEAL_POINT_LOCAL.x, 3.0, REVEAL_POINT_LOCAL.z - 2.5),
+            Vec3::new(BROODMOTHER_ANCHOR_LOCAL.x, 2.4, BROODMOTHER_ANCHOR_LOCAL.z),
+            0.18,
+            3.2,
+        ),
+    ]
+}
 
 /// Escape-route camera in Worm Nest local metres.
 const ESCAPE_SPOT: Vec3 = Vec3::new(INTERIOR_EXIT_LOCAL.x, 3.0, INTERIOR_EXIT_LOCAL.z - 1.8);
@@ -135,7 +140,11 @@ pub(super) fn drive(mut drive: WormNestShotDrive) {
             index,
             remaining: 0,
         }) => {
-            let entity = capture_to(&mut drive.commands, &drive.out_dir.0, SHOTS[index].0);
+            let entity = capture_to(
+                &mut drive.commands,
+                &drive.out_dir.0,
+                shots(&drive.areas)[index].0,
+            );
             *drive.step = ShotStep::WormNest(Step::WaitCapture { index, entity });
         }
         ShotStep::WormNest(Step::WaitCapture { index, entity })
@@ -167,7 +176,7 @@ fn advance_after_room(drive: &mut WormNestShotDrive, filter: &SpatialQueryFilter
             .expect("the Nivalis Basin cove has its entrance");
         drive.commands.trigger(UseDungeonTarget(entrance));
         *drive.step = ShotStep::WormNest(Step::WaitDescend);
-    } else if index + 1 < SHOTS.len() {
+    } else if index + 1 < shots(&drive.areas).len() {
         let next = index + 1;
         place_shot(drive, filter, next);
         *drive.step = ShotStep::WormNest(Step::Settle {
@@ -264,13 +273,13 @@ fn open_and_select_worm_nest_quest(drive: &mut WormNestShotDrive) {
 }
 
 fn place_shot(drive: &mut WormNestShotDrive, filter: &SpatialQueryFilter, index: usize) {
-    let (_, area, spot, target, pitch, distance) = SHOTS[index];
-    // Surface shots are authored in world coordinates; interior shots are in
-    // Worm Nest local metres and resolve through the Area catalog.
+    let (_, area, spot, target, pitch, distance) = shots(&drive.areas)[index];
+    // The surface shot already resolved its probe and target in world space;
+    // interior shots are in Worm Nest local metres.
     let (spot, target) = if area == AreaId::WormNest {
         (
-            crate::content::world_point(&drive.areas, area, spot),
-            crate::content::world_point(&drive.areas, area, target),
+            world_point(&drive.areas, area, spot),
+            world_point(&drive.areas, area, target),
         )
     } else {
         (spot, target)

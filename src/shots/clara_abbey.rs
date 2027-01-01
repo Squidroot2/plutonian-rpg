@@ -1,6 +1,6 @@
 use super::outdoor_area::{Shot, Tour};
 use crate::{
-    clara_abbey::{CAMP_LOCAL, HALL_LOCAL, PASS_LANDING_LOCAL, PASS_MOUTH},
+    clara_abbey::{CAMP_LOCAL, HALL_LOCAL, PASS_LANDING_LOCAL},
     world::AreaId,
 };
 use bevy::prelude::*;
@@ -13,10 +13,11 @@ pub(super) const TOUR: Tour = Tour {
     map_file: "clara-map.png",
 };
 
+// Basin-local metres framing the `clara_pass_entrance` mouth from the north.
 const SURFACE_SHOT: Shot = Shot {
     file: "clara-surface-pass.png",
-    probe: Vec3::new(PASS_MOUTH.x + 1.0, PASS_MOUTH.y + 3.0, PASS_MOUTH.z - 9.0),
-    look_at: Vec3::new(PASS_MOUTH.x + 3.5, PASS_MOUTH.y + 1.8, PASS_MOUTH.z),
+    probe: Vec3::new(-109.0, 1.54, 520.2),
+    look_at: Vec3::new(-106.5, 0.34, 529.2),
     pitch: 0.06,
     distance: 4.0,
     ..Shot::DEFAULT

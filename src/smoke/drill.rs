@@ -18,7 +18,7 @@
 //! grounded landings), never on exact movement speeds.
 use super::{
     SmokeCommands, capture,
-    world::{TENT_APPROACH, assert_bed_menu_offers_save, assert_checkpoint_bed, at_bed, defeat},
+    world::{assert_bed_menu_offers_save, assert_checkpoint_bed, at_bed, defeat},
 };
 use crate::desktop_automation::{
     ClickPhase, CompactCapture, CompactSize, send_click_at, send_ui_click,
@@ -618,7 +618,7 @@ fn after_route(ctx: &mut DrillContext, after: RouteAfter) {
         },
         RouteAfter::ToDummy => DrillCheck::DodgePress,
         RouteAfter::ToTentBedMid => DrillCheck::ApproachPoint {
-            target: TENT_APPROACH.xz(),
+            target: crate::campaign_sites::tent_approach(&ctx.areas).xz(),
             gait: Gait::Run,
             after: ApproachAfter::BedMid,
             frames: 0,
@@ -657,7 +657,7 @@ fn after_route(ctx: &mut DrillContext, after: RouteAfter) {
             frames: 0,
         },
         RouteAfter::ToTentBedFinal => DrillCheck::ApproachPoint {
-            target: TENT_APPROACH.xz(),
+            target: crate::campaign_sites::tent_approach(&ctx.areas).xz(),
             gait: Gait::Run,
             after: ApproachAfter::BedFinal,
             frames: 0,

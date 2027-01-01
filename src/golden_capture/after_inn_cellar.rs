@@ -2,20 +2,20 @@
 //! night in the Crossing Inn, once its storeroom and cellar are clear.
 //! Every quest step comes from the gameplay that advances it in a real run.
 
-use crate::{headless_harness::campaign_site, world::WorldSite};
+use crate::{campaign_sites, headless_harness::campaign_site, world::WorldSite};
 use std::path::Path;
 
 use super::{
     campaign::{
-        TENT_COT_APPROACH, choose_selected_topic, close_dialogue, defeat_placed,
-        defeat_the_cavern_hushcaps, fresh_guard, interact, location, report_the_archive_hushcap,
-        report_the_cavern_hushcaps, require_complete, talk,
+        choose_selected_topic, close_dialogue, defeat_placed, defeat_the_cavern_hushcaps,
+        fresh_guard, interact, location, report_the_archive_hushcap, report_the_cavern_hushcaps,
+        require_complete, talk,
     },
     golden_capture::wait_for_combat_clear,
 };
 use crate::{
     camera::Orbit,
-    content::{NpcId, Placements},
+    content::{Areas, NpcId, Placements},
     crossing::inn_auditor_post,
     dialogue::Dialogue,
     headless_harness::{
@@ -72,7 +72,8 @@ fn meet_the_auditor(app: &mut App) -> Result<(), String> {
     place_player(app, start);
     wait_for_combat_clear(app)?;
     close_dialogue(app);
-    sleep_through_menu(app, TENT_COT_APPROACH, "tent cot", SleepMenuChoice::Sleep);
+    let approach = campaign_sites::tent_approach(app.world().resource::<Areas>());
+    sleep_through_menu(app, approach, "tent cot", SleepMenuChoice::Sleep);
     Ok(())
 }
 

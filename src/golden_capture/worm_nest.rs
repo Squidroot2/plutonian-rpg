@@ -5,7 +5,7 @@ use std::path::Path;
 
 use super::golden_capture::{defeat_with_hit, wait_for_combat_clear};
 use crate::{
-    GameState,
+    GameState, campaign_sites,
     combat::{CombatState, Dead},
     content::{
         AppearanceChoices, Areas, BackgroundId, BodyBuild, ContentId, GrowthStyle, MarkingStyle,
@@ -13,7 +13,7 @@ use crate::{
     },
     headless_harness::{
         encounter, game, gather_pickup, load_session, place_player, save_at_checkpoint_bed,
-        step_until, take_corpse_stack, tap_key, wait_for_playable_area,
+        step_until, take_corpse_stack, tap_key, wait_for_playable_area, worm_nest_return_floor,
     },
     interaction::{CorpseLoot, InteractionTarget, Nearby},
     player::{
@@ -23,7 +23,7 @@ use crate::{
     quest::{QuestAction, QuestJournal, WORM_NEST},
     save::{EncounterId, RespawnClock, RunSave, STARTING_TENT_BED, SaveNotice, SaveSlot},
     world::AreaId,
-    worm_nest::{INTERIOR_EXIT_LOCAL, REVEAL_POINT_LOCAL, SURFACE_ENTRANCE, SURFACE_RETURN_LEDGE},
+    worm_nest::{INTERIOR_EXIT_LOCAL, REVEAL_POINT_LOCAL},
 };
 use bevy::prelude::*;
 use plutonian_game::level::Level;
@@ -47,10 +47,7 @@ pub(super) fn capture_after_broodmother(save_dir: &Path) -> Result<(), String> {
     let mut app = start_worm_nest_run(save_dir, "Nest Aftermath", Some(appearance));
 
     // Discover the Worm Nest cove and gather its surface-rim pickups.
-    place_player(
-        &mut app,
-        SURFACE_RETURN_LEDGE + Vec3::Y * PLAYER_GROUND_OFFSET,
-    );
+    place_player_at_return_ledge(&mut app);
     for pickup in [
         "worm_nest_survey_pike",
         "worm_nest_batteries",
@@ -97,10 +94,7 @@ pub(super) fn capture_before_broodmother(save_dir: &Path) -> Result<(), String> 
     let mut app = start_worm_nest_run(save_dir, "Broodmother Hunt", None);
 
     // Discover the Worm Nest cove at the return ledge without touching rim pickups.
-    place_player(
-        &mut app,
-        SURFACE_RETURN_LEDGE + Vec3::Y * PLAYER_GROUND_OFFSET,
-    );
+    place_player_at_return_ledge(&mut app);
 
     // Earn the extra XP needed to reach level 2 by defeating the surface ice worm.
     let surface_worm = encounter(
@@ -179,8 +173,14 @@ fn start_worm_nest_run(
     app
 }
 
+fn place_player_at_return_ledge(app: &mut App) {
+    let floor = worm_nest_return_floor(app);
+    place_player(app, floor + Vec3::Y * PLAYER_GROUND_OFFSET);
+}
+
 fn descend_and_sight_broodmother(app: &mut App) {
-    place_player(app, SURFACE_ENTRANCE + Vec3::Y * PLAYER_GROUND_OFFSET);
+    let entrance = campaign_sites::worm_nest_entrance(app.world().resource::<Areas>());
+    place_player(app, entrance + Vec3::Y * PLAYER_GROUND_OFFSET);
     tap_key(app, KeyCode::KeyE, "e");
     wait_for_playable_area(app, AreaId::WormNest);
 
