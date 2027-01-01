@@ -59,6 +59,24 @@ pub struct VerifyReport {
     pub areas: usize,
 }
 
+/// Whether a campaign traversal generates fresh meshes into a directory
+/// or verifies shipped meshes loaded from one.
+#[derive(Clone, Copy)]
+enum Mode<'a> {
+    Build(&'a Path),
+    Verify(&'a Path),
+}
+
+/// Outcome of [`traverse_campaign`]: the expected file set, the area count,
+/// and the mesh counters observed while traversing.
+struct Traversal {
+    expected: BTreeSet<String>,
+    areas: usize,
+    generations: usize,
+    disk_loads: usize,
+    shipped_loads: usize,
+}
+
 /// Generate `.nav` files for every Area in `data/areas/catalog.area.ron`.
 pub fn build(out_dir: &Path, force: bool) -> Result<BuildReport, String> {
     fs::create_dir_all(out_dir)
@@ -66,36 +84,13 @@ pub fn build(out_dir: &Path, force: bool) -> Result<BuildReport, String> {
     if force {
         remove_nav_files(out_dir)?;
     }
-    let mut app = boot_title()?;
-    let areas = catalog_areas(&app)?;
-    let startup_area = AreaId::default();
-    if !areas.contains(&startup_area) {
-        return Err(format!(
-            "Area catalog is missing startup Area {startup_area}"
-        ));
-    }
-    app.insert_resource(NavigationMeshes::with_stores(
-        None,
-        Some(out_dir.to_path_buf()),
-    ));
-
-    load_startup_area(&mut app, startup_area, false, out_dir)?;
-    pause_session(&mut app);
-    for &area in &areas {
-        if area == startup_area {
-            continue;
-        }
-        build_and_release_area(&mut app, startup_area, area, false, out_dir)?;
-    }
-
-    let expected = expected_file_names(&areas);
-    let pruned = prune_unexpected_nav_files(out_dir, &expected)?;
-    let files = collect_reports(out_dir, &expected)?;
-    let meshes = app.world().resource::<NavigationMeshes>();
+    let traversal = traverse_campaign(Mode::Build(out_dir))?;
+    let pruned = prune_unexpected_nav_files(out_dir, &traversal.expected)?;
+    let files = collect_reports(out_dir, &traversal.expected)?;
     Ok(BuildReport {
         files,
-        generated: meshes.generations(),
-        reused: meshes.disk_loads(),
+        generated: traversal.generations,
+        reused: traversal.disk_loads,
         pruned,
     })
 }
@@ -103,12 +98,42 @@ pub fn build(out_dir: &Path, force: bool) -> Result<BuildReport, String> {
 /// Verify that `dir` contains exact, fresh, valid `.nav` files for every Area
 /// and that every Area loads from `dir` alone with zero mesh generation.
 pub fn verify(dir: &Path) -> Result<VerifyReport, String> {
-    if !dir.is_dir() {
+    let traversal = traverse_campaign(Mode::Verify(dir))?;
+    if traversal.generations != 0 {
         return Err(format!(
-            "shipped navigation mesh directory does not exist: {}",
-            dir.display()
+            "expected zero mesh generations from {}, saw {}",
+            dir.display(),
+            traversal.generations
         ));
     }
+    if traversal.disk_loads != 0 {
+        return Err(format!(
+            "expected zero player-cache loads while verifying {}, saw {}",
+            dir.display(),
+            traversal.disk_loads
+        ));
+    }
+    if traversal.shipped_loads != traversal.expected.len() {
+        return Err(format!(
+            "expected {} shipped navigation mesh loads from {}, saw {}",
+            traversal.expected.len(),
+            dir.display(),
+            traversal.shipped_loads
+        ));
+    }
+
+    let files = collect_reports(dir, &traversal.expected)?;
+    Ok(VerifyReport {
+        files,
+        areas: traversal.areas,
+    })
+}
+
+/// Run the one campaign traversal shared by [`build`] and [`verify`]:
+/// boot to Title, load the startup Area, then build and release every
+/// remaining catalog Area in order. The mode only selects the preflight
+/// and the mesh stores installed before the startup Area loads.
+fn traverse_campaign(mode: Mode<'_>) -> Result<Traversal, String> {
     let mut app = boot_title()?;
     let areas = catalog_areas(&app)?;
     let startup_area = AreaId::default();
@@ -118,46 +143,41 @@ pub fn verify(dir: &Path) -> Result<VerifyReport, String> {
         ));
     }
     let expected = expected_file_names(&areas);
-    check_directory_contents(dir, &expected)?;
+    match mode {
+        Mode::Build(out_dir) => {
+            app.insert_resource(NavigationMeshes::with_stores(
+                None,
+                Some(out_dir.to_path_buf()),
+            ));
+        }
+        Mode::Verify(dir) => {
+            if !dir.is_dir() {
+                return Err(format!(
+                    "shipped navigation mesh directory does not exist: {}",
+                    dir.display()
+                ));
+            }
+            check_directory_contents(dir, &expected)?;
+            app.insert_resource(NavigationMeshes::with_stores(Some(dir.to_path_buf()), None));
+        }
+    }
 
-    app.insert_resource(NavigationMeshes::with_stores(Some(dir.to_path_buf()), None));
-    load_startup_area(&mut app, startup_area, true, dir)?;
+    load_startup_area(&mut app, startup_area, mode)?;
     pause_session(&mut app);
     for &area in &areas {
         if area == startup_area {
             continue;
         }
-        build_and_release_area(&mut app, startup_area, area, true, dir)?;
+        build_and_release_area(&mut app, startup_area, area, mode)?;
     }
 
     let meshes = app.world().resource::<NavigationMeshes>();
-    if meshes.generations() != 0 {
-        return Err(format!(
-            "expected zero mesh generations from {}, saw {}",
-            dir.display(),
-            meshes.generations()
-        ));
-    }
-    if meshes.disk_loads() != 0 {
-        return Err(format!(
-            "expected zero player-cache loads while verifying {}, saw {}",
-            dir.display(),
-            meshes.disk_loads()
-        ));
-    }
-    if meshes.shipped_loads() != expected.len() {
-        return Err(format!(
-            "expected {} shipped navigation mesh loads from {}, saw {}",
-            expected.len(),
-            dir.display(),
-            meshes.shipped_loads()
-        ));
-    }
-
-    let files = collect_reports(dir, &expected)?;
-    Ok(VerifyReport {
-        files,
+    Ok(Traversal {
+        expected,
         areas: areas.len(),
+        generations: meshes.generations(),
+        disk_loads: meshes.disk_loads(),
+        shipped_loads: meshes.shipped_loads(),
     })
 }
 
@@ -317,12 +337,7 @@ fn expected_file_names(areas: &[AreaId]) -> BTreeSet<String> {
     expected
 }
 
-fn load_startup_area(
-    app: &mut App,
-    area: AreaId,
-    forbid_generation: bool,
-    dir: &Path,
-) -> Result<(), String> {
+fn load_startup_area(app: &mut App, area: AreaId, mode: Mode<'_>) -> Result<(), String> {
     {
         let mut new_name = app.world_mut().resource_mut::<NewPlayerName>();
         if new_name.0.is_empty() {
@@ -335,7 +350,7 @@ fn load_startup_area(
     let deadline = Instant::now() + STEP_TIMEOUT;
     loop {
         app.update();
-        check_no_generation(app, area, forbid_generation, dir)?;
+        check_no_generation(app, area, mode)?;
         let state = *app.world().resource::<State<GameState>>().get();
         if state == GameState::Failed {
             let error = app
@@ -367,8 +382,7 @@ fn build_and_release_area(
     app: &mut App,
     startup_area: AreaId,
     area: AreaId,
-    forbid_generation: bool,
-    dir: &Path,
+    mode: Mode<'_>,
 ) -> Result<(), String> {
     let server = app.world().resource::<AssetServer>().clone();
     let areas = app.world().resource::<Areas>().clone();
@@ -388,7 +402,7 @@ fn build_and_release_area(
     }
     let instance = build_area(app.world_mut(), area, LiveRestoreMode::Reentry)
         .ok_or_else(|| format!("could not start build for Area {area}"))?;
-    let ready_result = wait_area_ready(app, instance, area, forbid_generation, dir);
+    let ready_result = wait_area_ready(app, instance, area, mode);
     let archipelago_result = ready_result.and_then(|()| require_area_archipelagos(app, area));
     remove_area(app.world_mut(), instance);
     app.world_mut()
@@ -401,13 +415,12 @@ fn wait_area_ready(
     app: &mut App,
     instance: Entity,
     area: AreaId,
-    forbid_generation: bool,
-    dir: &Path,
+    mode: Mode<'_>,
 ) -> Result<(), String> {
     let deadline = Instant::now() + STEP_TIMEOUT;
     loop {
         app.update();
-        check_no_generation(app, area, forbid_generation, dir)?;
+        check_no_generation(app, area, mode)?;
         let built = app
             .world()
             .get::<AreaInstance>(instance)
@@ -425,13 +438,8 @@ fn wait_area_ready(
     }
 }
 
-fn check_no_generation(
-    app: &App,
-    area: AreaId,
-    forbid_generation: bool,
-    dir: &Path,
-) -> Result<(), String> {
-    if forbid_generation {
+fn check_no_generation(app: &App, area: AreaId, mode: Mode<'_>) -> Result<(), String> {
+    if let Mode::Verify(dir) = mode {
         let generations = app.world().resource::<NavigationMeshes>().generations();
         if generations > 0 {
             return Err(format!(
