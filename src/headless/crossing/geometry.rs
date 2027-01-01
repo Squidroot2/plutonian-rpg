@@ -4,7 +4,9 @@ use crate::{
     content::{ContentId, Locations, NpcId, Placements},
     crossing::gate_center,
     headless::{queue_key, sprint_to_waypoint},
-    headless_harness::{place_player, step_until},
+    headless_harness::{
+        inn_cellar_hatch_anchor, inn_cellar_return_probe, place_player, step_until,
+    },
     player::{PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
     route_probe::{check_route, segment_samples},
     save::{CROSSING_INN_BED, EncounterId, checkpoint_origin},
@@ -100,7 +102,7 @@ pub(super) fn check_flats_route_and_lookout(
     );
     let storeroom_filter =
         SpatialQueryFilter::from_excluded_entities(std::iter::once(player).chain(enemies.iter()));
-    check_storeroom_routes(&spatial, &storeroom_filter, capsule);
+    check_storeroom_routes(&spatial, &storeroom_filter, capsule, &areas);
 
     let probe = Vec3::new(-117.0, 17.0, 70.0);
     let y = walkable_height(&spatial, &filter, probe, 3.0, PLAYER_GROUND_OFFSET)
@@ -983,10 +985,14 @@ fn bat_cave_colony_persists_across_reloads_and_renews_each_roost_once() {
 const STOREROOM_ROACH_SPOT: Vec3 = Vec3::new(-90.8, FLATS_FLOOR, 506.8);
 const STOREROOM_DOORWAY: (f32, f32) = (-98.5, 502.6);
 
-fn check_storeroom_routes(spatial: &SpatialQuery, filter: &SpatialQueryFilter, capsule: &Collider) {
-    use crate::crossing::INN_CELLAR_HATCH_RETURN;
-
-    let landing = (INN_CELLAR_HATCH_RETURN.x, INN_CELLAR_HATCH_RETURN.z);
+fn check_storeroom_routes(
+    spatial: &SpatialQuery,
+    filter: &SpatialQueryFilter,
+    capsule: &Collider,
+    areas: &crate::content::Areas,
+) {
+    let probe = inn_cellar_return_probe(areas);
+    let landing = (probe.x, probe.z);
     let entry_route = [
         (-109.0, 502.6),
         STOREROOM_DOORWAY,
@@ -1024,13 +1030,12 @@ fn check_hatch_and_interaction(
     spatial: &SpatialQuery,
     filter: &SpatialQueryFilter,
     capsule: &Collider,
+    areas: &crate::content::Areas,
 ) {
-    use crate::{
-        crossing::{INN_CELLAR_HATCH, INN_CELLAR_HATCH_RETURN},
-        interaction::{HATCH_INTERACTION_OFFSET, INTERACT_HEIGHT, INTERACT_RANGE},
-    };
+    use crate::interaction::{HATCH_INTERACTION_OFFSET, INTERACT_HEIGHT, INTERACT_RANGE};
 
-    let hatch_top_probe = INN_CELLAR_HATCH + Vec3::Y * 2.0;
+    let hatch = inn_cellar_hatch_anchor(areas);
+    let hatch_top_probe = hatch + Vec3::Y * 2.0;
     let hatch_hit = spatial
         .cast_ray(hatch_top_probe, Dir3::NEG_Y, 4.0, true, filter)
         .expect("sealed cellar hatch must have solid top collision");
@@ -1041,7 +1046,9 @@ fn check_hatch_and_interaction(
         FLATS_FLOOR + 0.28
     );
 
-    let return_probe = INN_CELLAR_HATCH_RETURN + Vec3::Y * 2.6;
+    // The resolved landing is already the downward probe origin: ground
+    // the player from it directly, with no extra height added.
+    let return_probe = inn_cellar_return_probe(areas);
     let landing_y = walkable_height(spatial, filter, return_probe, 3.5, PLAYER_GROUND_OFFSET)
         .expect("cellar hatch return landing must have walkable floor below the ceiling");
     assert!(
@@ -1061,7 +1068,7 @@ fn check_hatch_and_interaction(
     );
 
     let origin = return_probe.with_y(landing_y) + Vec3::Y * INTERACT_HEIGHT;
-    let target = INN_CELLAR_HATCH + Vec3::Y * HATCH_INTERACTION_OFFSET;
+    let target = hatch + Vec3::Y * HATCH_INTERACTION_OFFSET;
     let delta = target - origin;
     let distance = delta.length();
     assert!(
@@ -1140,11 +1147,9 @@ fn check_storeroom_enclosure_and_camera(
     spatial: &SpatialQuery,
     filter: &SpatialQueryFilter,
     capsule: &Collider,
+    areas: &crate::content::Areas,
 ) {
-    use crate::{
-        camera::{Orbit, orbit_forward},
-        crossing::INN_CELLAR_HATCH_RETURN,
-    };
+    use crate::camera::{Orbit, orbit_forward};
 
     for x in [-97_i16, -94, -91, -89] {
         for z in [502_i16, 506, 509, 513] {
@@ -1169,6 +1174,15 @@ fn check_storeroom_enclosure_and_camera(
     ] {
         assert_blocked(spatial, capsule, filter, at, outward);
     }
+
+    // Camera feet stand on the walkable floor below the return probe,
+    // before the pivot offset below is applied.
+    let return_probe = inn_cellar_return_probe(areas);
+    let hatch_landing = return_probe.with_y(
+        walkable_height(spatial, filter, return_probe, 4.0, 0.0).unwrap_or_else(|| {
+            panic!("no walkable floor below the inn return probe {return_probe}")
+        }),
+    );
 
     let camera_probe = Collider::sphere(0.18);
     let pitch = Orbit::default().pitch;
@@ -1200,16 +1214,11 @@ fn check_storeroom_enclosure_and_camera(
         ),
         (
             "hatch landing facing hatch",
-            INN_CELLAR_HATCH_RETURN,
+            hatch_landing,
             std::f32::consts::PI,
             4.5,
         ),
-        (
-            "hatch landing facing north",
-            INN_CELLAR_HATCH_RETURN,
-            0.0,
-            4.0,
-        ),
+        ("hatch landing facing north", hatch_landing, 0.0, 4.0),
     ] {
         let pivot = foot + Vec3::Y * (PLAYER_GROUND_OFFSET + 0.65);
         let offset = Vec3::Y * pitch.sin() - orbit_forward(yaw) * pitch.cos();
@@ -1300,9 +1309,8 @@ fn check_inn_bedrooms_and_auditor_door(app: &mut App) {
 }
 
 fn walk_storeroom_and_hatch_loop(app: &mut App) {
-    use crate::crossing::INN_CELLAR_HATCH_RETURN;
-
-    let landing = (INN_CELLAR_HATCH_RETURN.x, INN_CELLAR_HATCH_RETURN.z);
+    let probe = inn_cellar_return_probe(app.world().resource::<crate::content::Areas>());
+    let landing = (probe.x, probe.z);
     place_player(
         app,
         Vec3::new(-109.0, FLATS_FLOOR + PLAYER_GROUND_OFFSET, 502.6),
@@ -1457,7 +1465,8 @@ fn crossing_inn_storeroom_and_cellar_hatch_have_matching_collision_and_isolation
              player: Single<(Entity, &Collider), With<Player>>,
              npcs: Query<Entity, With<NpcId>>,
              enemies: Query<Entity, With<crate::enemy::Enemy>>,
-             placements: Res<Placements>| {
+             placements: Res<Placements>,
+             areas: Res<crate::content::Areas>| {
                 let (player, capsule) = *player;
                 let static_filter = SpatialQueryFilter::from_excluded_entities(
                     std::iter::once(player)
@@ -1467,8 +1476,8 @@ fn crossing_inn_storeroom_and_cellar_hatch_have_matching_collision_and_isolation
                 let live_filter = SpatialQueryFilter::from_excluded_entities(
                     std::iter::once(player).chain(enemies.iter()),
                 );
-                check_storeroom_routes(&spatial, &live_filter, capsule);
-                check_hatch_and_interaction(&spatial, &static_filter, capsule);
+                check_storeroom_routes(&spatial, &live_filter, capsule, &areas);
+                check_hatch_and_interaction(&spatial, &static_filter, capsule, &areas);
                 check_roach_fight_space_and_isolation(
                     &spatial,
                     &static_filter,
@@ -1476,7 +1485,7 @@ fn crossing_inn_storeroom_and_cellar_hatch_have_matching_collision_and_isolation
                         .npc_post(NpcId::Innkeeper, &crate::content::test_areas())
                         .expect("the keeper is placed"),
                 );
-                check_storeroom_enclosure_and_camera(&spatial, &static_filter, capsule);
+                check_storeroom_enclosure_and_camera(&spatial, &static_filter, capsule, &areas);
             },
         )
         .expect("crossing inn storeroom geometry probes");

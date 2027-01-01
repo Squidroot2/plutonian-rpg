@@ -17,34 +17,6 @@ const BASIN_ROACH: &str = r#"
     ),
 "#;
 
-const PLACED_CONTENT: &str = r#"
-(
-    starter_stock: [
-        (chest: Lamp, stacks: []),
-        (chest: Supply, stacks: []),
-        (chest: Gear, stacks: [(item: "relay_pike", quantity: 1)]),
-    ],
-    pickups: [(id: "relay_pike_cache", area: "nivalis_basin", position_local: (5.5, 2.0, 3.0),
-        stack: (item: "relay_pike", quantity: 1))],
-    encounters: [
-        (id: "basin_roach_site", enemy: "basin_roach", area: "nivalis_basin",
-            position_local: (7.0, 2.0, 110.0)),
-        (id: "basin_roach_queen", enemy: "basin_roach", area: "nivalis_basin",
-            position_local: (9.0, 2.0, 110.0), consequential: true),
-    ],
-    guard_posts: [
-        (id: "guard_west", npc: "sella", position_local: (-4.0, 0.0, -8.0),
-            facing_xz: (1.0, 0.0), interaction_height_m: 0.4, consequential: true),
-        (id: "guard_east", npc: "orren", position_local: (-4.0, 0.0, -11.0),
-            facing_xz: (1.0, 0.0), interaction_height_m: 0.4, consequential: true),
-    ],
-    npc_placements: [
-        (id: "inn_counter", npc: "innkeeper", area: "nivalis_basin", position_local: (0.0, 0.0, 0.0), facing_xz: (0.0, 1.0)),
-        (id: "road_camp", npc: "ilo", area: "nivalis_basin", position_local: (2.0, 0.0, 0.0), facing_xz: (0.0, 1.0)),
-    ],
-)
-"#;
-
 pub(crate) fn variant_enemies(items: &Items) -> Enemies {
     let file = append_entry(
         &plutonian_content::test_support::read_shipped_text::<Enemies>(),
@@ -56,7 +28,91 @@ pub(crate) fn variant_enemies(items: &Items) -> Enemies {
 }
 
 pub(crate) fn variant_placements(items: &Items, enemies: &Enemies) -> Placements {
-    let placements: Placements = ron::from_str(PLACED_CONTENT).expect("variant placements parse");
+    use crate::{inventory::Pickup, storage::ChestId};
+
+    let relay_pike = ItemKind::parse("relay_pike").expect("fixture item ID");
+    let mut placements = Placements::default();
+    placements.set_starter_stock(vec![
+        (ChestId::Lamp, Vec::new()),
+        (ChestId::Supply, Vec::new()),
+        (
+            ChestId::Gear,
+            vec![Pickup {
+                item: relay_pike,
+                quantity: 1,
+            }],
+        ),
+    ]);
+    placements.pickups_mut().push(PickupPlacement {
+        id: ContentId::new("relay_pike_cache"),
+        area: AreaId::NivalisBasin,
+        position_local: [5.5, 2.0, 3.0],
+        stack: Pickup {
+            item: relay_pike,
+            quantity: 1,
+        },
+        renews: false,
+    });
+    placements.encounters_mut().extend([
+        PlacedEncounter {
+            id: ContentId::new("basin_roach_site"),
+            enemy: ContentId::new("basin_roach"),
+            area: AreaId::NivalisBasin,
+            position_local: [7.0, 2.0, 110.0],
+            yaw_degrees: 0.0,
+            consequential: false,
+            chamber: None,
+            defense_group: None,
+            speaker: None,
+        },
+        PlacedEncounter {
+            id: ContentId::new("basin_roach_queen"),
+            enemy: ContentId::new("basin_roach"),
+            area: AreaId::NivalisBasin,
+            position_local: [9.0, 2.0, 110.0],
+            yaw_degrees: 0.0,
+            consequential: true,
+            chamber: None,
+            defense_group: None,
+            speaker: None,
+        },
+    ]);
+    placements.guard_posts_mut().extend([
+        GuardPostPlacement {
+            id: ContentId::new("guard_west"),
+            npc: NpcId::Sella,
+            position_local: [-4.0, 0.0, -8.0],
+            facing_xz: [1.0, 0.0],
+            interaction_height_m: 0.4,
+            consequential: true,
+        },
+        GuardPostPlacement {
+            id: ContentId::new("guard_east"),
+            npc: NpcId::Orren,
+            position_local: [-4.0, 0.0, -11.0],
+            facing_xz: [1.0, 0.0],
+            interaction_height_m: 0.4,
+            consequential: true,
+        },
+    ]);
+    placements.npc_placements_mut().extend([
+        NpcPlacement {
+            id: ContentId::new("inn_counter"),
+            npc: NpcId::Innkeeper,
+            area: AreaId::NivalisBasin,
+            position_local: [0.0, 0.0, 0.0],
+            facing_xz: [0.0, 1.0],
+            interaction_height_m: plutonian_content::SPEAKER_HEIGHT_M,
+        },
+        NpcPlacement {
+            id: ContentId::new("road_camp"),
+            npc: NpcId::Ilo,
+            area: AreaId::NivalisBasin,
+            position_local: [2.0, 0.0, 0.0],
+            facing_xz: [0.0, 1.0],
+            interaction_height_m: plutonian_content::SPEAKER_HEIGHT_M,
+        },
+    ]);
     placements
         .validate(items, enemies, &test_npcs())
         .expect("variant placements validate");

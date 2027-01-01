@@ -147,13 +147,7 @@ pub(super) static DOCUMENTATION: Descriptor = Descriptor {
 pub(super) static ARBITRARY: Descriptor = named(
     "--view",
     ShotSuite::Arbitrary,
-    |app| {
-        legacy::track(app);
-        app.add_systems(
-            PreUpdate,
-            arbitrary::drive.in_set(DriverSystems::PlayingInput),
-        );
-    },
+    arbitrary::install,
     arbitrary::VIEW_USAGE,
 );
 
@@ -162,10 +156,7 @@ pub(super) static NAMED: &[Descriptor] = &[
     named(
         "--map",
         ShotSuite::Map,
-        |app| {
-            legacy::track(app);
-            app.add_systems(PreUpdate, map::drive.in_set(DriverSystems::PlayingInput));
-        },
+        map::install,
         "Capture only the Map tab: map-fresh.png, map-partly-explored.png, map-partly-explored-compact.png, map-two-sheets.png, map-two-sheets-compact.png, map-neighbor-sheet.png, map-neighbor-sheet-compact.png, map-relay-loaded.png, map-relay-loaded-compact.png.",
     )
     .launched(Launch {
@@ -175,17 +166,7 @@ pub(super) static NAMED: &[Descriptor] = &[
     named(
         "--cast",
         ShotSuite::Cast,
-        |app| {
-            legacy::track(app);
-            app.add_systems(
-                PreUpdate,
-                cast::drive_input.in_set(DriverSystems::PlayingInput),
-            )
-            .add_systems(
-                PostUpdate,
-                cast::drive_captures.in_set(DriverSystems::PlayingCapture),
-            );
-        },
+        cast::install,
         "Capture Crystal Bolt from windup to flight in Nivalis (cast-before-release.png, cast-release.png, cast-in-flight.png), then every outward Power on the unlit Flats (cast-dim-<power>.png).",
     )
     .launched(Launch {
@@ -195,17 +176,7 @@ pub(super) static NAMED: &[Descriptor] = &[
     named(
         "--bombs",
         ShotSuite::Bombs,
-        |app| {
-            legacy::track(app);
-            app.add_systems(
-                PreUpdate,
-                bombs::drive_input.in_set(DriverSystems::PlayingInput),
-            )
-            .add_systems(
-                PostUpdate,
-                bombs::drive_captures.in_set(DriverSystems::PlayingCapture),
-            );
-        },
+        bombs::install,
         "Capture Methane Bomb and Frost Bomb lobbed arcs, detonation cues in dim light, and HUD slot icons.",
     )
     .launched(Launch::CONTINUOUS),

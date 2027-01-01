@@ -113,7 +113,12 @@ The innkeeper and The Order are placed this way:
 (id: "inn_counter", npc: "innkeeper", area: "nivalis_basin", position_local: (-105.0, -1.46, 507.0), facing_xz: (0.0, -1.0)),
 ```
 
-`position_local` is in metres relative to the Area's `origin`.
+`position_local` is in metres relative to the Area's `origin`,
+for an outdoor Area exactly as for an interior.
+Never add the `origin` yourself;
+shared code resolves it once when the person is placed.
+See the [nonzero-origin worked example](world-placements.md#worked-example-a-nonzero-origin)
+for the same convention across fixtures, pickups, encounters and Locations.
 
 For an enemy, add another instance of an existing archetype to `encounters`
 with its own stable key.

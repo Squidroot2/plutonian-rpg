@@ -1156,27 +1156,79 @@ pub(crate) fn encountered_cave_actors(world: &mut World) -> [Entity; 3] {
 }
 
 pub(crate) fn worm_nest_renewal_placements() -> Placements {
-    ron::from_str(
-        r#"(
-            starter_stock: [
-                (chest: Lamp, stacks: []),
-                (chest: Supply, stacks: []),
-                (chest: Gear, stacks: []),
-            ],
-            pickups: [],
-            encounters: [
-                (id: "near_trail_worm", enemy: "relay_roach", area: "nivalis_basin", position_local: (14.0, 2.0, -27.0), yaw_degrees: 0.0),
-                (id: "relay_roach", enemy: "relay_roach", area: "old_relay", position_local: (7.0, 1.2, -12.5), yaw_degrees: 0.0),
-                (id: "nest_disposable", enemy: "relay_roach", area: "worm_nest", position_local: (0.0, 0.0, -18.0), yaw_degrees: 0.0),
-                (id: "nest_consequential", enemy: "relay_roach", area: "worm_nest", position_local: (-16.0, 0.0, -58.5), yaw_degrees: 0.0, consequential: true),
-            ],
-            guard_posts: [
-                (id: "guard_west", npc: "sella", position_local: (-4.22, 0.0, -8.77), facing_xz: (1.0, 0.30), interaction_height_m: 0.35, consequential: true),
-                (id: "guard_east", npc: "orren", position_local: (-4.22, 0.0, -11.23), facing_xz: (1.0, 0.30), interaction_height_m: 0.35, consequential: true),
-            ],
-        )"#,
-    )
-    .expect("worm nest renewal test placements parse")
+    use crate::content::{GuardPostPlacement, PlacedEncounter};
+
+    let mut placements = Placements::default();
+    placements.set_starter_stock(vec![
+        (ChestId::Lamp, Vec::new()),
+        (ChestId::Supply, Vec::new()),
+        (ChestId::Gear, Vec::new()),
+    ]);
+    placements.encounters_mut().extend([
+        PlacedEncounter {
+            id: ContentId::new("near_trail_worm"),
+            enemy: ContentId::new("relay_roach"),
+            area: AreaId::NivalisBasin,
+            position_local: [14.0, 2.0, -27.0],
+            yaw_degrees: 0.0,
+            consequential: false,
+            chamber: None,
+            defense_group: None,
+            speaker: None,
+        },
+        PlacedEncounter {
+            id: ContentId::new("relay_roach"),
+            enemy: ContentId::new("relay_roach"),
+            area: AreaId::OldRelay,
+            position_local: [7.0, 1.2, -12.5],
+            yaw_degrees: 0.0,
+            consequential: false,
+            chamber: None,
+            defense_group: None,
+            speaker: None,
+        },
+        PlacedEncounter {
+            id: ContentId::new("nest_disposable"),
+            enemy: ContentId::new("relay_roach"),
+            area: AreaId::WormNest,
+            position_local: [0.0, 0.0, -18.0],
+            yaw_degrees: 0.0,
+            consequential: false,
+            chamber: None,
+            defense_group: None,
+            speaker: None,
+        },
+        PlacedEncounter {
+            id: ContentId::new("nest_consequential"),
+            enemy: ContentId::new("relay_roach"),
+            area: AreaId::WormNest,
+            position_local: [-16.0, 0.0, -58.5],
+            yaw_degrees: 0.0,
+            consequential: true,
+            chamber: None,
+            defense_group: None,
+            speaker: None,
+        },
+    ]);
+    placements.guard_posts_mut().extend([
+        GuardPostPlacement {
+            id: ContentId::new("guard_west"),
+            npc: NpcId::Sella,
+            position_local: [-4.22, 0.0, -8.77],
+            facing_xz: [1.0, 0.30],
+            interaction_height_m: 0.35,
+            consequential: true,
+        },
+        GuardPostPlacement {
+            id: ContentId::new("guard_east"),
+            npc: NpcId::Orren,
+            position_local: [-4.22, 0.0, -11.23],
+            facing_xz: [1.0, 0.30],
+            interaction_height_m: 0.35,
+            consequential: true,
+        },
+    ]);
+    placements
 }
 
 pub(crate) fn init_session_reset_resources(world: &mut World) {

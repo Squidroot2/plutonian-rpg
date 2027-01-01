@@ -4,7 +4,6 @@ use crate::{
     charger_roach::{ChargerPhase, ChargerPursuit},
     combat::{Health, Hit},
     content::{Areas, ContentId, ItemKind, Items},
-    crossing::INN_CELLAR_HATCH_RETURN,
     dungeon::{PortalMouth, UseDungeonTarget},
     enemy::Enemy,
     experience::ExperienceNotice,
@@ -302,12 +301,25 @@ fn start_storeroom_shot(drive: &mut InnCellarShotDrive, filter: &SpatialQueryFil
 }
 
 fn descend_to_cellar(drive: &mut InnCellarShotDrive, filter: &SpatialQueryFilter) {
+    // The resolved return landing is the downward probe origin itself:
+    // `place_shot` grounds the player on the floor below it.
+    let probe = drive
+        .areas
+        .transition_from(AreaId::InnCellar, "inn_cellar_exit")
+        .map(|route| Vec3::from_array(route.landing_world))
+        .expect("the inn cellar exit must resolve a return route");
+    let hatch = drive
+        .areas
+        .transition_ends_in(AreaId::NivalisBasin)
+        .find(|(end, _)| end.portal.as_str() == "inn_cellar_entrance")
+        .map(|(_, anchor)| Vec3::from_array(anchor))
+        .expect("the Basin must have an inn_cellar_entrance mouth");
     place_shot(
         drive,
         filter,
         AreaId::NivalisBasin,
-        INN_CELLAR_HATCH_RETURN + Vec3::Y * 1.5,
-        crate::crossing::INN_CELLAR_HATCH,
+        probe,
+        hatch,
         0.16,
         3.0,
         0.0,
