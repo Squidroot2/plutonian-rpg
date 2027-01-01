@@ -1,3 +1,4 @@
+mod combat;
 mod profiles;
 mod progression;
 mod report;

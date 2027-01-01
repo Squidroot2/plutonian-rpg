@@ -5326,6 +5326,7 @@ version = "0.1.0"
 dependencies = [
  "az",
  "bevy",
+ "plutonian-asset-contracts",
  "plutonian-content",
  "plutonian-game",
  "ron",
