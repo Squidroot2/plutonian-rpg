@@ -187,19 +187,13 @@ pub(super) static NAMED: &[Descriptor] = &[
     named(
         "--worm-nest",
         ShotSuite::WormNest,
-        |app| {
-            legacy::track(app);
-            app.add_systems(PreUpdate, worm_nest::drive.in_set(DriverSystems::PlayingInput));
-        },
+        worm_nest::install,
         "Capture the Worm Nest surface entrance and staged interior rooms.",
     ),
     named(
         "--inn-cellar",
         ShotSuite::InnCellar,
-        |app| {
-            legacy::track(app);
-            app.add_systems(PreUpdate, inn_cellar::drive.in_set(DriverSystems::PlayingInput));
-        },
+        inn_cellar::install,
         "Capture the Crossing Inn storeroom and staged cellar infestation sequence.",
     ),
     named(
