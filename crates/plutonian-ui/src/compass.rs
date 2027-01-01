@@ -3,7 +3,7 @@ use bevy::prelude::*;
 use plutonian_game::{
     GameState,
     camera::{Orbit, orbit_forward},
-    content::{LocationDefinition, LocationId, LocationKind, Locations},
+    content::{Areas, LocationDefinition, LocationId, LocationKind, Locations},
     experience::DiscoveredLocations,
     player::Player,
     world::WorldLayout,
@@ -257,6 +257,7 @@ pub(super) fn refresh_pins(
     orbit: Res<Orbit>,
     layout: Res<WorldLayout>,
     locations: Option<Res<Locations>>,
+    areas: Option<Res<Areas>>,
     player: Query<(&Player, &Transform, &DiscoveredLocations)>,
     compass: Query<Entity, With<Compass>>,
     mut pins: Query<(
@@ -279,6 +280,7 @@ pub(super) fn refresh_pins(
         .as_deref()
         .map_or(&[][..], |catalog| catalog.locations.as_slice());
     if *layout != WorldLayout::SmokeArena
+        && let Some(areas) = areas.as_deref()
         && let Ok((player, pose, discovered)) = player.single()
     {
         sightings.extend(
@@ -289,7 +291,8 @@ pub(super) fn refresh_pins(
                     location.area == player.area && discovered.0.contains(&location.id)
                 })
                 .filter_map(|(index, location)| {
-                    let offset = Vec3::from_array(location.position) - pose.translation;
+                    let center = location.position_world(areas).ok()?;
+                    let offset = Vec3::from_array(center) - pose.translation;
                     Some(Sighting {
                         id: location.id,
                         index,
@@ -488,6 +491,7 @@ fn bearing_to(yaw: f32, offset: Vec3) -> Option<Bearing> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use plutonian_game::content::{shift_area_origin, test_areas};
     use plutonian_game::world::AreaId;
 
     #[test]
@@ -567,9 +571,18 @@ mod tests {
             .expect("an interior location")
             .clone();
         let discovered = DiscoveredLocations([surface.id, interior.id].into());
-        let target = Vec3::from_array(surface.position);
+        let mut areas = test_areas();
+        let shift = Vec3::new(500.0, 20.0, -300.0);
+        shift_area_origin(&mut areas, AreaId::NivalisBasin, shift);
+        shift_area_origin(&mut areas, AreaId::OldRelay, -shift);
+        let center = |location: &LocationDefinition| {
+            Vec3::from_array(location.position_world(&areas).expect("center"))
+        };
+        let target = center(&surface);
+        let interior_target = center(&interior);
         let mut app = App::new();
         app.insert_resource(locations)
+            .insert_resource(areas)
             .insert_resource(WorldLayout::Campaign)
             .insert_resource(Orbit {
                 yaw: 0.0,
@@ -608,7 +621,7 @@ mod tests {
             .get_mut::<Player>(player)
             .expect("player")
             .area = AreaId::OldRelay;
-        place(&mut app, Vec3::from_array(interior.position) + toward(0.));
+        place(&mut app, interior_target + toward(0.));
         assert_eq!(
             pins(&mut app)
                 .into_iter()
@@ -650,7 +663,7 @@ mod tests {
                 let mut place = template.clone();
                 place.id = LocationId::new(id);
                 id.clone_into(&mut place.name);
-                place.position = (toward(degrees) * tens_of_m).to_array();
+                place.position_local = (toward(degrees) * tens_of_m).to_array();
                 place
             })
             .to_vec();
@@ -660,8 +673,13 @@ mod tests {
                 .map(|(id, ..)| LocationId::new(id))
                 .collect(),
         );
+        // Translate the places and the player together.
+        let shift = Vec3::new(500.0, 20.0, -300.0);
+        let mut areas = test_areas();
+        shift_area_origin(&mut areas, template.area, shift);
         let mut app = App::new();
         app.insert_resource(locations)
+            .insert_resource(areas)
             .insert_resource(WorldLayout::Campaign)
             .insert_resource(Orbit {
                 yaw: 0.0,
@@ -671,8 +689,11 @@ mod tests {
         app.world_mut().spawn(Compass);
         app.world_mut()
             .spawn((CompassFocusName, Text::default(), Visibility::Hidden));
-        app.world_mut()
-            .spawn((Player::default(), Transform::default(), discovered));
+        app.world_mut().spawn((
+            Player::default(),
+            Transform::from_translation(shift),
+            discovered,
+        ));
         for (facing, winner) in [
             (0.0_f32, Some("near")),
             (3.0, Some("near")),

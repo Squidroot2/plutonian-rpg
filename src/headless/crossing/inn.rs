@@ -125,7 +125,7 @@ fn save_at_inn_and_die_to_it(
     tent_day: u32,
 ) -> PathBuf {
     // The first discovery already tested the road from the overlook.
-    let entrance = Vec3::from(inn_location(app.world()).position);
+    let entrance = inn_entrance(app.world());
     place_player(app, entrance + Vec3::Y * PLAYER_GROUND_OFFSET);
     assert!(
         app.world()
@@ -242,9 +242,17 @@ fn inn_location(world: &World) -> &crate::content::LocationDefinition {
         .expect("shipped inn")
 }
 
+fn inn_entrance(world: &World) -> Vec3 {
+    Vec3::from(
+        inn_location(world)
+            .position_world(world.resource::<crate::content::Areas>())
+            .expect("inn center"),
+    )
+}
+
 fn discover_inn(app: &mut App) {
     let inn = inn_location(app.world()).clone();
-    let entrance = Vec3::from(inn.position);
+    let entrance = inn_entrance(app.world());
     let ground_offset = Vec3::Y * PLAYER_GROUND_OFFSET;
     place_player(app, Vec3::new(-107.5, -1.46, 89.0) + ground_offset);
     let world = app.world();

@@ -137,7 +137,10 @@ fn catalog_location(app: &App, id: &str) -> (Vec3, u64) {
         .iter()
         .find(|location| location.id == ContentId::new(id))
         .unwrap_or_else(|| panic!("shipped {id} location"));
-    (Vec3::from_array(location.position), u64::from(location.xp))
+    let center = location
+        .position_world(app.world().resource::<crate::content::Areas>())
+        .expect("location center");
+    (Vec3::from_array(center), u64::from(location.xp))
 }
 
 fn walk_entry_completed(app: &App) -> Vec<usize> {

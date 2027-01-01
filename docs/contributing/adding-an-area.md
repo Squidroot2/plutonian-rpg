@@ -65,8 +65,9 @@ with `AreaId` constants the catalog must supply.
    Locations, Landmarks and Regions in `data/locations/catalog.location.ron`,
    placements in `data/world/catalog.placement.ron`,
    and NPC homes in `data/npcs/catalog.npc.ron`.
-   Those records use world-space positions;
-   Area fixture records use local metres and add the Area's `origin`.
+   Landmarks, Regions, placements and NPC homes use world-space positions;
+   Location discovery centers (`position_local`) and Area fixture records
+   use local metres and add the Area's `origin`.
    See [placing content](world-placements.md) for the coordinate distinction.
    Renewal applies to every Area by key, so nothing per-Area is declared there.
 6. Place both landings on clear, level ground a few steps from each mouth,

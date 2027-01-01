@@ -1646,14 +1646,17 @@ fn assert_no_mine_spoiler(text: &str, context: &str) {
 }
 
 fn stage_auditor_at_inn_after_debrief(app: &mut App) {
+    let overlook = app
+        .world()
+        .resource::<Locations>()
+        .locations
+        .iter()
+        .find(|place| place.id.as_str() == "overlook")
+        .expect("overlook location");
     let overlook = Vec3::from_array(
-        app.world()
-            .resource::<Locations>()
-            .locations
-            .iter()
-            .find(|place| place.id.as_str() == "overlook")
-            .expect("overlook location")
-            .position,
+        overlook
+            .position_world(app.world().resource::<crate::content::Areas>())
+            .expect("overlook center"),
     );
     app.world_mut().resource_mut::<Orbit>().yaw = 0.0;
     place_player(app, overlook + Vec3::Y * PLAYER_GROUND_OFFSET);

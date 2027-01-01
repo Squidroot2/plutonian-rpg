@@ -48,9 +48,17 @@ pub struct LocationDefinition {
     pub kind: LocationKind,
     #[serde(default)]
     pub area: AreaId,
-    pub position: [f32; 3],
+    /// Discovery center in `area`'s local metres; see [`Self::position_world`].
+    pub position_local: [f32; 3],
     pub radius_m: f32,
     pub xp: u16,
+}
+
+impl LocationDefinition {
+    /// The discovery center in world space, translated by `area`'s origin.
+    pub fn position_world(&self, areas: &Areas) -> Result<[f32; 3], String> {
+        areas.local_to_world(self.area, self.position_local)
+    }
 }
 
 #[derive(Clone, Deserialize)]
@@ -172,13 +180,17 @@ impl Locations {
             .map_or_else(|| areas.hud_label(area), |region| region.label.as_str())
     }
 
-    /// Every location, landmark and region must name a defined Area.
+    /// Every location, landmark and region must name a defined Area,
+    /// and every location center must translate into world space.
     pub fn validate_area_references(&self, areas: &Areas) -> Result<(), String> {
         for location in &self.locations {
             areas.require(
                 location.area,
                 &format!("Location {} field area", location.id),
             )?;
+            location.position_world(areas).map_err(|error| {
+                format!("Location {} field position_local: {error}", location.id)
+            })?;
         }
         for landmark in &self.landmarks {
             areas.require(
@@ -201,7 +213,7 @@ impl Locations {
             if location.name.trim().is_empty()
                 || !positive(location.radius_m)
                 || location.xp > MAX_DISCOVERY_XP
-                || !is_finite_array(location.position)
+                || !is_finite_array(location.position_local)
             {
                 return Err(format!("Invalid location {}", location.id));
             }
@@ -353,7 +365,7 @@ mod tests {
                 name: "Nivalis".to_owned(),
                 kind: LocationKind::Settlement,
                 area: AreaId::NivalisBasin,
-                position: [0.0, 0.0, 0.0],
+                position_local: [0.0, 0.0, 0.0],
                 radius_m: 10.0,
                 xp: 0,
             }],

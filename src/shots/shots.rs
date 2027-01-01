@@ -990,7 +990,7 @@ fn drive_landscapes(drive: &mut WorldDrive) {
                 .iter()
                 .find(|location| location.id == crate::content::ContentId::new("inn"))
                 .expect("shipped inn");
-            let entrance = Vec3::from(inn.position);
+            let entrance = Vec3::from(inn.position_world(&drive.areas).expect("inn center"));
             *drive.step = ShotStep::SettleInn(SETTLE_FRAMES);
             (entrance + Vec3::new(0.0, 4.0, -14.0), entrance, 0.08)
         }
