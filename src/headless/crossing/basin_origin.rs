@@ -5,14 +5,15 @@ use crate::{
     GameState,
     content::{Areas, ContentId, Locations, NpcId, Placements, test_areas},
     crossing::{
-        Caravan, CrossingGate, InnAuditorStation, gate_center, inn_auditor_post, offstage_post,
+        Caravan, CrossingGate, InnAuditorStation, gate_center, inn_auditor_post,
+        inn_cellar_hatch_anchor, inn_cellar_return_probe, offstage_post,
     },
     dialogue::Speaker,
     dungeon::PortalMouth,
     guard::guard_home,
     headless_harness::{
-        campaign_site, inn_cellar_hatch_anchor, inn_cellar_return_floor, inn_cellar_return_probe,
-        journal_with_cavern_gate_open, place_player, step_until,
+        campaign_site, inn_cellar_return_floor, journal_with_cavern_gate_open, place_player,
+        step_until,
     },
     interaction::ReadableNotice,
     world::{AreaId, WorldSite},

@@ -5,10 +5,7 @@
 //! starts from `WaitPlaying`. Delete this module when the last driver
 //! migrates (see #1580).
 
-use super::{
-    arbitrary, crafting, dialogue, map, orbit, outdoor_area, power_cavern, quest_hud, relay,
-    roster, sleep_allocation,
-};
+use super::{dialogue, quest_hud};
 use bevy::prelude::*;
 
 /// Legacy world-driver progress.
@@ -17,19 +14,8 @@ use bevy::prelude::*;
 pub(super) enum ShotStep {
     #[default]
     WaitPlaying,
-    OpenMap(map::View),
-    SettleMap(map::View, u8),
-    WaitMapCapture(map::View, Entity),
-    Crafting(crafting::Step),
-    OutdoorArea(outdoor_area::Step),
-    Relay(relay::Step),
-    PowerCavern(power_cavern::Step),
-    Roster(roster::Step),
     QuestHud(quest_hud::Step),
-    SleepAllocation(sleep_allocation::Step),
-    Orbit(orbit::Step),
     Dialogue(dialogue::Step),
-    Arbitrary(arbitrary::Step),
 }
 
 /// Tracks a legacy driver from `WaitPlaying` with the typed watchdog.

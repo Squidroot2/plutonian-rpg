@@ -5,7 +5,11 @@
 //! dual-tab Attributes + Skills draft view so focus, scrolling, and readability
 //! without hover can be inspected on desktop.
 
-use super::{OutputDir, SETTLE_FRAMES, ShotStep, capture_to, place_player, tent_bed_anchor};
+use super::{
+    OutputDir, SETTLE_FRAMES, capture_to, place_player,
+    runner::{DriverSystems, track},
+    tent_bed_anchor,
+};
 use crate::{
     GameState,
     attributes::{AttributeAllocationDraft, AttributeId, AttributeRanks, MAX_RANK},
@@ -35,8 +39,8 @@ const TENT_BED_APPROACH: Vec3 = Vec3::new(9.45, 0.40, -3.55);
 const COMPACT_SIZE: CompactSize = CompactSize::new(640.0, Some(704.0));
 const BANKED_POINTS: u32 = 15;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) enum Step {
+#[derive(Resource, Debug, Clone, Copy, PartialEq)]
+enum Step {
     ApproachBed,
     WaitBed(u8),
     StageDesktop,
@@ -63,10 +67,16 @@ pub(super) enum Step {
     WaitJointSkillsCompactCapture(Entity),
 }
 
+/// Installs the sleep allocation driver and its typed progress.
+pub(super) fn install(app: &mut App) {
+    track(app, Step::ApproachBed);
+    app.add_systems(PreUpdate, drive.in_set(DriverSystems::AnyStateInput));
+}
+
 #[derive(SystemParam)]
-pub(super) struct Drive<'w, 's> {
+struct Drive<'w, 's> {
     state: Res<'w, State<GameState>>,
-    step: ResMut<'w, ShotStep>,
+    step: ResMut<'w, Step>,
     out: Res<'w, OutputDir>,
     keys: ResMut<'w, ButtonInput<KeyCode>>,
     orbit: ResMut<'w, Orbit>,
@@ -92,14 +102,10 @@ pub(super) struct Drive<'w, 's> {
     exit: MessageWriter<'w, AppExit>,
 }
 
-pub(super) fn drive(mut drive: Drive) {
-    let phase = match *drive.step {
-        ShotStep::WaitPlaying if *drive.state.get() == GameState::Playing => Step::ApproachBed,
-        ShotStep::SleepAllocation(phase) => phase,
-        _ => return,
-    };
+fn drive(mut drive: Drive) {
+    let phase = *drive.step;
     drive.keys.reset_all();
-    *drive.step = ShotStep::SleepAllocation(match phase {
+    *drive.step = match phase {
         Step::ApproachBed => {
             approach_tent_bed(&mut drive);
             Step::WaitBed(SETTLE_FRAMES)
@@ -233,7 +239,7 @@ pub(super) fn drive(mut drive: Drive) {
             Some(next) => next,
             None => return,
         },
-    });
+    };
 }
 
 fn drive_joint_phase(drive: &mut Drive, phase: Step) -> Option<Step> {
