@@ -8,6 +8,7 @@
 //!
 //! The asset checker finds shipped models by scanning this `src` directory for GLB literals.
 
+pub mod animation;
 pub mod crossing;
 pub mod enemy;
 pub mod geometry;

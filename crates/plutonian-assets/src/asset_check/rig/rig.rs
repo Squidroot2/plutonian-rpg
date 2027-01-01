@@ -9,6 +9,9 @@ use super::super::{
 };
 use super::{fists, musket, pet_vellik, pistol, powers, spear};
 use glam::{Mat4, Vec3, Vec4};
+use plutonian_asset_contracts::animation::{
+    ACTOR_DEATH_CLIP, CLIPS, PROFILE_CLIPS, SWORD_SLASH_CLIPS, directional_walk_clips,
+};
 use plutonian_asset_contracts::models::CHARACTER_MODEL;
 use plutonian_asset_contracts::timing::{ATTACK_CLIP_FPS, weapon_timing};
 use plutonian_content::{EquipmentSlot, Handedness, ItemKind, Items, WeaponKind};
@@ -19,10 +22,7 @@ use plutonian_game::runtime::{
         STAFF_HOLSTER_BONE,
     },
     lantern::{LANTERN_BELT_BONE, LANTERN_GLASS_NODE, LANTERN_WORN_MODEL},
-    player::{
-        ACTOR_DEATH_CLIP, CLIPS, PROFILE_CLIPS, SWORD_SLASH_CLIPS, WEAPON_ARM_BONES,
-        directional_walk_clips,
-    },
+    player::WEAPON_ARM_BONES,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
