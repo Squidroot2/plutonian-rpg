@@ -269,10 +269,7 @@ pub(super) static NAMED: &[Descriptor] = &[
     named(
         "--quest-hud",
         ShotSuite::QuestHud,
-        |app| {
-            legacy::track(app);
-            app.add_systems(PreUpdate, quest_hud::drive.in_set(DriverSystems::PlayingInput));
-        },
+        quest_hud::install,
         "Capture the tracked quest HUD and the Rest Before the Relay Quest Log entry.",
     )
     .launched(Launch::SHOW_FPS),
@@ -307,10 +304,7 @@ pub(super) static NAMED: &[Descriptor] = &[
     named(
         "--dialogue",
         ShotSuite::Dialogue,
-        |app| {
-            legacy::track(app);
-            app.add_systems(PreUpdate, dialogue::drive.in_set(DriverSystems::PlayingInput));
-        },
+        dialogue::install,
         "Capture conversations: Nemi's topics and a reply, after leaving, a large UI scale, and the Innkeeper.",
     ),
 ];

@@ -6,8 +6,8 @@
 //! migrates (see #1580).
 
 use super::{
-    crafting, dialogue, inn_cellar, orbit, outdoor_area, power_cavern, quest_hud, relay, roster,
-    sleep_allocation, worm_nest,
+    crafting, inn_cellar, orbit, outdoor_area, power_cavern, relay, roster, sleep_allocation,
+    worm_nest,
 };
 use bevy::prelude::*;
 
@@ -24,10 +24,8 @@ pub(super) enum ShotStep {
     Relay(relay::Step),
     PowerCavern(power_cavern::Step),
     Roster(roster::Step),
-    QuestHud(quest_hud::Step),
     SleepAllocation(sleep_allocation::Step),
     Orbit(orbit::Step),
-    Dialogue(dialogue::Step),
 }
 
 /// Tracks a legacy driver from `WaitPlaying` with the typed watchdog.
