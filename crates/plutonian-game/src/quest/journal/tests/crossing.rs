@@ -250,6 +250,7 @@ fn authored_greeting_and_fact_keep_fresh_events_distinct_from_history() {
         &saved,
         &npcs,
         &facts,
+        Default::default(),
     )
     .expect("authored history restores");
     assert!(holds(&remembered, &journal));
@@ -290,6 +291,7 @@ fn authored_greeting_and_fact_keep_fresh_events_distinct_from_history() {
             &invalid,
             &npcs,
             &facts,
+            Default::default(),
         )
         .err()
         .expect("invalid history must reject the save");
