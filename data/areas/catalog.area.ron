@@ -26,6 +26,9 @@
                 (kind: CookingPot, ground_local: (11.30, -0.825, -1.30)),
                 (kind: CookingPot, ground_local: (-11.55, -1.01548, 9.95)),
             ],
+            readable_notices: [
+                (id: "ilo_count_book", name: "Ilo's count book", prompt: "Read the count book", anchor_local: (-109.85, -0.62, 165.4), notice: "ilo_count_book"),
+            ],
             point_lights: [
                 // Former Campaign surface fills (outpost preview subset).
                 (profile: "nivalis_surface_warm", position_local: (-7.0, 3.0, 2.0), lumens: 52000.0, range_m: 13.0, outpost_preview: true),

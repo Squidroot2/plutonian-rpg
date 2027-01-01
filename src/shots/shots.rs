@@ -12,13 +12,13 @@ use crate::{
     camera::{FollowCamera, Orbit},
     cave::CHAMBER_FLOOR_Y,
     content::{BackgroundId, Backgrounds, Locations},
+    desktop_automation::{DesktopInputPlugin, click, directional_shadows_env_override},
     dialogue::Dialogue,
     interaction::{InteractionTarget, Nearby},
     loading::LoadStatus,
     player::{Dodge, Player},
     player_menu::{MenuTab, PlayerMenu},
     save::{SavePlugin, SaveSlot},
-    smoke::{SmokeInputPlugin, inventory::click},
     ui::title::{
         TitleBackdrop, TitleInput,
         profession::{ProfessionIllustration, ProfessionPicker},
@@ -186,7 +186,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
     // Shots runs load an isolated config like smoke runs, so a saved
     // directional shadow quality never reaches them; the environment
     // variable selects the preset instead (see profiling.md).
-    if let Some(quality) = crate::smoke::directional_shadows_env_override() {
+    if let Some(quality) = directional_shadows_env_override() {
         info!(
             "SHOTS: directional shadows = {} (PLUTONIAN_DIRECTIONAL_SHADOWS)",
             quality.config_value()
@@ -226,7 +226,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
         );
     }
     let _checkpoint = stage_checkpoint(&mut app, suite, save)?;
-    app.add_plugins(SmokeInputPlugin)
+    app.add_plugins(DesktopInputPlugin)
         .insert_resource(OutputDir(out_dir))
         .insert_resource(arbitrary::ArbitraryViews(views))
         .insert_resource(suite)

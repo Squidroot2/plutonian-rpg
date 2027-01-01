@@ -259,9 +259,9 @@ fn a_readable_site_resolves_a_notice_from_a_later_dialogue_module() {
     .expect("list the later module");
     let areas = temp.path().join("areas/catalog.area.ron");
     let shipped = std::fs::read_to_string(&areas).expect("shipped Areas read");
-    let list = r#"id: "nivalis_basin","#;
-    let site = r#"readable_notices: [(id: "sign", name: "Sign", prompt: "Read",
-        anchor_local: (0.0, 0.0, 0.0), notice: "authored_only_sign")],"#;
+    let list = r#"readable_notices: ["#;
+    let site = r#"(id: "sign", name: "Sign", prompt: "Read",
+        anchor_local: (0.0, 0.0, 0.0), notice: "authored_only_sign"),"#;
     std::fs::write(areas, shipped.replacen(list, &format!("{list}{site}"), 1))
         .expect("write readable site");
 

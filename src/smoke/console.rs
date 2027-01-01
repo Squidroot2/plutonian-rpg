@@ -7,7 +7,8 @@
 //! skill's mastered rank and rejections are covered headlessly.
 //!
 //! Keystrokes, state assertions, walking and captures run on separate frames.
-use super::{SmokeCommands, capture, input::ScriptText, input::ScriptedTextInput};
+use super::{SmokeCommands, capture};
+use crate::desktop_automation::input::{ScriptText, ScriptedTextInput};
 use crate::{
     GameState,
     content::{ContentId, Skills},

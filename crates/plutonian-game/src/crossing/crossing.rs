@@ -24,8 +24,6 @@ pub use plutonian_asset_contracts::crossing::{
 use crate::{
     GameState,
     content::{Areas, WorldRules, world_point},
-    dialogue::NoticeId,
-    interaction::ReadableNotice,
     loading::{GameAssets, PendingScene, scene_ready, spawn_static_scenes},
     quest::QuestJournal,
     world::{AreaId, SessionEntity, SpawnAreaContent},
@@ -37,8 +35,6 @@ use bevy::{gltf::Gltf, prelude::*};
 const GATE_CENTER_LOCAL: Vec3 = Vec3::new(-30.0, 2.30, 27.2);
 
 const INN_AUDITOR_POST_LOCAL: Vec3 = Vec3::new(-109.0, -1.46, 514.0);
-/// Nivalis-Basin-local interaction anchor for Ilo's count book on the stand inside his tent.
-pub const ILO_COUNT_BOOK_LOCAL: Vec3 = Vec3::new(-109.85, -0.62, 165.4);
 /// Sealed cellar hatch floor center and interaction anchor inside the east storeroom.
 pub const INN_CELLAR_HATCH: Vec3 = Vec3::new(-92.5, -1.46, 512.2);
 /// Safe return landing north of the sealed cellar hatch, facing north (`yaw = 0.0`) into the storeroom.
@@ -245,7 +241,6 @@ fn spawn_crossing(
     );
 
     spawn_inn_fixtures(&mut commands, &areas, &mut meshes, &mut materials);
-    spawn_ilo_camp_fixtures(&mut commands, &areas);
 
     let model = models
         .get(&crossing.gate)
@@ -350,20 +345,6 @@ fn spawn_inn_fixtures(
         Name::new("Inn auditor station"),
         Transform::from_translation(inn_auditor_post(areas))
             .with_rotation(crate::terrain::ground_heading(Vec3::NEG_Z)),
-    ));
-}
-
-fn spawn_ilo_camp_fixtures(commands: &mut Commands, areas: &Areas) {
-    commands.spawn((
-        SessionEntity,
-        Name::new("Ilo's count book"),
-        ReadableNotice {
-            id: NoticeId::IloCountBook.id(),
-            area: AreaId::NivalisBasin,
-            label: "Read the count book".into(),
-            notice: NoticeId::IloCountBook,
-        },
-        Transform::from_translation(basin_point(areas, ILO_COUNT_BOOK_LOCAL)),
     ));
 }
 

@@ -4,11 +4,8 @@
 //! preference in an isolated config file, manual checkboxes, oldest-first
 //! eviction at capacity, Quest Log and HUD agreement, bed-checkpoint
 //! restoration, and terminal quest removal without backfilling.
-use super::{
-    ClickPhase, SmokeCommands, capture,
-    input::{send_click_at, send_ui_click},
-    world,
-};
+use super::{SmokeCommands, capture, world};
+use crate::desktop_automation::{ClickPhase, send_click_at, send_ui_click};
 use crate::{
     GameState,
     camera::Orbit,
