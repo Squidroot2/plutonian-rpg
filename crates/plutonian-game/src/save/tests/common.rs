@@ -1423,6 +1423,7 @@ pub(crate) fn live_world() -> World {
     let mut world = World::new();
     world.insert_resource(crate::content::test_placements().clone());
     world.insert_resource(crate::content::test_npcs());
+    world.insert_resource(crate::content::test_areas());
     world.init_resource::<LiveAreaRecords>();
     world.init_resource::<Hostility>();
     world.init_resource::<Messages<ActorDefeated>>();

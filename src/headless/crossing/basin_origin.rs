@@ -1,21 +1,18 @@
 //! The Crossing's terrain and fixtures follow the Nivalis Basin origin.
 
-use super::super::game;
+use super::super::{game, use_portal, wait_for_transfer};
 use crate::{
     GameState,
     content::{ContentId, shift_area_origin, test_areas},
-    crossing::{CrossingGate, InnAuditorStation, gate_center, inn_auditor_post},
-    headless_harness::{journal_with_cavern_gate_open, load_session, step_until},
+    crossing::{Caravan, CrossingGate, InnAuditorStation, gate_center, inn_auditor_post},
+    headless_harness::{journal_with_cavern_gate_open, load_session, place_player, step_until},
     interaction::ReadableNotice,
     world::AreaId,
 };
 use bevy::prelude::*;
 
-const ILO_COUNT_BOOK_ID: ContentId = ContentId::new("ilo_count_book");
-
-#[test]
-fn a_shifted_basin_moves_the_crossing_and_restores_its_gate_without_accumulating_lift() {
-    let delta = Vec3::new(120.0, 35.0, -240.0);
+/// A fresh campaign whose Basin origin moved by `delta` before terrain creation.
+fn shifted_game(delta: Vec3) -> App {
     let mut app = game();
     step_until(&mut app, 10_000, |world| {
         *world.resource::<State<GameState>>().get() == GameState::Title
@@ -26,6 +23,106 @@ fn a_shifted_basin_moves_the_crossing_and_restores_its_gate_without_accumulating
         delta,
     );
     load_session(&mut app);
+    app
+}
+
+/// The convoy's progress and the positions of its wagons, in spawn order.
+fn convoy(world: &mut World) -> (f32, bool, Vec<Vec3>) {
+    let (caravan, wagons) = world
+        .query::<(&Caravan, &Children)>()
+        .single(world)
+        .expect("one caravan");
+    let positions = wagons
+        .iter()
+        .map(|wagon| {
+            let pose = world.get::<Transform>(wagon).expect("wagon pose");
+            pose.translation
+        })
+        .collect();
+    (caravan.snapshot().distance, caravan.is_parked(), positions)
+}
+
+/// Wagon positions when staged, after a mid-route rebuild, and parked,
+/// relative to the Basin shift.
+fn drive_convoy(delta: Vec3) -> [Vec<Vec3>; 3] {
+    let mut app = shifted_game(delta);
+    app.world_mut()
+        .insert_resource(journal_with_cavern_gate_open());
+    let mut caravans = app.world_mut().query::<&Caravan>();
+    step_until(&mut app, 300, |world| caravans.single(world).is_ok());
+    let (distance, _, staged) = convoy(app.world_mut());
+    assert_eq!(distance, 0.0, "nobody has approached yet");
+
+    let approach = gate_center(&test_areas()) + delta + Vec3::new(13.0, -2.1, -8.2);
+    place_player(&mut app, approach);
+    step_until(&mut app, 500, |world| {
+        caravans
+            .single(world)
+            .is_ok_and(|caravan| caravan.snapshot().distance > 4.0)
+    });
+    let (left_at, _, before) = convoy(app.world_mut());
+
+    use_portal(&mut app, AreaId::NivalisBasin, "hatch");
+    wait_for_transfer(&mut app, AreaId::OldRelay);
+    use_portal(&mut app, AreaId::OldRelay, "exit");
+    wait_for_transfer(&mut app, AreaId::NivalisBasin);
+    let (resumed_at, parked, resumed) = convoy(app.world_mut());
+    assert!(!parked);
+    let travelled = resumed_at - left_at;
+    assert!((0.0..0.5).contains(&travelled), "restarted at {resumed_at}");
+    for (old, new) in before.iter().zip(&resumed) {
+        assert!(old.distance(*new) <= travelled + 0.05, "{old} became {new}");
+    }
+    app.update();
+    let (_, _, ticked) = convoy(app.world_mut());
+    for (old, new) in resumed.iter().zip(&ticked) {
+        assert!(old.distance(*new) < 0.2, "jumped from {old} to {new}");
+    }
+
+    place_player(&mut app, approach);
+    step_until(&mut app, 2_000, |world| {
+        caravans.single(world).is_ok_and(Caravan::is_parked)
+    });
+    let (_, _, parked) = convoy(app.world_mut());
+
+    use_portal(&mut app, AreaId::NivalisBasin, "hatch");
+    wait_for_transfer(&mut app, AreaId::OldRelay);
+    use_portal(&mut app, AreaId::OldRelay, "exit");
+    wait_for_transfer(&mut app, AreaId::NivalisBasin);
+    let (_, still_parked, restaged) = convoy(app.world_mut());
+    assert!(still_parked);
+    for (old, new) in parked.iter().zip(&restaged) {
+        assert!(old.distance(*new) < 0.05, "{old} restaged at {new}");
+    }
+
+    [staged, resumed, restaged].map(|stage| stage.into_iter().map(|at| at - delta).collect())
+}
+
+#[test]
+fn a_shifted_basin_carries_the_convoy_route_through_restoration() {
+    let shipped = drive_convoy(Vec3::ZERO);
+    let shifted = drive_convoy(Vec3::new(120.0, 35.0, -240.0));
+
+    for (stage, (expected, actual)) in ["staged", "resumed", "parked"]
+        .iter()
+        .zip(shipped.iter().zip(&shifted))
+    {
+        assert_eq!(expected.len(), actual.len(), "{stage}");
+        for (expected, actual) in expected.iter().zip(actual) {
+            assert!(
+                expected.distance(*actual) < 0.2,
+                "{stage}: {actual} should match {expected}"
+            );
+        }
+    }
+}
+
+const ILO_COUNT_BOOK_ID: ContentId = ContentId::new("ilo_count_book");
+
+#[test]
+fn a_shifted_basin_moves_the_crossing_and_restores_its_gate_without_accumulating_lift() {
+    let delta = Vec3::new(120.0, 35.0, -240.0);
+    let mut app = shifted_game(delta);
     let world = app.world_mut();
 
     let mut roots = world.query::<(&Name, &Transform)>();

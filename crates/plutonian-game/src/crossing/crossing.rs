@@ -47,7 +47,7 @@ const DOOR_SIZE: Vec3 = Vec3::new(2.4, 2.9, 0.16);
 const DOOR_CENTER_LOCAL: Vec3 = Vec3::new(-109.0, -0.01, 510.0);
 
 /// Resolve a Nivalis-Basin-local Crossing site to world space.
-fn basin_point(areas: &Areas, local: Vec3) -> Vec3 {
+pub(super) fn basin_point(areas: &Areas, local: Vec3) -> Vec3 {
     world_point(areas, AreaId::NivalisBasin, local)
 }
 
