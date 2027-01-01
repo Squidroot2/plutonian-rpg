@@ -300,7 +300,11 @@ fn discover_inn(app: &mut App) {
         assert_eq!(
             world
                 .resource::<Locations>()
-                .region_at(AreaId::NivalisBasin, position.to_array())
+                .region_at(
+                    world.resource::<crate::content::Areas>(),
+                    AreaId::NivalisBasin,
+                    position.to_array()
+                )
                 .map(|region| region.id),
             Some(ContentId::new("listening_flats")),
             "the inn road left the Flats at {position}"

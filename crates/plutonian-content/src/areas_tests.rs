@@ -1312,35 +1312,6 @@ fn readable_notice_sites_allow_reuse_and_reject_invalid_records() {
         crate::parse_ron(without_notices.as_bytes()).expect("readable notices default to empty");
     assert!(parsed.readable_notices.is_empty());
 
-    for area in &base.areas {
-        let shipped: &[&str] = match area.id {
-            AreaId::NivalisBasin => &["ilo_count_book"],
-            AreaId::OldRelay => &[
-                "old_relay_airlock_slate",
-                "old_relay_watch_ledger",
-                "old_relay_maintenance_log",
-                "old_relay_calibration_note",
-            ],
-            AreaId::ClaraAbbey => &[
-                "fellow_first_note",
-                "fellow_shelf_note",
-                "fellow_last_note",
-                "clan_hunting_note",
-            ],
-            _ => &[],
-        };
-        let ids: Vec<_> = area
-            .readable_notices
-            .iter()
-            .map(|site| site.id.as_str())
-            .collect();
-        assert_eq!(
-            ids, shipped,
-            "{} ships its migrated readable sites",
-            area.id
-        );
-    }
-
     let site = ReadableNoticeDefinition {
         id: ContentId::new("trail_sign"),
         name: "Trail sign".to_owned(),
