@@ -1002,13 +1002,16 @@ mod tests {
 
     /// A point farther than every catalogued location's discovery radius
     /// from the origin, so no location can be discovered from there.
-    fn far_from_all_locations(locations: &plutonian_game::content::Locations) -> Vec3 {
+    fn far_from_all_locations(
+        locations: &plutonian_game::content::Locations,
+        areas: &plutonian_game::content::Areas,
+    ) -> Vec3 {
         const MARGIN_M: f32 = 100.0;
         let reach = locations
             .locations
             .iter()
             .map(|location| {
-                let position = Vec3::from_array(location.position);
+                let position = Vec3::from_array(location.position_world(areas).expect("center"));
                 position.x.abs().max(position.z.abs()) + location.radius_m
             })
             .fold(0.0, f32::max);
@@ -1023,13 +1026,15 @@ mod tests {
         use plutonian_game::{dialogue::Speaker, experience::ExperiencePlugin, world::AreaId};
 
         let locations = plutonian_game::content::test_locations().clone();
-        let far = far_from_all_locations(&locations);
+        let areas = plutonian_game::content::test_areas();
+        let far = far_from_all_locations(&locations, &areas);
         let mut app = dialogue_app();
         app.add_message::<plutonian_game::combat::ConfirmedHit>()
             .add_message::<plutonian_game::combat::ActorDefeated>()
             .add_plugins(ExperiencePlugin)
             .insert_resource(plutonian_game::quest::test_journal())
-            .insert_resource(locations);
+            .insert_resource(locations)
+            .insert_resource(areas);
         let world = app.world_mut();
         let player = {
             let mut players = world.query_filtered::<Entity, With<Player>>();

@@ -45,7 +45,10 @@ fn compass_pin_lasts_only_while_the_discovery_is_retained() {
         .find(|location| location.id == id)
         .expect("shipped worm nest")
         .clone();
-    let target = Vec3::from_array(nest.position);
+    let target = Vec3::from_array(
+        nest.position_world(app.world().resource::<crate::content::Areas>())
+            .expect("nest center"),
+    );
 
     look_north_at(&mut app, target, nest.radius_m * 2.0);
     assert!(!pinned(app.world_mut()).contains(&id));

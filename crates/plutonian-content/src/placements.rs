@@ -96,13 +96,22 @@ struct Stock {
 pub struct PickupPlacement {
     pub id: ContentId,
     pub area: AreaId,
-    pub position: [f32; 3],
+    /// Metres relative to the Area's origin.
+    /// The height is a provisional ground probe start.
+    pub position_local: [f32; 3],
     pub stack: Pickup,
     /// Whether a gathered pickup regrows on its own cooldown a fixed
     /// number of days after it was gathered, independent of enemy kills.
     /// Plants and material outcrops renew; one-time loot does not.
     #[serde(default)]
     pub renews: bool,
+}
+
+impl PickupPlacement {
+    /// The authored position translated into world space.
+    pub fn position_world(&self, areas: &Areas) -> Result<[f32; 3], String> {
+        areas.local_to_world(self.area, self.position_local)
+    }
 }
 
 /// Closed horizontal bounds in world XZ coordinates.
@@ -143,6 +152,8 @@ impl Footprint {
 #[serde(deny_unknown_fields)]
 pub struct SawjawChamber {
     pub id: ContentId,
+    /// The Area that owns this chamber; only its Sawjaws may roost here.
+    pub area: AreaId,
     pub chamber: Footprint,
     pub flight_xz: Footprint,
     pub min_y: f32,
@@ -151,9 +162,28 @@ pub struct SawjawChamber {
 }
 
 impl SawjawChamber {
-    pub const fn floor_y(&self) -> f32 {
-        self.floor_y
+    /// The world bounds this authored chamber gives its bats.
+    pub const fn resolve(&self) -> ResolvedSawjawChamber {
+        ResolvedSawjawChamber {
+            chamber: self.chamber,
+            flight_xz: self.flight_xz,
+            min_y: self.min_y,
+            max_y: self.max_y,
+            floor_y: self.floor_y,
+        }
     }
+}
+
+/// A [`SawjawChamber`]'s bounds in world coordinates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ResolvedSawjawChamber {
+    /// Footprint in which the player can wake and hold pursuit.
+    pub chamber: Footprint,
+    /// Open space under the roosts where a bat can fly at full height.
+    pub flight_xz: Footprint,
+    pub min_y: f32,
+    pub max_y: f32,
+    pub floor_y: f32,
 }
 
 #[derive(Clone, Deserialize)]
@@ -393,6 +423,9 @@ impl Placements {
     pub fn validate_area_references(&self, areas: &Areas) -> Result<(), String> {
         for entry in &self.pickups {
             areas.require(entry.area, &format!("Pickup {} field area", entry.id))?;
+            entry
+                .position_world(areas)
+                .map_err(|error| format!("Pickup {} field position_local: {error}", entry.id))?;
         }
         for entry in &self.encounters {
             areas.require(entry.area, &format!("Encounter {} field area", entry.id))?;
@@ -405,6 +438,12 @@ impl Placements {
         }
         for entry in &self.npc_routes {
             areas.require(entry.area, &format!("Patrol route {} field area", entry.id))?;
+        }
+        for entry in &self.sawjaw_chambers {
+            areas.require(
+                entry.area,
+                &format!("Sawjaw chamber {} field area", entry.id),
+            )?;
         }
         Ok(())
     }
@@ -760,6 +799,12 @@ impl Placements {
                         "Sawjaw encounter {id} references unknown chamber {chamber_id}"
                     ));
                 };
+                if chamber.area != entry.area {
+                    return Err(format!(
+                        "Sawjaw encounter {id} in {:?} references chamber {chamber_id} owned by {:?}",
+                        entry.area, chamber.area
+                    ));
+                }
                 let position_xz = [entry.position[0], entry.position[2]];
                 if !chamber.chamber.contains(position_xz) {
                     return Err(format!(
@@ -776,9 +821,9 @@ impl Placements {
         let mut lantern_pickups = 0_usize;
         for entry in &self.pickups {
             let id = entry.id;
-            if !pickups.insert(id) || !all_finite(&entry.position) {
+            if !pickups.insert(id) || !all_finite(&entry.position_local) {
                 return Err(format!(
-                    "Pickup {id} has a duplicate ID or non-finite position"
+                    "Pickup {id} has a duplicate ID or non-finite position_local"
                 ));
             }
             if entry.stack.item == ItemKind::IlosLantern {

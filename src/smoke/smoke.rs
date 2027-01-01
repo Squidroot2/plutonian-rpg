@@ -1,5 +1,5 @@
 use super::{
-    SmokeInputPlugin, audio, bench,
+    PopulationSmokePlugin, ResidencyPlugin, SmokeInputPlugin, audio, bench,
     compact_capture::{CompactCapture, CompactSize},
     console, drill, equipment,
     equipment::{EquipmentSmoke, EquipmentSmokePlugin},
@@ -14,7 +14,7 @@ use super::{
 };
 use crate::world::WorldSite;
 use crate::{
-    GameState,
+    GameState, SmokeScenario,
     camera::Orbit,
     content::{BackgroundId, Backgrounds, ContentId, Items, Powers, Statuses},
     controls::{Control, Keybinds},
@@ -27,7 +27,7 @@ use crate::{
     player::{DODGE_KEY, Dodge, Pace, Player, PlayerWrite},
     player_menu::{MenuTab, PlayerMenu},
     powers::{KnownPowers, power_cast_context, quote_power_cost},
-    quest::{Beacon, LAST_LIGHT, QuestAction, QuestJournal, QuestStatus},
+    quest::{LAST_LIGHT, QuestAction, QuestJournal, QuestStatus},
     skills::{SkillModifiers, SkillRanks},
     statuses::ActorStatuses,
     ui::consumable_hud::{ConsumableHudCount, ConsumableHudSlot},
@@ -43,7 +43,7 @@ use crate::{
     ui::tutorial::{TipId, TipPriority, TipRequest, TutorialTips},
     ui::tutorial_popup::{TutorialPopupRow, TutorialPopupText},
     weapon::WeaponStance,
-    world::{ARENA_BOULDER_SITES, ARENA_WALL, SmokeRun, WorldLayout},
+    world::{ARENA_BOULDER_SITES, ARENA_WALL, Beacon, SmokeRun, WorldLayout},
 };
 use avian3d::prelude::*;
 use bevy::{
@@ -126,15 +126,7 @@ pub(crate) fn directional_shadows_env_override() -> Option<crate::config::Direct
 }
 
 pub struct SmokePlugin {
-    pub arena: bool,
-    pub world: bool,
-    pub nemi: bool,
-    pub quest_tracking: bool,
-    pub drill: bool,
-    pub statuses: bool,
-    pub audio: bool,
-    pub console: bool,
-    pub bench: bool,
+    pub scenario: SmokeScenario,
     pub no_screenshots: bool,
 }
 
@@ -213,15 +205,37 @@ enum ArenaStep {
 
 impl Plugin for SmokePlugin {
     fn build(&self, app: &mut App) {
+        // The dedicated benchmarks take none of the common scenario setup.
+        let register: fn(&mut App) = match self.scenario {
+            SmokeScenario::Residency => {
+                app.add_plugins(ResidencyPlugin);
+                return;
+            }
+            SmokeScenario::Population => {
+                app.add_plugins(PopulationSmokePlugin);
+                return;
+            }
+            SmokeScenario::Arena => register_arena,
+            SmokeScenario::World => register_world,
+            SmokeScenario::Nemi => register_nemi,
+            SmokeScenario::QuestTracking => register_quest_tracking,
+            SmokeScenario::Drill => register_drill,
+            SmokeScenario::Statuses => statuses::register,
+            SmokeScenario::Audio => audio::register,
+            SmokeScenario::Console => console::register,
+            SmokeScenario::Bench => register_bench,
+        };
         app.add_plugins(SmokeInputPlugin)
             .insert_resource(SmokeRun(Instant::now()))
             .insert_resource(WallBackstop::from_env())
-            .insert_resource(SmokeBackground(if self.world {
+            .insert_resource(SmokeBackground(if self.scenario == SmokeScenario::World {
                 BackgroundId::Mystic
             } else {
                 BackgroundId::Guard
             }))
-            .insert_resource(SmokeScreenshots(!self.no_screenshots))
+            .insert_resource(SmokeScreenshots(
+                !self.no_screenshots && self.scenario.takes_screenshots(),
+            ))
             .init_resource::<SmokeFrameSamples>()
             .add_systems(Update, watchdog)
             .add_systems(PreUpdate, report_timing)
@@ -234,125 +248,131 @@ impl Plugin for SmokePlugin {
                     .in_set(ScriptText)
                     .run_if(in_state(GameState::Title)),
             );
-        if !self.bench {
+        if !self.scenario.is_uncapped() {
             app.insert_resource(TimeUpdateStrategy::ManualDuration(SMOKE_FRAME_STEP));
         }
-        if self.bench {
-            app.init_resource::<bench::BenchState>().add_systems(
-                PreUpdate,
-                bench::drive
+        register(app);
+    }
+}
+
+fn register_bench(app: &mut App) {
+    app.init_resource::<bench::BenchState>().add_systems(
+        PreUpdate,
+        bench::drive
+            .after(InputSystems)
+            .before(crate::player::input)
+            .before(crate::pause::PauseInputSystems),
+    );
+}
+
+fn register_arena(app: &mut App) {
+    app.insert_resource(WorldLayout::SmokeArena)
+        .init_resource::<ArenaStep>()
+        .add_systems(
+            OnEnter(GameState::Playing),
+            check_arena_wall.run_if(run_once),
+        )
+        .add_systems(
+            PreUpdate,
+            drive
+                .after(InputSystems)
+                .after(equipment::drive)
+                .before(crate::player::input)
+                .before(crate::pause::PauseInputSystems),
+        )
+        .add_plugins((InventorySmokePlugin, EquipmentSmokePlugin, SpearSmokePlugin));
+}
+
+fn register_nemi(app: &mut App) {
+    app.init_resource::<nemi::Check>()
+        .add_systems(
+            OnEnter(GameState::Playing),
+            nemi::isolate_keeper.run_if(run_once),
+        )
+        .add_systems(
+            PreUpdate,
+            nemi::drive
+                .after(InputSystems)
+                .before(PickingSystems::ProcessInput)
+                .before(crate::pause::PauseInputSystems)
+                .run_if(in_state(GameState::Playing)),
+        );
+}
+
+fn register_drill(app: &mut App) {
+    app.init_resource::<drill::DrillCheck>().add_systems(
+        PreUpdate,
+        (
+            drill::drive_playing
+                .after(InputSystems)
+                .before(PickingSystems::ProcessInput)
+                .before(crate::player::input)
+                .before(crate::pause::PauseInputSystems)
+                .run_if(in_state(GameState::Playing)),
+            drill::drive_paused
+                .after(InputSystems)
+                .before(PickingSystems::ProcessInput)
+                .before(crate::player::input)
+                .before(crate::pause::PauseInputSystems)
+                .run_if(in_state(GameState::Paused)),
+            drill::drive_sleep_menu
+                .after(InputSystems)
+                .before(PickingSystems::ProcessInput)
+                .run_if(in_state(GameState::SleepMenu)),
+            drill::drive_game_over
+                .before(PickingSystems::ProcessInput)
+                .run_if(in_state(GameState::GameOver)),
+        ),
+    );
+}
+
+fn register_quest_tracking(app: &mut App) {
+    app.init_resource::<quest_tracking::QuestTrackingCheck>()
+        .add_systems(
+            PreUpdate,
+            (
+                quest_tracking::drive_playing
+                    .after(InputSystems)
+                    .before(PickingSystems::ProcessInput)
+                    .before(crate::player::input)
+                    .before(crate::pause::PauseInputSystems)
+                    .run_if(in_state(GameState::Playing)),
+                quest_tracking::drive_paused
+                    .after(InputSystems)
+                    .before(PickingSystems::ProcessInput)
+                    .before(crate::pause::PauseInputSystems)
+                    .run_if(in_state(GameState::Paused)),
+                quest_tracking::drive_sleep_menu
+                    .after(InputSystems)
+                    .before(PickingSystems::ProcessInput)
+                    .run_if(in_state(GameState::SleepMenu)),
+                quest_tracking::drive_game_over
+                    .before(PickingSystems::ProcessInput)
+                    .run_if(in_state(GameState::GameOver)),
+            ),
+        );
+}
+
+fn register_world(app: &mut App) {
+    app.init_resource::<world::WorldCheck>()
+        .init_resource::<world::ProgressionBaseline>()
+        .add_systems(
+            PreUpdate,
+            (
+                world::check_death_screen
+                    .before(PickingSystems::ProcessInput)
+                    .run_if(in_state(GameState::GameOver)),
+                world::drive
                     .after(InputSystems)
                     .before(crate::player::input)
-                    .before(crate::pause::PauseInputSystems),
-            );
-        } else if self.arena {
-            app.insert_resource(WorldLayout::SmokeArena)
-                .init_resource::<ArenaStep>()
-                .add_systems(
-                    OnEnter(GameState::Playing),
-                    check_arena_wall.run_if(run_once),
-                )
-                .add_systems(
-                    PreUpdate,
-                    drive
-                        .after(InputSystems)
-                        .after(equipment::drive)
-                        .before(crate::player::input)
-                        .before(crate::pause::PauseInputSystems),
-                )
-                .add_plugins((InventorySmokePlugin, EquipmentSmokePlugin, SpearSmokePlugin));
-        } else if self.nemi {
-            app.init_resource::<nemi::Check>()
-                .add_systems(
-                    OnEnter(GameState::Playing),
-                    nemi::isolate_keeper.run_if(run_once),
-                )
-                .add_systems(
-                    PreUpdate,
-                    nemi::drive
-                        .after(InputSystems)
-                        .before(PickingSystems::ProcessInput)
-                        .before(crate::pause::PauseInputSystems)
-                        .run_if(in_state(GameState::Playing)),
-                );
-        } else if self.drill {
-            app.init_resource::<drill::DrillCheck>().add_systems(
-                PreUpdate,
-                (
-                    drill::drive_playing
-                        .after(InputSystems)
-                        .before(PickingSystems::ProcessInput)
-                        .before(crate::player::input)
-                        .before(crate::pause::PauseInputSystems)
-                        .run_if(in_state(GameState::Playing)),
-                    drill::drive_paused
-                        .after(InputSystems)
-                        .before(PickingSystems::ProcessInput)
-                        .before(crate::player::input)
-                        .before(crate::pause::PauseInputSystems)
-                        .run_if(in_state(GameState::Paused)),
-                    drill::drive_sleep_menu
-                        .after(InputSystems)
-                        .before(PickingSystems::ProcessInput)
-                        .run_if(in_state(GameState::SleepMenu)),
-                    drill::drive_game_over
-                        .before(PickingSystems::ProcessInput)
-                        .run_if(in_state(GameState::GameOver)),
-                ),
-            );
-        } else if self.statuses {
-            statuses::register(app);
-        } else if self.audio {
-            audio::register(app);
-        } else if self.console {
-            console::register(app);
-        } else if self.quest_tracking {
-            app.init_resource::<quest_tracking::QuestTrackingCheck>()
-                .add_systems(
-                    PreUpdate,
-                    (
-                        quest_tracking::drive_playing
-                            .after(InputSystems)
-                            .before(PickingSystems::ProcessInput)
-                            .before(crate::player::input)
-                            .before(crate::pause::PauseInputSystems)
-                            .run_if(in_state(GameState::Playing)),
-                        quest_tracking::drive_paused
-                            .after(InputSystems)
-                            .before(PickingSystems::ProcessInput)
-                            .before(crate::pause::PauseInputSystems)
-                            .run_if(in_state(GameState::Paused)),
-                        quest_tracking::drive_sleep_menu
-                            .after(InputSystems)
-                            .before(PickingSystems::ProcessInput)
-                            .run_if(in_state(GameState::SleepMenu)),
-                        quest_tracking::drive_game_over
-                            .before(PickingSystems::ProcessInput)
-                            .run_if(in_state(GameState::GameOver)),
-                    ),
-                );
-        } else {
-            app.init_resource::<world::WorldCheck>()
-                .init_resource::<world::ProgressionBaseline>()
-                .add_systems(
-                    PreUpdate,
-                    (
-                        world::check_death_screen
-                            .before(PickingSystems::ProcessInput)
-                            .run_if(in_state(GameState::GameOver)),
-                        world::drive
-                            .after(InputSystems)
-                            .before(crate::player::input)
-                            .before(crate::pause::PauseInputSystems)
-                            .run_if(in_state(GameState::Playing)),
-                        world::drive_sleep_menu
-                            .after(InputSystems)
-                            .before(PickingSystems::ProcessInput)
-                            .run_if(in_state(GameState::SleepMenu)),
-                    ),
-                );
-        }
-    }
+                    .before(crate::pause::PauseInputSystems)
+                    .run_if(in_state(GameState::Playing)),
+                world::drive_sleep_menu
+                    .after(InputSystems)
+                    .before(PickingSystems::ProcessInput)
+                    .run_if(in_state(GameState::SleepMenu)),
+            ),
+        );
 }
 
 #[derive(Resource, Default)]

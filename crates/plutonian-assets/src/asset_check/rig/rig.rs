@@ -13,17 +13,13 @@ use plutonian_asset_contracts::animation::{
     ACTOR_DEATH_CLIP, CLIPS, PROFILE_CLIPS, SWORD_SLASH_CLIPS, directional_walk_clips,
 };
 use plutonian_asset_contracts::models::CHARACTER_MODEL;
+use plutonian_asset_contracts::rig::{
+    BACK_SLING_DIRECTION, EQUIPMENT_SOCKETS, HOLSTER_ROOT_BONE, LANTERN_BELT_BONE,
+    LANTERN_GLASS_NODE, LANTERN_WORN_MODEL, LEFT_HIP_HOLSTER_BONE, POLEARM_HOLSTER_BONE,
+    RIGHT_HIP_HOLSTER_BONE, RIGHT_SWORD_GRIP, SPINE_BONE, STAFF_HOLSTER_BONE, WEAPON_ARM_BONES,
+};
 use plutonian_asset_contracts::timing::{ATTACK_CLIP_FPS, weapon_timing};
 use plutonian_content::{EquipmentSlot, Handedness, ItemKind, Items, WeaponKind};
-use plutonian_game::runtime::{
-    equipment::{
-        BACK_SLING_DIRECTION, EQUIPMENT_SOCKETS, HOLSTER_ROOT_BONE, LEFT_HIP_HOLSTER_BONE,
-        POLEARM_HOLSTER_BONE, RIGHT_HIP_HOLSTER_BONE, RIGHT_SWORD_GRIP, SPINE_BONE,
-        STAFF_HOLSTER_BONE,
-    },
-    lantern::{LANTERN_BELT_BONE, LANTERN_GLASS_NODE, LANTERN_WORN_MODEL},
-    player::WEAPON_ARM_BONES,
-};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) fn check_character(

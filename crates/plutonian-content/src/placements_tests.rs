@@ -91,7 +91,7 @@ fn broken_placement_references_name_the_record_and_field() {
                 placements.pickups.push(PickupPlacement {
                     id: ContentId::new("extra_cache"),
                     area: AreaId::NivalisBasin,
-                    position: [0.0, 0.0, 0.0],
+                    position_local: [0.0, 0.0, 0.0],
                     stack: Pickup {
                         item: ItemKind::parse("missing_pike").expect("a valid key"),
                         quantity: 1,
@@ -467,7 +467,7 @@ fn hushcap_placements_without_mycelium_are_rejected() {
 
 #[test]
 fn invalid_sawjaw_chambers_and_placements_are_rejected() {
-    let cases: [(&str, fn(&mut Placements), &[&str]); 11] = [
+    let cases: [(&str, fn(&mut Placements), &[&str]); 12] = [
         (
             "sawjaw missing chamber",
             |placements| {
@@ -504,6 +504,13 @@ fn invalid_sawjaw_chambers_and_placements_are_rejected() {
                     .position[0] = min_x - 5.0;
             },
             &["bat_cave_west_sawjaw", "outside chamber", "bat_cave"],
+        ),
+        (
+            "sawjaw roosting in another Area's chamber",
+            |placements| {
+                placements.sawjaw_chambers_mut()[0].area = AreaId::OldRelay;
+            },
+            &["bat_cave_west_sawjaw", "bat_cave", "owned by"],
         ),
         (
             "non-sawjaw sets chamber",
@@ -584,6 +591,21 @@ fn invalid_sawjaw_chambers_and_placements_are_rejected() {
                 "{name}: expected {needle:?} in {error}"
             );
         }
+    }
+}
+
+#[test]
+fn unused_sawjaw_chamber_with_an_unknown_area_is_rejected() {
+    let mut placements = test_placements().clone();
+    let mut unused = placements.sawjaw_chambers()[0];
+    unused.id = ContentId::new("unused_chamber");
+    unused.area = AreaId::new("missing_area");
+    placements.sawjaw_chambers_mut().push(unused);
+    let error = placements
+        .validate_area_references(&test_areas())
+        .expect_err("unknown owner must be rejected");
+    for needle in ["unused_chamber", "missing_area"] {
+        assert!(error.contains(needle), "{needle}: {error}");
     }
 }
 

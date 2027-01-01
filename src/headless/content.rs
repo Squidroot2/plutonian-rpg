@@ -131,6 +131,17 @@ const FAULTS: &[Fault] = &[
         group: Group::Session,
         needles: &["ilo/lost_road"],
     },
+    Fault {
+        name: "readable-notice",
+        path: "areas/catalog.area.ron",
+        write: Write::Prepend {
+            list: r#"id: "nivalis_basin","#,
+            entry: r#"readable_notices: [(id: "lost_sign", name: "Lost sign", prompt: "Read",
+                anchor_local: (0.0, 0.0, 0.0), notice: "no_such_notice")],"#,
+        },
+        group: Group::Session,
+        needles: &["nivalis_basin", "lost_sign", "notice", "no_such_notice"],
+    },
     // The second rule is the valid auditor-door rule from the world-rule
     // owner test, so the unknown route is the only broken reference.
     Fault {

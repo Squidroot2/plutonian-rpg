@@ -1,5 +1,5 @@
 use crate::{
-    Catalog, ContentId,
+    Catalog, ContentId, DialogueCatalog, NoticeId,
     catalog::{is_finite_array, is_model_path},
     recipes::RecipeStation,
 };
@@ -192,6 +192,23 @@ pub struct AreaStationDefinition {
     pub ground_local: [f32; 3],
 }
 
+/// One readable site placed in an Area's local coordinates, showing a
+/// dialogue notice.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ReadableNoticeDefinition {
+    /// Identity of the site, unique within its Area.
+    pub id: ContentId,
+    /// Debug name of the site.
+    pub name: String,
+    /// The prompt the player reads when the site may be used.
+    pub prompt: String,
+    /// Exact interaction point, in metres relative to the Area's `origin`.
+    pub anchor_local: [f32; 3],
+    /// The dialogue notice the site shows.
+    pub notice: NoticeId,
+}
+
 /// A checkpoint bed with its owning Area and world-space points.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ResolvedBed<'a> {
@@ -255,6 +272,9 @@ pub struct AreaDefinition {
     /// Static crafting stations and cooking pots owned by this Area instance.
     #[serde(default)]
     pub stations: Vec<AreaStationDefinition>,
+    /// Static readable sites owned by this Area instance.
+    #[serde(default)]
+    pub readable_notices: Vec<ReadableNoticeDefinition>,
 }
 
 /// How a portal mouth selects its obstructed-landing notice.
@@ -704,6 +724,7 @@ impl Areas {
         self.validate_point_light_profiles()?;
         self.validate_point_lights()?;
         self.validate_stations()?;
+        self.validate_readable_notices()?;
         self.validate_entrance_chains()?;
         self.validate_beds()?;
         self.validate_transitions(&ids)?;
@@ -836,6 +857,47 @@ impl Areas {
                     .any(|earlier| earlier.ground_local == station.ground_local)
                 {
                     return Err(format!("{context}.ground_local: duplicate site"));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_readable_notices(&self) -> Result<(), String> {
+        for definition in &self.areas {
+            let mut ids = BTreeSet::new();
+            for site in &definition.readable_notices {
+                let context = format!("Area {}: readable_notices {}", definition.id, site.id);
+                if !ids.insert(site.id) {
+                    return Err(format!("{context}: id: duplicate site"));
+                }
+                for (field, text) in [("name", &site.name), ("prompt", &site.prompt)] {
+                    if text.trim().is_empty() {
+                        return Err(format!("{context}: {field}: must not be blank"));
+                    }
+                }
+                if !is_finite_array(site.anchor_local) {
+                    return Err(format!("{context}: anchor_local: must be finite"));
+                }
+                if definition.local_to_world(site.anchor_local).is_none() {
+                    return Err(format!(
+                        "{context}: anchor_local: world position overflowed"
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Ensure every readable site names a notice the assembled dialogue defines.
+    pub fn validate_notice_references(&self, dialogue: &DialogueCatalog) -> Result<(), String> {
+        for definition in &self.areas {
+            for site in &definition.readable_notices {
+                if !dialogue.contains_notice(site.notice) {
+                    return Err(format!(
+                        "Area {}: readable_notices {}: notice: unknown notice {}",
+                        definition.id, site.id, site.notice
+                    ));
                 }
             }
         }

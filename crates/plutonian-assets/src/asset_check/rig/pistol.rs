@@ -13,11 +13,10 @@ use super::{
 };
 use glam::{Mat4, Vec3};
 use plutonian_asset_contracts::models::CHARACTER_MODEL;
-use plutonian_content::ItemKind;
-use plutonian_game::runtime::{
-    equipment::{LEFT_SWORD_GRIP, RIGHT_SWORD_GRIP, SPINE_BONE},
-    player::WEAPON_ARM_BONES,
+use plutonian_asset_contracts::rig::{
+    LEFT_SWORD_GRIP, RIGHT_SWORD_GRIP, SPINE_BONE, WEAPON_ARM_BONES,
 };
+use plutonian_content::ItemKind;
 use std::collections::BTreeMap;
 
 const SHARD: &str = "models/scatter_shard.glb";

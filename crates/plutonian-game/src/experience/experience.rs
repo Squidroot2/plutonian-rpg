@@ -3,7 +3,7 @@ use bevy::prelude::*;
 use crate::{
     GameState,
     combat::{ActorDefeated, CombatSystems, ConfirmedHit, Dead, Health},
-    content::{LocationId, Locations},
+    content::{Areas, LocationId, Locations},
     interaction::InteractionSystems,
     level::Level,
     player::{CharacterProgress, Player},
@@ -236,6 +236,7 @@ fn award_experience(
     mut journal: ResMut<QuestJournal>,
     mut notice: ResMut<ExperienceNotice>,
     locations: Option<Res<Locations>>,
+    areas: Option<Res<Areas>>,
     layout: Option<Res<WorldLayout>>,
 ) {
     // Draining the transient reward does not change journal progress or world effects.
@@ -270,8 +271,13 @@ fn award_experience(
         && active_layout != WorldLayout::SmokeArena
     {
         for location in &locations.locations {
-            let position = Vec3::from_array(location.position);
-            let delta = transform.translation - position;
+            let Some(center) = areas
+                .as_deref()
+                .and_then(|areas| location.position_world(areas).ok())
+            else {
+                continue;
+            };
+            let delta = transform.translation - Vec3::from_array(center);
             if controller.area == location.area
                 && !discovered.0.contains(&location.id)
                 && (delta.x * delta.x + delta.z * delta.z <= location.radius_m * location.radius_m
@@ -637,13 +643,15 @@ mod tests {
             .iter()
             .find(|entry| entry.id == LocationId::new("worm_nest"))
             .expect("worm nest exists");
-        let position = Vec3::from_array(location.position);
+        let areas = crate::content::test_areas();
+        let position = Vec3::from_array(location.position_world(&areas).expect("center"));
         let amount = u64::from(location.xp);
         let name = location.name.clone();
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatesPlugin, CombatPlugin, ExperiencePlugin))
             .insert_state(GameState::Playing)
             .insert_resource(locations)
+            .insert_resource(areas)
             .init_resource::<QuestJournal>()
             .init_resource::<Dialogue>();
         let player = app
@@ -713,11 +721,20 @@ mod tests {
             .find(|location| location.area == crate::world::AreaId::OldRelay)
             .expect("the Relay is in the catalog");
         let id = relay.id;
-        let point = Vec3::from_array(relay.position);
+        let amount = u64::from(relay.xp);
+        // Move the Relay so a consumer reading local metres would miss it.
+        let mut areas = crate::content::test_areas();
+        crate::content::shift_area_origin(
+            &mut areas,
+            crate::world::AreaId::OldRelay,
+            Vec3::new(500.0, 20.0, -300.0),
+        );
+        let point = Vec3::from_array(relay.position_world(&areas).expect("center"));
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatesPlugin, CombatPlugin, ExperiencePlugin))
             .insert_state(GameState::Playing)
             .insert_resource(locations)
+            .insert_resource(areas)
             .init_resource::<QuestJournal>()
             .init_resource::<Dialogue>();
         let player = app
@@ -743,6 +760,7 @@ mod tests {
             Some(&DiscoveredLocations::default()),
             "matching the interior coordinates on the surface does not discover it"
         );
+        assert_eq!(app.world().get::<Experience>(player), Some(&Experience(0)));
         app.world_mut()
             .get_mut::<Player>(player)
             .expect("player still exists")
@@ -759,6 +777,11 @@ mod tests {
         assert_eq!(
             world.get::<LastDiscovery>(player).expect("anchor").0,
             Some(id)
+        );
+        app.update();
+        assert_eq!(
+            app.world().get::<Experience>(player),
+            Some(&Experience(amount))
         );
     }
 }

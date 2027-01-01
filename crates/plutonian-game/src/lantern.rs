@@ -2,6 +2,9 @@
 //! and belt visual mount bound directly to the player's `lantern_belt` rig bone.
 
 use bevy::{gltf::Gltf, prelude::*, world_serialization::WorldInstanceReady};
+pub use plutonian_asset_contracts::rig::{
+    LANTERN_BELT_BONE, LANTERN_GLASS_NODE, LANTERN_WORN_MODEL,
+};
 
 use crate::{
     GameState,
@@ -15,9 +18,6 @@ use crate::{
     player_menu::PlayerMenu,
 };
 
-pub const LANTERN_WORN_MODEL: &str = "models/ilos_lantern_worn.glb";
-pub const LANTERN_BELT_BONE: &str = "lantern_belt";
-pub const LANTERN_GLASS_NODE: &str = "Lantern glass";
 /// Starting pool range (meters): reveals footing and nearby shapes while leaving distant walls dark.
 pub const LANTERN_LIGHT_RANGE_M: f32 = 8.0;
 pub const LANTERN_LIGHT_COLOR: Color = Color::srgb(1.0, 0.58, 0.24);

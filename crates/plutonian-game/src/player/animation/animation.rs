@@ -17,6 +17,7 @@ use crate::{
 };
 use az::CheckedAs;
 use bevy::{animation::AnimationTargetId, prelude::*, world_serialization::WorldInstanceReady};
+pub use plutonian_asset_contracts::rig::WEAPON_ARM_BONES;
 use std::time::Duration;
 
 use super::ranged_pose::{self, RangedCarry, RangedPose};
@@ -217,8 +218,6 @@ impl Gait {
 }
 
 pub(crate) const POWER_CAST_DURATION_S: f32 = 1.0;
-/// Upper arm and forearm, in main-hand then off-hand order.
-pub const WEAPON_ARM_BONES: [[&str; 2]; 2] = [["arm-1", "forearm-1"], ["arm1", "forearm1"]];
 
 #[derive(Resource)]
 pub struct AnimationLibrary {

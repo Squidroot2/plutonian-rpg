@@ -54,6 +54,7 @@ pub(super) fn gate_obstruction(
 
 pub(super) fn check_flats_route_and_lookout(
     locations: Res<Locations>,
+    areas: Res<crate::content::Areas>,
     spatial: SpatialQuery,
     player: Single<(Entity, &Collider), With<Player>>,
     enemies: Query<Entity, With<crate::enemy::Enemy>>,
@@ -67,7 +68,8 @@ pub(super) fn check_flats_route_and_lookout(
         .iter()
         .find(|location| location.id == ContentId::new("inn"))
         .expect("shipped inn")
-        .position;
+        .position_world(&areas)
+        .expect("inn center");
     let aisle = checkpoint_origin(&crate::content::test_areas(), CROSSING_INN_BED)
         .expect("inn checkpoint")
         .arrival;
@@ -687,8 +689,8 @@ fn check_colony_holds(
         );
         // Connect each launch point to a common clear lane through its room.
         // The gallery columns can interrupt the box on either side of that lane.
-        let center = Vec2::from_array(chamber.flight_xz.min)
-            .midpoint(Vec2::from_array(chamber.flight_xz.max));
+        let flight_xz = chamber.resolve().flight_xz;
+        let center = Vec2::from_array(flight_xz.min).midpoint(Vec2::from_array(flight_xz.max));
         let height = bounds.max_y - bounds.min_y;
         for (start, end) in [
             (anchor.xz(), Vec2::new(anchor.x, center.y)),

@@ -1247,7 +1247,6 @@ fn crafting_quest_app() -> (App, Entity) {
     let mut app = interaction_app();
     app.insert_resource(test_recipes().clone())
         .insert_resource(crate::content::test_npcs())
-        .init_resource::<Assets<StandardMaterial>>()
         .init_resource::<RespawnClock>()
         .add_message::<ActorDefeated>()
         .add_message::<ConfirmedHit>()

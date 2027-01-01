@@ -24,7 +24,7 @@ const PLACED_CONTENT: &str = r#"
         (chest: Supply, stacks: []),
         (chest: Gear, stacks: [(item: "relay_pike", quantity: 1)]),
     ],
-    pickups: [(id: "relay_pike_cache", area: "nivalis_basin", position: (5.5, 2.0, 3.0),
+    pickups: [(id: "relay_pike_cache", area: "nivalis_basin", position_local: (5.5, 2.0, 3.0),
         stack: (item: "relay_pike", quantity: 1))],
     encounters: [
         (id: "basin_roach_site", enemy: "basin_roach", area: "nivalis_basin",

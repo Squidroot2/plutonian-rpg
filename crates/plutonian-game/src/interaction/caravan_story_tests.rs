@@ -40,7 +40,6 @@ impl Story {
         let mut app = interaction_app_with(|_| {});
         app.insert_resource(crate::content::test_recipes().clone())
             .insert_resource(crate::content::test_npcs())
-            .init_resource::<Assets<StandardMaterial>>()
             .init_resource::<RespawnClock>()
             .add_message::<ActorDefeated>()
             .add_message::<ConfirmedHit>()

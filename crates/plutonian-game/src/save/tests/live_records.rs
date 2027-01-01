@@ -14,7 +14,7 @@ fn dead_sawjaw_corpse_drop_resumes_and_falls_back_on_area_restore() {
     let chamber = crate::content::test_placements()
         .sawjaw_chamber(ContentId::new("bat_cave"))
         .expect("shipped bat_cave chamber");
-    let floor_y = chamber.floor_y();
+    let floor_y = chamber.resolve().floor_y;
     let bite = enemy_melee(
         crate::content::test_enemies()
             .get(crate::content::EnemyArchetype::Sawjaw.id())
@@ -23,8 +23,7 @@ fn dead_sawjaw_corpse_drop_resumes_and_falls_back_on_area_restore() {
     )
     .bite;
     let roost_home = Transform::from_xyz(-19.0, 5.26, 196.0);
-    let make_flight =
-        || SawjawFlight::with_bounds(roost_home, floor_y, bite, 3.8, sawjaw_bounds(chamber));
+    let make_flight = || SawjawFlight::with_bounds(roost_home, bite, 3.8, sawjaw_bounds(chamber));
 
     let falling_id = EncounterId::Added(ContentId::new("sawjaw_falling"));
     let hanging_id = EncounterId::Added(ContentId::new("sawjaw_hanging"));
