@@ -2,8 +2,8 @@ use super::{Failures, Model, Node, expectations::*, geometry::world_bounds};
 use glam::Vec3;
 use plutonian_asset_contracts::{
     crossing::{
-        DEAD_GLASS_PREFIX, FLATS_MODEL, GATE_ENTITY_NAME, GATE_MODEL, GATE_SIZE,
-        REPAIRABLE_WAYSTONES, SPENT_CELL_PREFIX, VELLIK_LEGS, VELLIK_MODEL, WAGON_MODEL,
+        DEAD_GLASS_PREFIX, FLATS_COLLISION_MODEL, FLATS_MODEL, GATE_ENTITY_NAME, GATE_MODEL,
+        GATE_SIZE, REPAIRABLE_WAYSTONES, SPENT_CELL_PREFIX, VELLIK_LEGS, VELLIK_MODEL, WAGON_MODEL,
         WAGON_WHEEL_PREFIX,
     },
     geometry::{PLAYER_COLLIDER_LENGTH, PLAYER_GROUND_OFFSET, PLUTONIAN_COLLIDER_RADIUS_M},
@@ -151,7 +151,7 @@ fn check_landings(areas: &Areas, models: &Models, failures: &mut Failures) {
             .map(|scene| scene.collision.as_str())
             .collect();
         if route.destination == AreaId::NivalisBasin {
-            collision_paths.push("models/listening_flats_collision.glb");
+            collision_paths.push(FLATS_COLLISION_MODEL);
         }
         let mut triangles: Vec<[Vec3; 3]> = Vec::new();
         for collision in collision_paths {
