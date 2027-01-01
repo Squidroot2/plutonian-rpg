@@ -3,7 +3,9 @@
 //! Coordinates match `scripts/blender/training_ground.py` in Nivalis Basin-local
 //! Bevy metres for the `Ice shelf` (`Y(Z) = -0.980 - 0.015 * Z` at Basin-local
 //! `Z`). Shared by traversal checks (#730) and Find Your Footing drill
-//! crediting (#732); callers resolve world positions to this frame first.
+//! crediting (#732), which resolves the player's world position into this
+//! frame before comparing. Any other reader holding a world position must
+//! resolve into this frame first as well.
 
 #![allow(
     dead_code,

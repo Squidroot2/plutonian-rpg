@@ -1,5 +1,6 @@
 use super::{
-    area_origin, area_point, game, playing_game, queue_key, sprint_to_waypoint, step_until, tap_key,
+    area_origin, area_point, playing_game, queue_key, shifted_playing_game, sprint_to_waypoint,
+    step_until, tap_key,
 };
 use crate::guard::guard_home;
 use crate::headless_harness::{deposit_to_storage, withdraw_from_storage};
@@ -290,23 +291,6 @@ fn rebuild_shifted_basin(app: &mut App) {
             .all(|target| *target != Target::Core),
         "a recovered core must not respawn"
     );
-}
-
-/// A fresh campaign session whose Basin origin is shifted before loading,
-/// so the tent, keeper, beacon, dummy and terrain all sit at their
-/// translated world positions.
-fn shifted_playing_game(delta: Vec3) -> App {
-    let mut app = game();
-    step_until(&mut app, 10_000, |world| {
-        *world.resource::<State<GameState>>().get() == GameState::Title
-    });
-    crate::content::shift_area_origin(
-        &mut app.world_mut().resource_mut(),
-        AreaId::NivalisBasin,
-        delta,
-    );
-    super::load_session(&mut app);
-    app
 }
 
 fn rack_displays(world: &mut World, rack: Entity) -> Vec<(usize, ItemKind)> {

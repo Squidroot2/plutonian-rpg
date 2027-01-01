@@ -69,10 +69,13 @@ const FOOTING_MOVEMENT_ACTIONS: [QuestAction; 6] = [
 /// see them after collision has settled for the tick.
 #[derive(Clone, Copy)]
 struct FootingSample {
-    /// Basin-local position for campaign samples (converted once by
-    /// `credit_footing_drill`); the tracker's remembered previous sample
-    /// and derived foot height are in the same frame. Inactive samples
-    /// carry the raw world position and never credit.
+    /// Basin-local position whenever the layout is the campaign Basin and
+    /// conversion succeeds (converted once by `credit_footing_drill`), so
+    /// the tracker's remembered previous sample and derived foot height
+    /// share its frame; otherwise the raw world position. The frame does
+    /// not follow `context_active`: dead or guard-hostile campaign ticks
+    /// still carry the local position, only without crediting, so
+    /// `last_position` never mixes frames while the context toggles.
     position: Vec3,
     grounded: bool,
     pace: Pace,
