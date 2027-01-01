@@ -4,6 +4,7 @@ use glam::Vec3;
 use plutonian_content::ContentId;
 
 pub const FLATS_MODEL: &str = "models/listening_flats.glb";
+pub const FLATS_COLLISION_MODEL: &str = "models/listening_flats_collision.glb";
 pub const GATE_MODEL: &str = "models/nivalis_gate.glb";
 pub const VELLIK_MODEL: &str = "models/vellik.glb";
 pub const WAGON_MODEL: &str = "models/crossing_wagon.glb";

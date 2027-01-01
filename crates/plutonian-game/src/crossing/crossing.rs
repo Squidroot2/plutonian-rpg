@@ -15,8 +15,8 @@ pub(crate) use caravan::{CaravanBody, SavedCaravan, apply_saved_pose, settled_co
 #[cfg(test)]
 pub(crate) use caravan::{spawn_npc_placements, tovan_merchant};
 pub use plutonian_asset_contracts::crossing::{
-    FLATS_MODEL, GATE_ENTITY_NAME, GATE_MODEL, GATE_SIZE, VELLIK_COLLIDER_SIZE, VELLIK_LEGS,
-    VELLIK_MODEL, WAGON_MODEL, WAGON_WHEEL_PREFIX,
+    FLATS_COLLISION_MODEL, FLATS_MODEL, GATE_ENTITY_NAME, GATE_MODEL, GATE_SIZE,
+    VELLIK_COLLIDER_SIZE, VELLIK_LEGS, VELLIK_MODEL, WAGON_MODEL, WAGON_WHEEL_PREFIX,
 };
 
 use crate::{
@@ -117,10 +117,7 @@ pub(crate) struct CrossingAssets {
 impl CrossingAssets {
     pub(crate) fn load(server: &AssetServer) -> Self {
         Self {
-            terrain: (
-                server.load(FLATS_MODEL),
-                server.load("models/listening_flats_collision.glb"),
-            ),
+            terrain: (server.load(FLATS_MODEL), server.load(FLATS_COLLISION_MODEL)),
             gate: server.load(GATE_MODEL),
             vellik: server.load(VELLIK_MODEL),
             wagon: server.load(WAGON_MODEL),
