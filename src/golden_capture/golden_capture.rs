@@ -35,6 +35,10 @@ const SCENARIOS: &[Scenario] = &[
         name: "before-broodmother",
         run: super::worm_nest::capture_before_broodmother,
     },
+    Scenario {
+        name: "caravan-arrived",
+        run: super::caravan_arrived::capture_caravan_arrived,
+    },
 ];
 
 /// Return all registered headless capture scenario names.

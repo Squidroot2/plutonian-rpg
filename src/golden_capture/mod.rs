@@ -2,6 +2,7 @@
 
 mod after_inn_cellar;
 mod campaign;
+mod caravan_arrived;
 mod golden_capture;
 mod worm_nest;
 
