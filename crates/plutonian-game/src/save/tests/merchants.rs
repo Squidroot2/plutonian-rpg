@@ -335,7 +335,10 @@ fn quartermaster_data_root() -> (
     crate::content::LoadedCatalogs,
     crate::dialogue::DialogueCatalog,
 ) {
-    use crate::content::{CatalogSelection, load_catalogs, test_support::TempDataRoot};
+    use crate::content::{
+        AreaId, CatalogSelection, ContentId, NpcId, NpcPlacement, PlacedEncounter, load_catalogs,
+        test_support::TempDataRoot,
+    };
 
     let temp = TempDataRoot::copy_shipped("data-only-merchant-encounter");
     let append_ron = |relative: &str, entry: &str| {
@@ -408,14 +411,25 @@ fn quartermaster_data_root() -> (
     .expect("write world rules");
     let mut catalogs =
         load_catalogs(temp.path(), CatalogSelection::ALL).expect("data-only fixture validates");
-    catalogs.placements.encounters_mut().push(
-        ron::from_str(r#"(id: "quartermaster_roach", enemy: "relay_roach", area: "nivalis_basin", position_local: (14.0, 0.0, 14.0), consequential: true)"#)
-            .expect("fixture encounter parses"),
-    );
-    catalogs.placements.npc_placements_mut().push(
-        ron::from_str(r#"(id: "quartermaster_post", npc: "quartermaster", area: "nivalis_basin", position_local: (2.0, 0.0, 4.0), facing_xz: (0.0, 1.0), interaction_height_m: 0.75)"#)
-            .expect("fixture placement parses"),
-    );
+    catalogs.placements.encounters_mut().push(PlacedEncounter {
+        id: ContentId::new("quartermaster_roach"),
+        enemy: ContentId::new("relay_roach"),
+        area: AreaId::NivalisBasin,
+        position_local: [14.0, 0.0, 14.0],
+        yaw_degrees: 0.0,
+        consequential: true,
+        chamber: None,
+        defense_group: None,
+        speaker: None,
+    });
+    catalogs.placements.npc_placements_mut().push(NpcPlacement {
+        id: ContentId::new("quartermaster_post"),
+        npc: NpcId::parse("quartermaster").expect("fixture NPC ID"),
+        area: AreaId::NivalisBasin,
+        position_local: [2.0, 0.0, 4.0],
+        facing_xz: [0.0, 1.0],
+        interaction_height_m: 0.75,
+    });
     catalogs
         .placements
         .validate(&catalogs.items, &catalogs.enemies, &catalogs.npcs)
