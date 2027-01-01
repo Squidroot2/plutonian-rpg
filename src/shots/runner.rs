@@ -1,14 +1,15 @@
 //! Builds the screenshot app and installs the selected suite's driver.
 
 use super::{
-    FRAME_STEP, OutputDir, ShotStep, arbitrary, checkpoint,
+    FRAME_STEP, OutputDir, ShotSuite, arbitrary, checkpoint,
     cli::{self, ShotOptions},
-    shots::watchdog,
-    startup,
+    fail,
+    startup::{self, Startup},
 };
 use crate::{
     CombatAudio, GameState, add_desktop_rendering, add_game_plugins,
     desktop_automation::{DesktopInputPlugin, directional_shadows_env_override},
+    loading::LoadStatus,
     save::{SavePlugin, SaveSlot},
     ui::title::TitleInput,
     world::SmokeRun,
@@ -22,10 +23,17 @@ use bevy::{
     window::{WindowMode, WindowResizeConstraints},
     winit::WinitSettings,
 };
-use std::{ffi::OsString, fs, path::Path, time::Instant};
+use std::{
+    ffi::OsString,
+    fmt::Debug,
+    fs,
+    path::Path,
+    time::{Duration, Instant},
+};
 
 const SHOT_WIDTH: u32 = 1280;
 const SHOT_HEIGHT: u32 = 800;
+const WALL_TIMEOUT: Duration = Duration::from_mins(5);
 
 /// Where a suite's driver runs. Installers add their systems to one of these.
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -40,6 +48,49 @@ pub(super) enum DriverSystems {
     PlayingCapture,
     /// `PreUpdate` input on the title screen.
     TitleInput,
+}
+
+/// Installs `initial` as the selected driver's step resource and watches
+/// it in `Update` until the wall-clock timeout or a load failure.
+pub(super) fn track<S: Resource + Debug>(app: &mut App, initial: S) {
+    app.insert_resource(initial);
+    track_existing::<S>(app);
+}
+
+/// Watches an already-installed step resource without replacing it.
+pub(super) fn track_existing<S: Resource + Debug>(app: &mut App) {
+    app.add_systems(Update, watchdog::<S>);
+}
+
+fn watchdog<S: Resource + Debug>(
+    run: Res<SmokeRun>,
+    state: Res<State<GameState>>,
+    status: Res<LoadStatus>,
+    startup: Res<Startup>,
+    step: Res<S>,
+    suite: Option<Res<ShotSuite>>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    if *state.get() == GameState::Failed {
+        fail(
+            &mut exit,
+            format_args!("Shot harness asset loading failed: {:?}", status.error),
+        );
+        return;
+    }
+    if run.0.elapsed() >= WALL_TIMEOUT {
+        fail(
+            &mut exit,
+            format_args!(
+                "Shot harness timed out after {:?} in suite {:?} in state {:?} with startup {:?}, at step {:?}",
+                WALL_TIMEOUT,
+                suite.as_deref(),
+                state.get(),
+                *startup,
+                *step,
+            ),
+        );
+    }
 }
 
 /// Capture scripted desktop screenshots for documentation and README assets.
@@ -102,9 +153,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
         .insert_resource(arbitrary::ArbitraryViews(views))
         .insert_resource(suite.key)
         .insert_resource(SmokeRun(Instant::now()))
-        .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME_STEP))
-        .init_resource::<ShotStep>()
-        .add_systems(Update, watchdog);
+        .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME_STEP));
     configure_driver_sets(&mut app);
     startup::install(&mut app, launch.entry, save);
     (suite.install)(&mut app);

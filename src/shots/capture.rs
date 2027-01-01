@@ -8,7 +8,13 @@ use bevy::{
 use std::{
     fmt::Display,
     path::{Path, PathBuf},
+    time::Duration,
 };
+
+/// The fixed frame duration every shot run advances by.
+pub(super) const FRAME_STEP: Duration = Duration::from_millis(20);
+/// Frames a shot settles before it is captured.
+pub(super) const SETTLE_FRAMES: u8 = 4;
 
 #[derive(Resource)]
 pub(super) struct OutputDir(pub(super) PathBuf);
