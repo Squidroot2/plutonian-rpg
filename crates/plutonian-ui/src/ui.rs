@@ -1294,7 +1294,7 @@ fn refresh_prompt(
                         .map_or_else(|_| "Inspect site".into(), |site| site.label.into()),
                     InteractionTarget::Read => readables
                         .get(entity)
-                        .map_or_else(|_| "Read".into(), |item| item.label.into()),
+                        .map_or_else(|_| "Read".into(), |item| item.label.clone()),
                     InteractionTarget::Dungeon(target) => match target {
                         DungeonTarget::Switch if dungeon.gate_open() => {
                             "Check maintenance switch".into()
