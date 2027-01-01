@@ -80,10 +80,10 @@ with `AreaId` constants the catalog must supply.
    Locations, Landmarks and Regions in `data/locations/catalog.location.ron`,
    placements in `data/world/catalog.placement.ron`,
    and each NPC's Area in `data/npcs/catalog.npc.ron`.
-   Regions and guard posts use world-space positions;
+   Guard posts use world-space positions;
    pickups, encounters, Sawjaw chambers, NPC placements, patrol `Point` stops,
-   Location discovery centers, Landmark geometry, and Area fixture records use local metres
-   and add the Area's `origin`.
+   Location discovery centers, Landmark geometry, Region bounds and heights,
+   and Area fixture records use local metres and add the Area's `origin`.
    See [placing content](world-placements.md) for the coordinate distinction.
    Renewal applies to every Area by key, so nothing per-Area is declared there.
 6. Place both landings on clear, level ground a few steps from each mouth,
