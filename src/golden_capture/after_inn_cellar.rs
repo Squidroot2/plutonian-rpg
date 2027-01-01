@@ -16,7 +16,7 @@ use super::{
 use crate::{
     camera::Orbit,
     content::{NpcId, Placements},
-    crossing::{INN_CELLAR_HATCH_RETURN, inn_auditor_post},
+    crossing::inn_auditor_post,
     dialogue::Dialogue,
     headless_harness::{
         SleepMenuChoice, place_player, sleep_through_menu, step_until, wait_for_playable_area,
@@ -129,10 +129,8 @@ fn clear_the_inn(app: &mut App) -> Result<(), String> {
     talk(app, NpcId::Innkeeper, keeper, "accept_infestation")?;
 
     defeat_placed(app, storeroom);
-    place_player(
-        app,
-        INN_CELLAR_HATCH_RETURN + Vec3::Y * PLAYER_GROUND_OFFSET,
-    );
+    let floor = crate::headless_harness::inn_cellar_return_floor(app);
+    place_player(app, floor + Vec3::Y * PLAYER_GROUND_OFFSET);
     interact(app);
     wait_for_playable_area(app, AreaId::InnCellar);
     for id in cellar {

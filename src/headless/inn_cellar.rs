@@ -4,7 +4,6 @@ use super::*;
 use crate::{
     charger_roach::{self, ChargerPhase, ChargerPursuit, ChargerRoach},
     content::{ContentId, EnemyArchetype, Placements, enemy_body},
-    crossing::{INN_CELLAR_HATCH, INN_CELLAR_HATCH_RETURN},
     dialogue::{Dialogue, DialogueCatalog},
     dungeon::UseDungeonTarget,
     enemy::{EncounterClass, Enemy, EnemyPose, MeleePhase, MeleePursuit},
@@ -83,9 +82,14 @@ fn assert_anchors_and_recovery_bounds(
     let (player, capsule) = *player;
     let filter = SpatialQueryFilter::from_excluded_entities([player]);
     let exit_world = origin + HATCH_EXIT_LOCAL;
+    let hatch = areas
+        .transition_ends_in(AreaId::NivalisBasin)
+        .find(|(end, _)| end.portal.as_str() == "inn_cellar_entrance")
+        .map(|(_, anchor)| Vec3::from_array(anchor))
+        .expect("the Basin must have an inn_cellar_entrance mouth");
     assert!(
-        (exit_world.xz() - INN_CELLAR_HATCH.xz()).length() < GROUND_TOLERANCE_M,
-        "cellar hatch exit {exit_world} must align horizontally beneath INN_CELLAR_HATCH {INN_CELLAR_HATCH}"
+        (exit_world.xz() - hatch.xz()).length() < GROUND_TOLERANCE_M,
+        "cellar hatch exit {exit_world} must align horizontally beneath the Basin hatch {hatch}"
     );
     let anchors = [
         (
@@ -325,10 +329,10 @@ fn issue_key_by_handover(app: &mut App) {
 }
 
 fn descend_into_inn_cellar(app: &mut App) {
-    super::outpost::place_player(
-        app,
-        INN_CELLAR_HATCH_RETURN + Vec3::Y * PLAYER_GROUND_OFFSET,
-    );
+    // Stand on the walkable floor below the resolved return probe, then
+    // apply the player ground offset.
+    let floor = crate::headless_harness::inn_cellar_return_floor(app);
+    super::outpost::place_player(app, floor + Vec3::Y * PLAYER_GROUND_OFFSET);
     assert_eq!(
         app.world().resource::<Nearby>().0.map(|(_, target)| target),
         Some(InteractionTarget::Portal(crate::content::ContentId::new(
@@ -384,9 +388,11 @@ fn assert_surface_return_landing(app: &App) {
         crate::dungeon::LANDING_CAMERA_PITCH
     );
     let landing = world.actor_data::<Transform>().translation;
+    let probe =
+        crate::headless_harness::inn_cellar_return_probe(world.resource::<crate::content::Areas>());
     assert!(
-        landing.xz().distance(INN_CELLAR_HATCH_RETURN.xz()) < GROUND_TOLERANCE_M_TRANSFER,
-        "return landing {landing} must sit by the storeroom hatch {INN_CELLAR_HATCH_RETURN}"
+        landing.xz().distance(probe.xz()) < GROUND_TOLERANCE_M_TRANSFER,
+        "return landing {landing} must sit under the resolved return probe {probe}"
     );
 }
 
@@ -417,10 +423,8 @@ fn inn_cellar_locked_hatch_handover_key_and_repeated_round_trips() {
     let xp_before = earned_xp(app.world());
     // Without the key the hatch is locked, before any cellar job acceptance:
     // nothing has been issued and no quest progress exists to consult.
-    super::outpost::place_player(
-        &mut app,
-        INN_CELLAR_HATCH_RETURN + Vec3::Y * PLAYER_GROUND_OFFSET,
-    );
+    let floor = crate::headless_harness::inn_cellar_return_floor(&mut app);
+    super::outpost::place_player(&mut app, floor + Vec3::Y * PLAYER_GROUND_OFFSET);
     assert_portal_prompt(&mut app, AreaId::NivalisBasin, "inn_cellar_entrance", true);
     let discoveries_before_cellar_entry = app
         .world()
