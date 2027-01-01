@@ -443,6 +443,21 @@ impl Placements {
         &mut self.guard_posts
     }
 
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn pickups_mut(&mut self) -> &mut Vec<PickupPlacement> {
+        &mut self.pickups
+    }
+
+    /// Replace the starter stock for a test fixture, keeping the private
+    /// `Stock` storage behind `(chest, stacks)` pairs.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_starter_stock(&mut self, stock: Vec<(ChestId, Vec<Pickup>)>) {
+        self.starter_stock = stock
+            .into_iter()
+            .map(|(chest, stacks)| Stock { chest, stacks })
+            .collect();
+    }
+
     pub fn guard_post(&self, post: GuardPost) -> &GuardPostPlacement {
         self.guard_posts()
             .find(|entry| entry.id == post.key())

@@ -134,13 +134,7 @@ pub(super) static DOCUMENTATION: Descriptor = Descriptor {
 pub(super) static ARBITRARY: Descriptor = named(
     "--view",
     ShotSuite::Arbitrary,
-    |app| {
-        legacy::track(app);
-        app.add_systems(
-            PreUpdate,
-            arbitrary::drive.in_set(DriverSystems::PlayingInput),
-        );
-    },
+    arbitrary::install,
     arbitrary::VIEW_USAGE,
 );
 
@@ -149,10 +143,7 @@ pub(super) static NAMED: &[Descriptor] = &[
     named(
         "--map",
         ShotSuite::Map,
-        |app| {
-            legacy::track(app);
-            app.add_systems(PreUpdate, map::drive.in_set(DriverSystems::PlayingInput));
-        },
+        map::install,
         "Capture only the Map tab: map-fresh.png, map-partly-explored.png, map-partly-explored-compact.png, map-two-sheets.png, map-two-sheets-compact.png, map-neighbor-sheet.png, map-neighbor-sheet-compact.png, map-relay-loaded.png, map-relay-loaded-compact.png.",
     )
     .launched(Launch {
@@ -162,17 +153,7 @@ pub(super) static NAMED: &[Descriptor] = &[
     named(
         "--cast",
         ShotSuite::Cast,
-        |app| {
-            legacy::track(app);
-            app.add_systems(
-                PreUpdate,
-                cast::drive_input.in_set(DriverSystems::PlayingInput),
-            )
-            .add_systems(
-                PostUpdate,
-                cast::drive_captures.in_set(DriverSystems::PlayingCapture),
-            );
-        },
+        cast::install,
         "Capture Crystal Bolt from windup to flight in Nivalis (cast-before-release.png, cast-release.png, cast-in-flight.png), then every outward Power on the unlit Flats (cast-dim-<power>.png).",
     )
     .launched(Launch {
@@ -182,27 +163,14 @@ pub(super) static NAMED: &[Descriptor] = &[
     named(
         "--bombs",
         ShotSuite::Bombs,
-        |app| {
-            legacy::track(app);
-            app.add_systems(
-                PreUpdate,
-                bombs::drive_input.in_set(DriverSystems::PlayingInput),
-            )
-            .add_systems(
-                PostUpdate,
-                bombs::drive_captures.in_set(DriverSystems::PlayingCapture),
-            );
-        },
+        bombs::install,
         "Capture Methane Bomb and Frost Bomb lobbed arcs, detonation cues in dim light, and HUD slot icons.",
     )
     .launched(Launch::CONTINUOUS),
     named(
         "--crafting",
         ShotSuite::Crafting,
-        |app| {
-            legacy::track(app);
-            app.add_systems(PreUpdate, crafting::drive.in_set(DriverSystems::AnyStateInput));
-        },
+        crafting::install,
         "Check and capture the crafting station and cooking pot menus.",
     ),
     named(
@@ -295,19 +263,13 @@ pub(super) static NAMED: &[Descriptor] = &[
     named(
         "--sleep-allocation",
         ShotSuite::SleepAllocation,
-        |app| {
-            legacy::track(app);
-            app.add_systems(PreUpdate, sleep_allocation::drive.in_set(DriverSystems::AnyStateInput));
-        },
+        sleep_allocation::install,
         "Capture normal (1280x800) and compact (640x704) sleep allocation screen layouts.",
     ),
     named(
         "--orbit",
         ShotSuite::Orbit,
-        |app| {
-            legacy::track(app);
-            app.add_systems(PreUpdate, orbit::drive.in_set(DriverSystems::AnyStateInput));
-        },
+        orbit::install,
         "Verify and capture the native Bevy Orbit graph at desktop, scaled, and compact layouts.",
     ),
     named(

@@ -150,6 +150,13 @@ Advance time with bounded conditions (`step_until`) or tick counts derived from 
 never hardcoded frame counts tuned to current catalog numbers.
 Mutate parsed data in fixtures — never string-replace RON or TOML text, which fails silently if the text changes.
 Assert on state exposed by the seam (phase, selection, counts, saved fields), not internal indices or entity IDs.
+For new scenario setup, default to typed Rust records or edits to parsed catalogs across catalog families;
+construct a single record directly when that is all the function consumes.
+Keep RON when the behavior under test is parsing, rejection, catalog loading, or adding authored content without Rust registration;
+a short standalone predicate or condition may stay in RON when clearer than the Rust equivalent,
+but that exception does not extend to surrounding catalog records.
+Convert existing non-placement setup opportunistically when working on the relevant tests;
+leave other catalog families alone in a scoped conversion, even in files touched there.
 
 ## Bad Tests are worse than no tests
 

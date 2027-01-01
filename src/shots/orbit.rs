@@ -5,9 +5,11 @@
 //! read-only and draft presentations with all node states visible, UI scaling
 //! (`1.25x` and `1.5x`), and the compact `640x704` stacked layout.
 
-use super::{OutputDir, SETTLE_FRAMES, ShotStep, capture_to};
+use super::{
+    OutputDir, SETTLE_FRAMES, capture_to,
+    runner::{DriverSystems, track},
+};
 use crate::{
-    GameState,
     attributes::{AttributeAllocationDraft, AttributeId, AttributeRanks},
     content::{ContentId, Skills},
     controls::Keybinds,
@@ -82,8 +84,8 @@ const READONLY_RING_KEYS: [(KeyStep, &str); 15] = [
     (KeyStep::Up, "battlemage"),
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) enum Step {
+#[derive(Resource, Debug, Clone, Copy, PartialEq)]
+enum Step {
     MountReadOnly,
     SettleMount(u8),
     RingPress(usize),
@@ -126,10 +128,15 @@ pub(super) enum Step {
     WaitCompact(Entity),
 }
 
+/// Installs the Orbit driver and its typed progress.
+pub(super) fn install(app: &mut App) {
+    track(app, Step::MountReadOnly);
+    app.add_systems(PreUpdate, drive.in_set(DriverSystems::AnyStateInput));
+}
+
 #[derive(SystemParam)]
-pub(super) struct Drive<'w, 's> {
-    state: Res<'w, State<GameState>>,
-    step: ResMut<'w, ShotStep>,
+struct Drive<'w, 's> {
+    step: ResMut<'w, Step>,
     out: Res<'w, OutputDir>,
     catalog: Option<Res<'w, Skills>>,
     bindings: Res<'w, Keybinds>,
@@ -185,17 +192,13 @@ pub(super) struct Drive<'w, 's> {
     exit: MessageWriter<'w, AppExit>,
 }
 
-pub(super) fn drive(mut drive: Drive) {
-    let phase = match *drive.step {
-        ShotStep::WaitPlaying if *drive.state.get() == GameState::Playing => Step::MountReadOnly,
-        ShotStep::Orbit(phase) => phase,
-        _ => return,
-    };
+fn drive(mut drive: Drive) {
+    let phase = *drive.step;
     drive.keys.reset_all();
     let Some(next_step) = advance(&mut drive, phase) else {
         return;
     };
-    *drive.step = ShotStep::Orbit(next_step);
+    *drive.step = next_step;
 }
 
 fn advance(drive: &mut Drive, phase: Step) -> Option<Step> {
