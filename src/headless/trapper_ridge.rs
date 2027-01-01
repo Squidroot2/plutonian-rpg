@@ -283,6 +283,21 @@ fn assert_sources(app: &mut App, count: usize, when: &str) {
     }
 }
 
+/// Where each camp source stands, in `SOURCES` order.
+fn source_sites(app: &mut App) -> Vec<Vec3> {
+    let placed = placed_pickups(app.world_mut());
+    SOURCES
+        .iter()
+        .map(|(id, _)| {
+            placed
+                .iter()
+                .find(|(placement, ..)| placement.id == *id)
+                .map(|(.., position)| *position)
+                .expect("camp source stands")
+        })
+        .collect()
+}
+
 fn gather_sources(app: &mut App) {
     for (id, item) in SOURCES {
         let before = app.world().actor_data::<Inventory>().count(item);
@@ -298,6 +313,7 @@ fn camp_materials_stay_gathered_until_quiet_nights_renew_them_for_regathering() 
     let gathered_day = app.world().resource::<RespawnClock>().day();
     let day = |app: &App| app.world().resource::<RespawnClock>().day();
     assert_sources(&mut app, 1, "stands on arrival");
+    let sites = source_sites(&mut app);
     gather_sources(&mut app);
 
     RIDGE.sleep(&mut app, SleepMenuChoice::SleepAndSave);
@@ -321,6 +337,12 @@ fn camp_materials_stay_gathered_until_quiet_nights_renew_them_for_regathering() 
         RIDGE.sleep(&mut app, SleepMenuChoice::SleepAndSave);
     }
     assert_sources(&mut app, 1, "renews once");
+    for (regrown, site) in source_sites(&mut app).into_iter().zip(sites) {
+        assert!(
+            regrown.abs_diff_eq(site, 0.01),
+            "regrows at {regrown}, not {site}"
+        );
+    }
     reload(&mut app);
     assert_sources(&mut app, 1, "stands once in the renewing checkpoint");
     gather_sources(&mut app);

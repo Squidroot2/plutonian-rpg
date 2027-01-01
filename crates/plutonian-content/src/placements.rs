@@ -96,13 +96,22 @@ struct Stock {
 pub struct PickupPlacement {
     pub id: ContentId,
     pub area: AreaId,
-    pub position: [f32; 3],
+    /// Metres relative to the Area's origin.
+    /// The height is a provisional ground probe start.
+    pub position_local: [f32; 3],
     pub stack: Pickup,
     /// Whether a gathered pickup regrows on its own cooldown a fixed
     /// number of days after it was gathered, independent of enemy kills.
     /// Plants and material outcrops renew; one-time loot does not.
     #[serde(default)]
     pub renews: bool,
+}
+
+impl PickupPlacement {
+    /// The authored position translated into world space.
+    pub fn position_world(&self, areas: &Areas) -> Result<[f32; 3], String> {
+        areas.local_to_world(self.area, self.position_local)
+    }
 }
 
 /// Closed horizontal bounds in world XZ coordinates.
@@ -393,6 +402,9 @@ impl Placements {
     pub fn validate_area_references(&self, areas: &Areas) -> Result<(), String> {
         for entry in &self.pickups {
             areas.require(entry.area, &format!("Pickup {} field area", entry.id))?;
+            entry
+                .position_world(areas)
+                .map_err(|error| format!("Pickup {} field position_local: {error}", entry.id))?;
         }
         for entry in &self.encounters {
             areas.require(entry.area, &format!("Encounter {} field area", entry.id))?;
@@ -776,9 +788,9 @@ impl Placements {
         let mut lantern_pickups = 0_usize;
         for entry in &self.pickups {
             let id = entry.id;
-            if !pickups.insert(id) || !all_finite(&entry.position) {
+            if !pickups.insert(id) || !all_finite(&entry.position_local) {
                 return Err(format!(
-                    "Pickup {id} has a duplicate ID or non-finite position"
+                    "Pickup {id} has a duplicate ID or non-finite position_local"
                 ));
             }
             if entry.stack.item == ItemKind::IlosLantern {

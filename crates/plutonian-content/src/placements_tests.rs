@@ -91,7 +91,7 @@ fn broken_placement_references_name_the_record_and_field() {
                 placements.pickups.push(PickupPlacement {
                     id: ContentId::new("extra_cache"),
                     area: AreaId::NivalisBasin,
-                    position: [0.0, 0.0, 0.0],
+                    position_local: [0.0, 0.0, 0.0],
                     stack: Pickup {
                         item: ItemKind::parse("missing_pike").expect("a valid key"),
                         quantity: 1,
