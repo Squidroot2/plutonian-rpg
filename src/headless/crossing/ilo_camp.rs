@@ -13,7 +13,7 @@ use crate::{
         ContentId, Items, Locations, NpcId, RecipeStation, Recipes, test_npcs, test_placements,
     },
     crafting::{CraftAmount, CraftRequest, KnownRecipes},
-    crossing::ILO_COUNT_BOOK_POS,
+    crossing::ILO_COUNT_BOOK_LOCAL,
     dialogue::{Dialogue, DialogueCatalog, NoticeId, Screen},
     experience::{DiscoveredLocations, Experience, test_support::earned},
     headless_harness::{SleepMenuChoice, load_session, place_player, sleep_through_menu, tap_key},
@@ -206,13 +206,14 @@ fn ilo_camp_cot_book_dialogue_and_ilos_death_persist_across_saves_and_areas() {
     assert_at_cot_origin(&app);
 
     // The count book inside the tent reads as a notice.
+    let book = crate::content::world_point(
+        &crate::content::test_areas(),
+        crate::world::AreaId::NivalisBasin,
+        ILO_COUNT_BOOK_LOCAL,
+    );
     place_player(
         &mut app,
-        Vec3::new(
-            ILO_COUNT_BOOK_POS.x - 1.0,
-            FLATS_FLOOR_Y + PLAYER_GROUND_OFFSET,
-            ILO_COUNT_BOOK_POS.z,
-        ),
+        Vec3::new(book.x - 1.0, FLATS_FLOOR_Y + PLAYER_GROUND_OFFSET, book.z),
     );
     assert!(
         matches!(

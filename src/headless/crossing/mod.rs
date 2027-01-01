@@ -1,5 +1,6 @@
 //! Exercise the Crossing on the shipped map with the runtime systems and controller.
 
+mod basin_origin;
 mod crossing;
 mod flee_home;
 mod geometry;

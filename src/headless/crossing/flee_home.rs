@@ -10,7 +10,7 @@ use super::{
 use crate::{
     combat::Hit,
     content::{NpcId, test_npcs},
-    crossing::{GATE_CENTER, village::Homebound},
+    crossing::{gate_center, village::Homebound},
     dialogue::{Dialogue, DialogueCatalog},
     headless_harness::{place_player, save_at_checkpoint_bed, step_until, tap_key},
     hostility::Hostility,
@@ -84,7 +84,10 @@ fn settled_village() -> App {
     let mut app = playing_game();
     open_gate(&mut app);
     // The convoy sets off once the player is near the open gate.
-    place_player(&mut app, GATE_CENTER.with_y(1.0) - Vec3::Z * 3.0);
+    place_player(
+        &mut app,
+        gate_center(&crate::content::test_areas()).with_y(1.0) - Vec3::Z * 3.0,
+    );
     let residents = [FAMILY_HOUSE.id, WORKSHOP.id].map(|id| npc(app.world_mut(), id));
     step_until(&mut app, SETTLE_BUDGET, |world| {
         residents.iter().all(|&resident| {

@@ -23,7 +23,7 @@ pub use plutonian_asset_contracts::crossing::{
 
 use crate::{
     GameState,
-    content::WorldRules,
+    content::{Areas, WorldRules, world_point},
     dialogue::NoticeId,
     interaction::ReadableNotice,
     loading::{GameAssets, PendingScene, scene_ready, spawn_static_scenes},
@@ -33,12 +33,12 @@ use crate::{
 use avian3d::prelude::*;
 use bevy::{gltf::Gltf, prelude::*};
 
-/// Beyond the back wall of the deep Sawjaw roost.
-pub const GATE_CENTER: Vec3 = Vec3::new(-30.0, 2.30, 27.2);
+/// Nivalis-Basin-local closed gate center, beyond the back wall of the deep Sawjaw roost.
+const GATE_CENTER_LOCAL: Vec3 = Vec3::new(-30.0, 2.30, 27.2);
 
-pub const INN_AUDITOR_POST: Vec3 = Vec3::new(-109.0, -1.46, 514.0);
-/// Interaction anchor for Ilo's count book on the stand inside his tent.
-pub const ILO_COUNT_BOOK_POS: Vec3 = Vec3::new(-109.85, -0.62, 165.4);
+const INN_AUDITOR_POST_LOCAL: Vec3 = Vec3::new(-109.0, -1.46, 514.0);
+/// Nivalis-Basin-local interaction anchor for Ilo's count book on the stand inside his tent.
+pub const ILO_COUNT_BOOK_LOCAL: Vec3 = Vec3::new(-109.85, -0.62, 165.4);
 /// Sealed cellar hatch floor center and interaction anchor inside the east storeroom.
 pub const INN_CELLAR_HATCH: Vec3 = Vec3::new(-92.5, -1.46, 512.2);
 /// Safe return landing north of the sealed cellar hatch, facing north (`yaw = 0.0`) into the storeroom.
@@ -48,10 +48,45 @@ pub const INN_CELLAR_HATCH_RETURN: Vec3 = Vec3::new(-92.5, -1.46, 509.8);
 // Matches the center opening in scripts/blender/crossing.py. The leaf
 // shifts into the partition in one step, taking its collision with it.
 const DOOR_SIZE: Vec3 = Vec3::new(2.4, 2.9, 0.16);
-const DOOR_CENTER: Vec3 = Vec3::new(-109.0, -0.01, 510.0);
+const DOOR_CENTER_LOCAL: Vec3 = Vec3::new(-109.0, -0.01, 510.0);
 
+/// Resolve a Nivalis-Basin-local Crossing site to world space.
+fn basin_point(areas: &Areas, local: Vec3) -> Vec3 {
+    world_point(areas, AreaId::NivalisBasin, local)
+}
+
+/// World-space center of the closed Crossing gate.
+pub fn gate_center(areas: &Areas) -> Vec3 {
+    basin_point(areas, GATE_CENTER_LOCAL)
+}
+
+/// World-space post where the auditor stands at the inn.
+pub fn inn_auditor_post(areas: &Areas) -> Vec3 {
+    basin_point(areas, INN_AUDITOR_POST_LOCAL)
+}
+
+/// The auditor-room door, holding the world position it was built closed at.
 #[derive(Component)]
-pub(crate) struct AuditorDoor;
+pub(crate) struct AuditorDoor {
+    closed: Vec3,
+}
+
+impl AuditorDoor {
+    pub(crate) fn new(areas: &Areas) -> Self {
+        Self {
+            closed: basin_point(areas, DOOR_CENTER_LOCAL),
+        }
+    }
+
+    pub(crate) fn closed_position(&self) -> Vec3 {
+        self.closed
+    }
+
+    /// The shifted position the door takes while it stands open.
+    pub(crate) fn open_position(&self) -> Vec3 {
+        self.closed + Vec3::X * DOOR_SIZE.x
+    }
+}
 
 #[derive(Component)]
 pub struct InnAuditorStation;
@@ -93,17 +128,19 @@ impl CrossingAssets {
 
 #[derive(Component)]
 pub struct CrossingGate {
+    closed_y: f32,
     elapsed: f32,
 }
 
 impl CrossingGate {
-    pub(crate) fn new(elapsed: f32) -> Self {
+    pub(crate) fn new(closed_y: f32, elapsed: f32) -> Self {
         Self {
+            closed_y,
             elapsed: elapsed.clamp(0.0, GATE_TRAVEL_SECONDS),
         }
     }
 
-    pub(crate) fn elapsed(&self) -> f32 {
+    pub fn elapsed(&self) -> f32 {
         self.elapsed
     }
 
@@ -120,7 +157,7 @@ impl CrossingGate {
 
     fn height(&self) -> f32 {
         let t = self.elapsed / GATE_TRAVEL_SECONDS;
-        GATE_CENTER.y + GATE_LIFT_M * t * t * (3.0 - 2.0 * t)
+        self.closed_y + GATE_LIFT_M * t * t * (3.0 - 2.0 * t)
     }
 }
 
@@ -188,6 +225,7 @@ fn spawn_crossing(
     models: Res<Assets<Gltf>>,
     journal: Res<QuestJournal>,
     live: Res<crate::save::LiveAreaRecords>,
+    areas: Res<Areas>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut commands: Commands,
@@ -203,16 +241,17 @@ fn spawn_crossing(
         &models,
         &crossing.terrain,
         ("Listening Flats", "Listening Flats collision"),
-        Vec3::ZERO,
+        basin_point(&areas, Vec3::ZERO),
     );
 
-    spawn_inn_fixtures(&mut commands, &mut meshes, &mut materials);
-    spawn_ilo_camp_fixtures(&mut commands);
+    spawn_inn_fixtures(&mut commands, &areas, &mut meshes, &mut materials);
+    spawn_ilo_camp_fixtures(&mut commands, &areas);
 
     let model = models
         .get(&crossing.gate)
         .expect("the validated gate model is loaded");
-    let gate = CrossingGate::new(live.crossing_gate_elapsed().unwrap_or_else(|| {
+    let closed = gate_center(&areas);
+    let elapsed = live.crossing_gate_elapsed().unwrap_or_else(|| {
         if journal.defeat_satisfied(
             crate::quest::CONTAIN_THE_HUSHCAPS,
             crate::quest::CONTAIN_THE_HUSHCAPS_DEFEAT_OBJECTIVE,
@@ -221,12 +260,13 @@ fn spawn_crossing(
         } else {
             0.0
         }
-    }));
+    });
+    let gate = CrossingGate::new(closed.y, elapsed);
     commands
         .spawn((
             SessionEntity,
             Name::new(GATE_ENTITY_NAME),
-            Transform::from_translation(GATE_CENTER.with_y(gate.height())),
+            Transform::from_translation(closed.with_y(gate.height())),
             Visibility::default(),
             RigidBody::Kinematic,
             CustomPositionIntegration,
@@ -239,17 +279,6 @@ fn spawn_crossing(
         });
 }
 
-/// The auditor-room door's closed position. World rules reconcile the
-/// door to its desired position; spawns always start here.
-pub(crate) fn auditor_door_closed() -> Vec3 {
-    DOOR_CENTER
-}
-
-/// The shifted position the auditor-room door takes while it stands open.
-pub(crate) fn auditor_door_open() -> Vec3 {
-    DOOR_CENTER + Vec3::X * DOOR_SIZE.x
-}
-
 /// Crossing's own world-rule reconciler for the auditor-room door.
 ///
 /// Runs in the caravan arrival chain after `place_auditor`, the system
@@ -260,7 +289,7 @@ pub(crate) fn sync_auditor_door(
     journal: Res<QuestJournal>,
     rules: Option<Res<WorldRules>>,
     added_doors: Query<(), Added<AuditorDoor>>,
-    mut doors: Query<&mut Transform, With<AuditorDoor>>,
+    mut doors: Query<(&AuditorDoor, &mut Transform)>,
 ) {
     let Some(rules) = rules else {
         return;
@@ -268,35 +297,42 @@ pub(crate) fn sync_auditor_door(
     if !journal.is_changed() && !rules.is_changed() && added_doors.is_empty() {
         return;
     }
-    let desired = match rules.auditor_door_rule() {
-        Some(rule) if crate::quest::predicate::holds(rule.when(), &journal) => auditor_door_open(),
-        _ => auditor_door_closed(),
-    };
-    for mut door in &mut doors {
-        if door.translation != desired {
-            door.translation = desired;
+    let open = rules
+        .auditor_door_rule()
+        .is_some_and(|rule| crate::quest::predicate::holds(rule.when(), &journal));
+    for (door, mut pose) in &mut doors {
+        let desired = if open {
+            door.open_position()
+        } else {
+            door.closed_position()
+        };
+        if pose.translation != desired {
+            pose.translation = desired;
         }
     }
 }
 
 fn spawn_inn_fixtures(
     commands: &mut Commands,
+    areas: &Areas,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
 ) {
     let alloy = materials.add(Color::linear_rgb(0.19, 0.15, 0.12));
     let facing = materials.add(Color::linear_rgb(0.15, 0.22, 0.29));
+    let auditor_door = AuditorDoor::new(areas);
+    let closed = auditor_door.closed_position();
     commands
         .spawn((
             SessionEntity,
-            AuditorDoor,
+            auditor_door,
             Name::new("Auditor room door"),
             RigidBody::Kinematic,
             CustomPositionIntegration,
             Collider::cuboid(DOOR_SIZE.x, DOOR_SIZE.y, DOOR_SIZE.z),
             Mesh3d(meshes.add(Cuboid::from_size(DOOR_SIZE))),
             MeshMaterial3d(alloy),
-            Transform::from_translation(auditor_door_closed()),
+            Transform::from_translation(closed),
         ))
         .with_children(|door| {
             let panel = meshes.add(Cuboid::new(0.96, 2.44, 0.06));
@@ -312,12 +348,12 @@ fn spawn_inn_fixtures(
         SessionEntity,
         InnAuditorStation,
         Name::new("Inn auditor station"),
-        Transform::from_translation(INN_AUDITOR_POST)
+        Transform::from_translation(inn_auditor_post(areas))
             .with_rotation(crate::terrain::ground_heading(Vec3::NEG_Z)),
     ));
 }
 
-fn spawn_ilo_camp_fixtures(commands: &mut Commands) {
+fn spawn_ilo_camp_fixtures(commands: &mut Commands, areas: &Areas) {
     commands.spawn((
         SessionEntity,
         Name::new("Ilo's count book"),
@@ -326,7 +362,7 @@ fn spawn_ilo_camp_fixtures(commands: &mut Commands) {
             label: "Read the count book",
             notice: NoticeId::IloCountBook,
         },
-        Transform::from_translation(ILO_COUNT_BOOK_POS),
+        Transform::from_translation(basin_point(areas, ILO_COUNT_BOOK_LOCAL)),
     ));
 }
 

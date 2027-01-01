@@ -506,14 +506,15 @@ fn run_dialogue_topic(
     })
 }
 
-fn spawn_closed_door(world: &mut World) -> Entity {
-    use crate::crossing::{AuditorDoor, auditor_door_closed};
+fn test_door() -> crate::crossing::AuditorDoor {
+    crate::crossing::AuditorDoor::new(&crate::content::test_areas())
+}
 
+fn spawn_closed_door(world: &mut World) -> Entity {
+    let door = test_door();
+    let closed = door.closed_position();
     world
-        .spawn((
-            AuditorDoor,
-            Transform::from_translation(auditor_door_closed()),
-        ))
+        .spawn((door, Transform::from_translation(closed)))
         .id()
 }
 
@@ -563,13 +564,11 @@ impl StoresQuest {
     }
 
     fn complete(&self, world: &mut World, dialogue: &crate::dialogue::DialogueCatalog, npc: NpcId) {
-        use crate::crossing::{auditor_door_closed, auditor_door_open};
-
         assert_eq!(
             run_dialogue_topic(world, dialogue, npc, "accept_stores").as_deref(),
             Some("accepted")
         );
-        assert_eq!(settle_door(world, self.door), auditor_door_closed());
+        assert_eq!(settle_door(world, self.door), test_door().closed_position());
         assert_eq!(
             run_dialogue_topic(world, dialogue, npc, "report_stores").as_deref(),
             Some("reported")
@@ -582,7 +581,7 @@ impl StoresQuest {
             world.resource_mut::<QuestJournal>().take_completion_xp(),
             reward
         );
-        assert_eq!(settle_door(world, self.door), auditor_door_open());
+        assert_eq!(settle_door(world, self.door), test_door().open_position());
     }
 
     /// Rebuild the journal and the door from the checkpoint, as loading does.
@@ -606,10 +605,7 @@ impl StoresQuest {
         );
         world.entity_mut(self.door).despawn();
         let door = spawn_closed_door(world);
-        assert_eq!(
-            settle_door(world, door),
-            crate::crossing::auditor_door_open()
-        );
+        assert_eq!(settle_door(world, door), test_door().open_position());
     }
 }
 

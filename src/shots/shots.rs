@@ -878,7 +878,7 @@ fn common_room_view(drive: &mut WorldDrive) -> (Vec3, Vec3, f32) {
     *drive.step = ShotStep::SettleCommonRoom(SETTLE_FRAMES);
     (
         Vec3::new(-109.0, 0.5, 506.6),
-        crate::crossing::INN_AUDITOR_POST,
+        crate::crossing::inn_auditor_post(&drive.areas),
         0.12,
     )
 }

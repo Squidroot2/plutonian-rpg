@@ -8,7 +8,7 @@ use crate::headless_harness::{journal_with_cavern_gate_open, step_until};
 use crate::{
     content::NpcId,
     crossing::{
-        COURTYARD_AUDITOR_POST, CrossingGate, GATE_CENTER, GATE_SIZE, VILLAGER_BODY_SIZE,
+        COURTYARD_AUDITOR_POST, CrossingGate, GATE_SIZE, VILLAGER_BODY_SIZE, gate_center,
         village::{self, Homebound},
     },
     dialogue::Speaker,
@@ -109,18 +109,16 @@ fn the_auditor_walks_from_the_overlook_to_the_courtyard() {
 #[test]
 fn a_closed_gate_holds_a_walker_until_it_opens() {
     let mut app = playing_game();
-    let auditor = send_auditor_home(&mut app, Vec3::new(GATE_CENTER.x, 1.0, 34.0));
-    let reached_z = GATE_CENTER.z + GATE_REACHED_M;
+    let gate = gate_center(&crate::content::test_areas());
+    let auditor = send_auditor_home(&mut app, Vec3::new(gate.x, 1.0, 34.0));
+    let reached_z = gate.z + GATE_REACHED_M;
     step_until(&mut app, WALK_BUDGET, |world| {
         position(world, auditor).z < reached_z
     });
     hold(&mut app);
     let held = position(app.world(), auditor);
     assert!(app.world().get::<Homebound>(auditor).is_some());
-    assert!(
-        held.z > GATE_CENTER.z,
-        "walked through the closed gate to {held}"
-    );
+    assert!(held.z > gate.z, "walked through the closed gate to {held}");
 
     open_gate(&mut app);
     finish_walk(&mut app, auditor, "gate");

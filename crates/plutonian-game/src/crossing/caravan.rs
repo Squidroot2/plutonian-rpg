@@ -1,10 +1,11 @@
 //! The two wagon parties share a route and carry their own pose and animation state.
-use super::{CrossingGate, GATE_CENTER, village};
+use super::{CrossingGate, gate_center, inn_auditor_post, village};
 #[cfg(test)]
 use crate::trading::Merchant;
 use crate::{
     appearance::bind_actor_appearance,
     combat::{ActorDefeated, Dead, Health, HitReaction, LootedCorpseFade, RemoveColliderOnDeath},
+    content::Areas,
     content::{ActorCapability, ActorKind, Items, LocationId, NpcId, Npcs, Placements, Shops},
     dialogue::{Dialogue, Speaker},
     enemy::GroundMovement,
@@ -101,11 +102,11 @@ pub(crate) enum AuditorPost {
 }
 
 impl AuditorPost {
-    fn pose(self) -> (Vec3, Vec3) {
+    fn pose(self, areas: &Areas) -> (Vec3, Vec3) {
         match self {
             Self::Offstage => (OFFSTAGE, Vec3::Z),
             Self::Courtyard => (COURTYARD_AUDITOR_POST, COURTYARD_AUDITOR_FACING),
-            Self::Inn => (super::INN_AUDITOR_POST, Vec3::NEG_Z),
+            Self::Inn => (inn_auditor_post(areas), Vec3::NEG_Z),
         }
     }
 }
@@ -143,6 +144,7 @@ pub(super) fn place_auditor(
     mut clock: ResMut<RespawnClock>,
     mut journal: ResMut<QuestJournal>,
     layout: Res<WorldLayout>,
+    areas: Res<Areas>,
     mut auditors: Query<(
         Entity,
         &mut Transform,
@@ -170,7 +172,7 @@ pub(super) fn place_auditor(
         }
     }
     let desired = auditor_post_for(meeting_complete, clock.auditor_meeting_day(), clock.day());
-    let (post, facing) = desired.pose();
+    let (post, facing) = desired.pose(&areas);
     let player = players.iter().next();
     for (
         entity,
@@ -246,6 +248,7 @@ pub(super) fn spawn_auditor(
     (npcs, items, shops): (Res<Npcs>, Res<Items>, Res<Shops>),
     journal: Res<QuestJournal>,
     clock: Res<RespawnClock>,
+    areas: Res<Areas>,
     mut commands: Commands,
 ) {
     if event.area != AreaId::NivalisBasin || *layout != WorldLayout::Campaign {
@@ -261,7 +264,7 @@ pub(super) fn spawn_auditor(
         clock.auditor_meeting_day(),
         clock.day(),
     )
-    .pose();
+    .pose(&areas);
     spawn_stationed_speaker(
         &mut commands,
         &npcs,
@@ -965,6 +968,7 @@ pub(super) fn move_caravan(
     time: Res<Time<Fixed>>,
     spatial: SpatialQuery,
     mut journal: ResMut<QuestJournal>,
+    areas: Res<Areas>,
     mut commands: Commands,
 ) {
     let Ok(mut caravan) = caravan.single_mut() else {
@@ -978,7 +982,11 @@ pub(super) fn move_caravan(
     }
     if caravan.arrival == Arrival::Waiting {
         if player.area != AreaId::NivalisBasin
-            || player_at.translation.xz().distance(GATE_CENTER.xz()) > ARRIVAL_DISTANCE_M
+            || player_at
+                .translation
+                .xz()
+                .distance(gate_center(&areas).xz())
+                > ARRIVAL_DISTANCE_M
         {
             return;
         }

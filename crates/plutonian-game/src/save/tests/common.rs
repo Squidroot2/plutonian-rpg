@@ -1758,8 +1758,13 @@ pub(crate) fn stage_live_people(
         .set_current(19.0);
     let gate = world
         .spawn((
-            crate::crossing::CrossingGate::new(0.0),
-            Transform::from_translation(crate::crossing::GATE_CENTER),
+            crate::crossing::CrossingGate::new(
+                crate::crossing::gate_center(&crate::content::test_areas()).y,
+                0.0,
+            ),
+            Transform::from_translation(
+                crate::crossing::gate_center(&crate::content::test_areas()),
+            ),
         ))
         .id();
     let gate_y = {
@@ -1982,8 +1987,13 @@ pub(crate) fn spawn_live_fresh(world: &mut World, fixture: &LiveFixture) -> Fres
     });
     let gate = world
         .spawn((
-            crate::crossing::CrossingGate::new(0.0),
-            Transform::from_translation(crate::crossing::GATE_CENTER),
+            crate::crossing::CrossingGate::new(
+                crate::crossing::gate_center(&crate::content::test_areas()).y,
+                0.0,
+            ),
+            Transform::from_translation(
+                crate::crossing::gate_center(&crate::content::test_areas()),
+            ),
         ))
         .id();
     let wagons = [0, 1].map(|index| {
