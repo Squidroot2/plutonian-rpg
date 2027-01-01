@@ -147,13 +147,7 @@ pub(super) static DOCUMENTATION: Descriptor = Descriptor {
 pub(super) static ARBITRARY: Descriptor = named(
     "--view",
     ShotSuite::Arbitrary,
-    |app| {
-        legacy::track(app);
-        app.add_systems(
-            PreUpdate,
-            arbitrary::drive.in_set(DriverSystems::PlayingInput),
-        );
-    },
+    arbitrary::install,
     arbitrary::VIEW_USAGE,
 );
 
@@ -162,10 +156,7 @@ pub(super) static NAMED: &[Descriptor] = &[
     named(
         "--map",
         ShotSuite::Map,
-        |app| {
-            legacy::track(app);
-            app.add_systems(PreUpdate, map::drive.in_set(DriverSystems::PlayingInput));
-        },
+        map::install,
         "Capture only the Map tab: map-fresh.png, map-partly-explored.png, map-partly-explored-compact.png, map-two-sheets.png, map-two-sheets-compact.png, map-neighbor-sheet.png, map-neighbor-sheet-compact.png, map-relay-loaded.png, map-relay-loaded-compact.png.",
     )
     .launched(Launch {
