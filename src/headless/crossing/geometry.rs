@@ -177,6 +177,7 @@ pub(super) fn check_village_rooms(
 
 pub(super) fn check_rim(
     locations: Res<Locations>,
+    areas: Res<crate::content::Areas>,
     spatial: SpatialQuery,
     names: Query<&Name>,
     parents: Query<&ChildOf>,
@@ -188,9 +189,7 @@ pub(super) fn check_rim(
         .landmarks
         .iter()
         .find(|mark| mark.id == ContentId::new("listening_flats_escarpment"))
-        .expect("mapped Listening Flats rim")
-        .kind
-        .points();
+        .expect("mapped Listening Flats rim");
     let terrain_filter = |meshes: &[&str]| {
         SpatialQueryFilter::from_excluded_entities(colliders.iter().filter(|entity| {
             !std::iter::once(*entity)
@@ -207,21 +206,27 @@ pub(super) fn check_rim(
         &terrain_filter(&["Flats solid Roadside ridge", "Flats solid Overlook spur"]),
     );
     let filter = terrain_filter(&["Perimeter solid Listening Flats cliffs"]);
-    for [a, b] in rim.array_windows::<2>() {
-        let (a, b) = (Vec3::from(*a).xz(), Vec3::from(*b).xz());
-        let edge = b - a;
-        let outward = Dir3::new(Vec3::new(edge.y, 0.0, -edge.x)).expect("distinct rim corners");
-        for point in segment_samples(a, b, 1.0) {
-            for y in [-0.45, 2.1, 7.1] {
-                assert_blocked(
-                    &spatial,
-                    *capsule,
-                    &filter,
-                    Vec3::new(point.x, y, point.y),
-                    outward,
-                );
+    let mut previous = None;
+    for (index, point) in rim.points_world(&areas).enumerate() {
+        let point =
+            point.unwrap_or_else(|error| panic!("Listening Flats rim vertex {index}: {error}"));
+        if let Some(previous) = previous {
+            let (a, b) = (Vec3::from(previous).xz(), Vec3::from(point).xz());
+            let edge = b - a;
+            let outward = Dir3::new(Vec3::new(edge.y, 0.0, -edge.x)).expect("distinct rim corners");
+            for point in segment_samples(a, b, 1.0) {
+                for y in [-0.45, 2.1, 7.1] {
+                    assert_blocked(
+                        &spatial,
+                        *capsule,
+                        &filter,
+                        Vec3::new(point.x, y, point.y),
+                        outward,
+                    );
+                }
             }
         }
+        previous = Some(point);
     }
 }
 
