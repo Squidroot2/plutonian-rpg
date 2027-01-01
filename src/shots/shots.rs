@@ -1,14 +1,13 @@
 use super::{
     COURTYARD_LOOK_TARGET, COURTYARD_SPOT, NEMI_APPROACH_SPOT, OutputDir, arbitrary, bombs,
-    capture_to, cast, checkpoint,
-    cli::{self, ShotOptions},
-    crafting, creation, dialogue, fail, inn_cellar, map, orbit, outdoor_area, place_player,
-    power_cavern, quest_hud, relay, roster, settings, sleep_allocation, tent_bed_anchor, worm_nest,
+    capture_to, cast, crafting, creation, dialogue, fail, inn_cellar, map, orbit, outdoor_area,
+    place_player, power_cavern, quest_hud, relay, roster, settings, sleep_allocation,
+    tent_bed_anchor, worm_nest,
 };
 use crate::world::WorldSite;
 
 use crate::{
-    CombatAudio, GameState, add_desktop_rendering, add_game_plugins,
+    GameState,
     camera::{FollowCamera, Orbit},
     cave::CHAMBER_FLOOR_Y,
     content::{BackgroundId, Backgrounds, Locations},
@@ -17,10 +16,9 @@ use crate::{
     loading::LoadStatus,
     player::{Dodge, Player},
     player_menu::{MenuTab, PlayerMenu},
-    save::{SavePlugin, SaveSlot},
-    smoke::{SmokeInputPlugin, inventory::click},
+    smoke::inventory::click,
     ui::title::{
-        TitleBackdrop, TitleInput,
+        TitleBackdrop,
         profession::{ProfessionIllustration, ProfessionPicker},
     },
     world::{AreaId, SmokeRun, WorldLayout},
@@ -30,24 +28,14 @@ use bevy::{
     app::AppExit,
     ecs::system::SystemParam,
     input::{
-        ButtonState, InputSystems,
+        ButtonState,
         keyboard::{Key, KeyboardInput},
     },
     prelude::*,
-    render::{RenderPlugin, view::screenshot::Screenshot},
-    time::TimeUpdateStrategy,
-    window::{WindowMode, WindowResizeConstraints},
-    winit::WinitSettings,
+    render::view::screenshot::Screenshot,
 };
-use std::{
-    ffi::OsString,
-    fs,
-    path::PathBuf,
-    time::{Duration, Instant},
-};
+use std::time::Duration;
 
-const SHOT_WIDTH: u32 = 1280;
-const SHOT_HEIGHT: u32 = 800;
 pub(super) const FRAME_STEP: Duration = Duration::from_millis(20);
 const TITLE_SETTLE_DELAY: Duration = Duration::from_millis(250);
 pub(super) const SETTLE_FRAMES: u8 = 4;
@@ -146,217 +134,14 @@ pub(super) enum ShotStep {
     Arbitrary(arbitrary::Step),
 }
 
-/// Capture scripted desktop screenshots for documentation and README assets.
-pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> {
-    let Some(ShotOptions {
-        out_dir,
-        suite,
-        views,
-        save,
-    }) = cli::parse_args(args)?
-    else {
-        println!("{}", cli::usage());
-        return Ok(AppExit::Success);
-    };
-    let suite = suite.key;
-    fs::create_dir_all(&out_dir)
-        .map_err(|error| format!("Could not create {}: {error}", out_dir.display()))?;
-    println!("Resolution: {SHOT_WIDTH}x{SHOT_HEIGHT}");
-
-    let uncapped = views.iter().any(|view| view.measure_frames > 0);
-    let mut app = App::new();
-    add_desktop_rendering(
-        &mut app,
-        capture_window(suite, uncapped),
-        RenderPlugin {
-            synchronous_pipeline_compilation: true,
-            ..default()
-        },
-    );
-    app.insert_state(GameState::Boot);
-    add_game_plugins(
-        &mut app,
-        SavePlugin {
-            smoke: true,
-            directory: None,
-        },
-        crate::ui::settings::SettingsPlugin::load(true, None, false, None),
-        CombatAudio::Enabled,
-    );
-    // Shots runs load an isolated config like smoke runs, so a saved
-    // directional shadow quality never reaches them; the environment
-    // variable selects the preset instead (see profiling.md).
-    if let Some(quality) = crate::smoke::directional_shadows_env_override() {
-        info!(
-            "SHOTS: directional shadows = {} (PLUTONIAN_DIRECTIONAL_SHADOWS)",
-            quality.config_value()
-        );
-        app.insert_resource(crate::world::DirectionalShadowPreference(quality));
-    }
-    // The quest HUD capture needs the FPS counter visible top-right,
-    // so it is the one suite that does not hide it.
-    if suite != ShotSuite::Documentation && suite != ShotSuite::QuestHud {
-        crate::ui::settings::hide_fps_for_capture(&mut app);
-    }
-    if matches!(suite, ShotSuite::Cast | ShotSuite::Bombs) || uncapped {
-        app.insert_resource(WinitSettings::continuous());
-    }
-    if suite == ShotSuite::Crafting {
-        app.add_systems(
-            PreUpdate,
-            crafting::drive
-                .after(InputSystems)
-                .before(crate::pause::PauseInputSystems),
-        );
-    }
-    if suite == ShotSuite::SleepAllocation {
-        app.add_systems(
-            PreUpdate,
-            sleep_allocation::drive
-                .after(InputSystems)
-                .before(crate::pause::PauseInputSystems),
-        );
-    }
-    if suite == ShotSuite::Orbit {
-        app.add_systems(
-            PreUpdate,
-            orbit::drive
-                .after(InputSystems)
-                .before(crate::pause::PauseInputSystems),
-        );
-    }
-    let _checkpoint = stage_checkpoint(&mut app, suite, save)?;
-    app.add_plugins(SmokeInputPlugin)
-        .insert_resource(OutputDir(out_dir))
-        .insert_resource(arbitrary::ArbitraryViews(views))
-        .insert_resource(suite)
-        .insert_resource(SmokeRun(Instant::now()))
-        .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME_STEP))
-        .init_resource::<ShotStep>()
-        .add_systems(Update, watchdog)
-        .add_systems(
-            PreUpdate,
-            drive_title
-                .after(InputSystems)
-                .before(TitleInput)
-                .run_if(not(resource_exists::<checkpoint::StartFromCheckpoint>))
-                .run_if(in_state(GameState::Title)),
-        )
-        .add_systems(
-            PreUpdate,
-            creation::drive
-                .after(drive_title)
-                .before(TitleInput)
-                .run_if(in_state(GameState::Title)),
-        )
-        .add_systems(
-            PreUpdate,
-            settings::drive
-                .after(InputSystems)
-                .before(TitleInput)
-                .run_if(resource_equals(ShotSuite::Settings))
-                .run_if(in_state(GameState::Title)),
-        )
-        .add_systems(
-            PreUpdate,
-            (
-                drive_world.run_if(resource_equals(ShotSuite::Documentation)),
-                map::drive.run_if(resource_equals(ShotSuite::Map)),
-                cast::drive_input.run_if(resource_equals(ShotSuite::Cast)),
-                bombs::drive_input.run_if(resource_equals(ShotSuite::Bombs)),
-                worm_nest::drive.run_if(resource_equals(ShotSuite::WormNest)),
-                inn_cellar::drive.run_if(resource_equals(ShotSuite::InnCellar)),
-                outdoor_area::drive.run_if(
-                    resource_equals(ShotSuite::ClaraAbbey)
-                        .or_else(resource_equals(ShotSuite::TrapperRidge)),
-                ),
-                relay::drive.run_if(resource_equals(ShotSuite::Relay)),
-                power_cavern::drive.run_if(resource_equals(ShotSuite::PowerCavern)),
-                roster::drive.run_if(|suite: Res<ShotSuite>| {
-                    matches!(
-                        *suite,
-                        ShotSuite::Roster | ShotSuite::Outfits | ShotSuite::Swatches
-                    )
-                }),
-                quest_hud::drive.run_if(resource_equals(ShotSuite::QuestHud)),
-                dialogue::drive.run_if(resource_equals(ShotSuite::Dialogue)),
-                arbitrary::drive.run_if(resource_equals(ShotSuite::Arbitrary)),
-            )
-                .after(InputSystems)
-                .before(crate::player::input)
-                .before(crate::pause::PauseInputSystems)
-                .run_if(in_state(GameState::Playing)),
-        )
-        .add_systems(
-            PostUpdate,
-            (
-                cast::drive_captures.run_if(resource_equals(ShotSuite::Cast)),
-                bombs::drive_captures.run_if(resource_equals(ShotSuite::Bombs)),
-            )
-                .run_if(in_state(GameState::Playing)),
-        );
-
-    Ok(app.run())
-}
-
-/// The fixed-size window every suite captures.
-fn capture_window(suite: ShotSuite, uncapped: bool) -> Window {
-    Window {
-        title: "The Plutonian — Shots".into(),
-        resolution: (SHOT_WIDTH, SHOT_HEIGHT).into(),
-        mode: WindowMode::Windowed,
-        present_mode: if uncapped {
-            bevy::window::PresentMode::AutoNoVsync
-        } else {
-            bevy::window::PresentMode::AutoVsync
-        },
-        resizable: false,
-        // Only the creation suite changes the window's shape.
-        resize_constraints: if suite == ShotSuite::Creation {
-            WindowResizeConstraints::default()
-        } else {
-            WindowResizeConstraints {
-                min_width: 1280.0,
-                min_height: 800.0,
-                max_width: 1280.0,
-                max_height: 800.0,
-            }
-        },
-        ..default()
-    }
-}
-
-/// Stages the fixture a run loads, and arranges for a `--view` run to start from it.
-fn stage_checkpoint(
-    app: &mut App,
-    suite: ShotSuite,
-    save: Option<PathBuf>,
-) -> Result<Option<checkpoint::CheckpointFile>, String> {
-    let fixture = match suite {
-        ShotSuite::Map => Some(map::relay_fixture()),
-        _ => save.clone(),
-    };
-    let staged = fixture
-        .map(|fixture| checkpoint::stage(app.world().resource::<SaveSlot>(), &fixture))
-        .transpose()?;
-    if let Some(save) = save {
-        app.insert_resource(checkpoint::StartFromCheckpoint(save))
-            .add_systems(
-                PreUpdate,
-                checkpoint::load_from_title.run_if(in_state(GameState::Title)),
-            );
-    }
-    Ok(staged)
-}
-
 #[derive(SystemParam)]
-struct TitleImages<'w, 's> {
+pub(super) struct TitleImages<'w, 's> {
     backdrop: Query<'w, 's, &'static ImageNode, With<TitleBackdrop>>,
     illustrations: Query<'w, 's, &'static ImageNode, With<ProfessionIllustration>>,
     assets: Res<'w, Assets<Image>>,
 }
 
-fn drive_title(
+pub(super) fn drive_title(
     images: TitleImages,
     captures: Query<(), With<Screenshot>>,
     time: Res<Time>,
@@ -510,7 +295,7 @@ fn select_mystic(
 }
 
 #[derive(SystemParam)]
-struct WorldDrive<'w, 's> {
+pub(super) struct WorldDrive<'w, 's> {
     out_dir: Res<'w, OutputDir>,
     step: ResMut<'w, ShotStep>,
     orbit: ResMut<'w, Orbit>,
@@ -542,7 +327,7 @@ struct WorldDrive<'w, 's> {
     exit: MessageWriter<'w, AppExit>,
 }
 
-fn drive_world(mut drive: WorldDrive) {
+pub(super) fn drive_world(mut drive: WorldDrive) {
     let Ok((player_entity, mut transform, mut player, mut dodge)) = drive.player.single_mut()
     else {
         return;
@@ -941,7 +726,7 @@ fn drive_ui_steps(drive: &mut WorldDrive) {
     }
 }
 
-fn watchdog(
+pub(super) fn watchdog(
     run: Res<SmokeRun>,
     state: Res<State<GameState>>,
     status: Res<LoadStatus>,
