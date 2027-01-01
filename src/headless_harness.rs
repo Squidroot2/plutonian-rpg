@@ -277,28 +277,8 @@ pub(crate) fn place_player(app: &mut App, point: Vec3) {
     app.update();
 }
 
-/// The inn cellar hatch anchor in world space, resolved live from the
-/// `inn_cellar_entrance` mouth in Nivalis Basin.
-#[cfg(test)]
-pub(crate) fn inn_cellar_hatch_anchor(areas: &crate::content::Areas) -> Vec3 {
-    areas
-        .transition_ends_in(AreaId::NivalisBasin)
-        .find(|(end, _)| end.portal.as_str() == "inn_cellar_entrance")
-        .map(|(_, anchor)| Vec3::from_array(anchor))
-        .unwrap_or_else(|| panic!("the Basin must have an inn_cellar_entrance mouth"))
-}
-
-/// The downward probe origin for the return from the inn cellar to
-/// Nivalis Basin, resolved live from the cellar exit route. The probe
-/// starts above the storeroom floor; it is not itself a floor position.
-pub(crate) fn inn_cellar_return_probe(areas: &crate::content::Areas) -> Vec3 {
-    areas
-        .transition_from(AreaId::InnCellar, "inn_cellar_exit")
-        .map(|route| Vec3::from_array(route.landing_world))
-        .unwrap_or_else(|| panic!("the inn cellar exit must resolve a return route"))
-}
-
-/// The walkable storeroom floor below [`inn_cellar_return_probe`]:
+/// The walkable storeroom floor below
+/// [`crate::crossing::inn_cellar_return_probe`]:
 /// the ground the probe lands on, before any player or camera offset.
 pub(crate) fn inn_cellar_return_floor(app: &mut App) -> Vec3 {
     use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
@@ -306,7 +286,8 @@ pub(crate) fn inn_cellar_return_floor(app: &mut App) -> Vec3 {
 
     const RETURN_PROBE_RANGE_M: f32 = 4.0;
 
-    let probe = inn_cellar_return_probe(app.world().resource::<crate::content::Areas>());
+    let probe =
+        crate::crossing::inn_cellar_return_probe(app.world().resource::<crate::content::Areas>());
     app.world_mut()
         .run_system_once(
             move |spatial: SpatialQuery, player: Single<Entity, With<Player>>| {
