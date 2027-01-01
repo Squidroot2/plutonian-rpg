@@ -70,8 +70,8 @@ with `AreaId` constants the catalog must supply.
    Locations, Landmarks and Regions in `data/locations/catalog.location.ron`,
    placements in `data/world/catalog.placement.ron`,
    and NPC homes in `data/npcs/catalog.npc.ron`.
-   Regions, guard posts, NPC placements and NPC homes use world-space positions;
-   pickups, encounters, Sawjaw chambers, Location discovery centers,
+   Regions, NPC placements and NPC homes use world-space positions;
+   pickups, encounters, guard posts, Sawjaw chambers, Location discovery centers,
    Landmark geometry, and Area fixture records use local metres and
    add the Area's `origin`.
    See [placing content](world-placements.md) for the coordinate distinction.

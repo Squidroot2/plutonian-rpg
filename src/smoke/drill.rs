@@ -760,7 +760,7 @@ fn talk_stand_point(ctx: &DrillContext, who: TalkWho) -> Vec2 {
     match who {
         TalkWho::NemiHelp => ctx.nemi.translation.xz() + Vec2::new(0.0, 1.6),
         TalkWho::OrrenAccept | TalkWho::OrrenReport => {
-            guard_home(ctx.placements.guard_post(GuardPost::East))
+            guard_home(&ctx.areas, ctx.placements.guard_post(GuardPost::East))
                 .translation
                 .xz()
                 + Vec2::new(1.2, 0.0)

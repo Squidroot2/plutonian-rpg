@@ -1171,8 +1171,8 @@ pub(crate) fn worm_nest_renewal_placements() -> Placements {
                 (id: "nest_consequential", enemy: "relay_roach", area: "worm_nest", position_local: (-16.0, 0.0, -58.5), yaw_degrees: 0.0, consequential: true),
             ],
             guard_posts: [
-                (id: "guard_west", npc: "sella", position: (-4.22, 0.0, -8.77), facing_xz: (1.0, 0.30), interaction_height_m: 0.35, consequential: true),
-                (id: "guard_east", npc: "orren", position: (-4.22, 0.0, -11.23), facing_xz: (1.0, 0.30), interaction_height_m: 0.35, consequential: true),
+                (id: "guard_west", npc: "sella", position_local: (-4.22, 0.0, -8.77), facing_xz: (1.0, 0.30), interaction_height_m: 0.35, consequential: true),
+                (id: "guard_east", npc: "orren", position_local: (-4.22, 0.0, -11.23), facing_xz: (1.0, 0.30), interaction_height_m: 0.35, consequential: true),
             ],
         )"#,
     )
@@ -1277,7 +1277,7 @@ pub(crate) fn reload_with_placements(
             crate::world::SessionEntity,
             EncounterId::Guard(entry.post()),
             entry.class(),
-            guard_home(entry),
+            guard_home(&crate::content::test_areas(), entry),
             Health::new(140.0),
             CorpseLoot::new(ItemKind::Scrap, AreaId::NivalisBasin),
             ExperienceReward::new(10),
@@ -1668,7 +1668,10 @@ pub(crate) fn stage_live_people(
     crate::crossing::village::SavedHomebound,
 ) {
     use crate::combat::HealthRecovery;
-    let guard_home = guard_home(placements.guard_post(GuardPost::West));
+    let guard_home = guard_home(
+        &crate::content::test_areas(),
+        placements.guard_post(GuardPost::West),
+    );
     let guard_pose = guard_home.translation + Vec3::X * 2.0;
     let guard = world
         .spawn((
@@ -1857,7 +1860,10 @@ pub(crate) fn stage_live_originals(world: &mut World) -> LiveFixture {
         player,
         worm_home,
         moth_home,
-        guard_home: guard_home(placements.guard_post(GuardPost::West)),
+        guard_home: guard_home(
+            &crate::content::test_areas(),
+            placements.guard_post(GuardPost::West),
+        ),
         nemi_pose,
         isera_pose,
         vey_pose,

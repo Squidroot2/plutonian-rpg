@@ -1751,7 +1751,10 @@ fn assert_restored_encounters(world: &mut World) {
     );
     let placements = world.resource::<Placements>();
     for (_, post, pose, is_full) in &guards {
-        let home = guard_home(placements.guard_post(*post));
+        let home = guard_home(
+            world.resource::<plutonian_game::content::Areas>(),
+            placements.guard_post(*post),
+        );
         assert!(*is_full, "restored guard must be at full health");
         assert!(pose.translation.xz().distance(home.translation.xz()) < 0.05);
         assert!(

@@ -9,8 +9,8 @@ use crate::{
         RemoveColliderOnDeath,
     },
     content::{
-        ActorCapability, ActorKind, Enemies, EnemyArchetype, GuardPostPlacement, Items, Npcs,
-        Placements, guard_role,
+        ActorCapability, ActorKind, Areas, Enemies, EnemyArchetype, GuardPostPlacement, Items,
+        Npcs, Placements, guard_role, world_point,
     },
     dialogue::{Dialogue, Speaker},
     enemy::{self, Enemy, GroundMovement},
@@ -34,26 +34,34 @@ use avian3d::prelude::*;
 use bevy::{gltf::Gltf, prelude::*};
 use strum::VariantArray;
 
-const OUTPOST_CENTER_XZ: Vec2 = Vec2::ZERO;
+/// Metres relative to the Nivalis Basin's origin.
+const OUTPOST_CENTER_LOCAL_XZ: Vec2 = Vec2::ZERO;
 const OUTPOST_RADIUS_M: f32 = 12.0;
 const HOME_STOP_DISTANCE_M: f32 = 0.2;
 
 pub use plutonian_content::GuardPost;
 
 /// Where a post's guard stands and faces.
-pub fn guard_home(post: &GuardPostPlacement) -> Transform {
+pub fn guard_home(areas: &Areas, post: &GuardPostPlacement) -> Transform {
     let [x, z] = post.facing_xz;
-    Transform::from_translation(post.position.into())
-        .with_rotation(ground_heading(Vec3::new(x, 0.0, z)))
+    let position = world_point(areas, GuardPostPlacement::AREA, post.position_local.into());
+    Transform::from_translation(position).with_rotation(ground_heading(Vec3::new(x, 0.0, z)))
 }
 
 /// The outpost's guards and residents answer one alarm.
 pub use plutonian_content::OUTPOST_GROUP;
 
-/// Whether the outpost's guards defend the ground at `target`.
-pub(crate) fn outpost_defends(hostility: &Hostility, target: Vec3) -> bool {
+/// Whether the outpost's guards defend the ground at the world point `target`.
+pub(crate) fn outpost_defends(areas: &Areas, hostility: &Hostility, target: Vec3) -> bool {
     hostility.is_hostile(OUTPOST_GROUP)
-        && target.xz().distance_squared(OUTPOST_CENTER_XZ) <= OUTPOST_RADIUS_M * OUTPOST_RADIUS_M
+        && areas
+            .world_to_local(GuardPostPlacement::AREA, target.to_array())
+            .is_ok_and(|local| {
+                Vec3::from_array(local)
+                    .xz()
+                    .distance_squared(OUTPOST_CENTER_LOCAL_XZ)
+                    <= OUTPOST_RADIUS_M * OUTPOST_RADIUS_M
+            })
 }
 
 pub struct GuardPlugin;
@@ -125,6 +133,7 @@ fn spawn_guards(
     mut commands: Commands,
     layout: Res<WorldLayout>,
     placements: Res<Placements>,
+    areas: Res<Areas>,
     assets: Res<GameAssets>,
     models: Res<Assets<Gltf>>,
     enemies: Res<Enemies>,
@@ -138,6 +147,7 @@ fn spawn_guards(
         spawn_guard_post(
             &mut commands,
             entry,
+            guard_home(&areas, entry),
             &assets,
             &models,
             &enemies,
@@ -150,7 +160,8 @@ fn spawn_guards(
 /// Spawn one authored guard post.
 fn spawn_guard_post(
     commands: &mut Commands,
-    entry: &crate::content::GuardPostPlacement,
+    entry: &GuardPostPlacement,
+    home: Transform,
     assets: &GameAssets,
     models: &Assets<Gltf>,
     enemies: &Enemies,
@@ -196,7 +207,7 @@ fn spawn_guard_post(
             Collider::capsule(PLUTONIAN_COLLIDER_RADIUS_M, PLAYER_COLLIDER_LENGTH),
             RigidBody::Kinematic,
             CustomPositionIntegration,
-            guard_home(entry),
+            home,
             Visibility::default(),
         ),
         (
@@ -247,6 +258,7 @@ fn plan_guard_actions(
     time: Res<Time<Fixed>>,
     items: Res<Items>,
     placements: Res<Placements>,
+    areas: Res<Areas>,
     hostility: Res<Hostility>,
     spatial: SpatialQuery,
     mut queue: ResMut<PathQueue>,
@@ -291,14 +303,14 @@ fn plan_guard_actions(
         movement.speed =
             limits.ground_speed(bag.carried_weight_hg(equipment, &items), action.chase_speed);
         action.strike.ready = None;
-        if !outpost_defends(&hostility, target.translation) {
+        if !outpost_defends(&areas, &hostility, target.translation) {
             if action.chasing {
                 action.chasing = false;
                 if let Some(path) = path.as_deref_mut() {
                     path.clear();
                 }
             }
-            let home = guard_home(placements.guard_post(*post));
+            let home = guard_home(&areas, placements.guard_post(*post));
             if pose.translation.xz().distance(home.translation.xz()) > HOME_STOP_DISTANCE_M {
                 // Posts are authored on the floor, a ground offset below the guard's origin.
                 movement.homeward = Some(home.translation + Vec3::Y * PLAYER_GROUND_OFFSET);
@@ -438,6 +450,7 @@ fn strike(
     dialogue: Res<Dialogue>,
     time: Res<Time>,
     spatial: SpatialQuery,
+    areas: Res<Areas>,
     player: Query<(Entity, &Transform), (With<Player>, Without<Dead>)>,
     mut guards: Query<
         (
@@ -453,10 +466,9 @@ fn strike(
     >,
     mut hits: MessageWriter<Hit>,
 ) {
-    let target = player
-        .single()
-        .ok()
-        .filter(|(_, pose)| !dialogue.is_open() && outpost_defends(&hostility, pose.translation));
+    let target = player.single().ok().filter(|(_, pose)| {
+        !dialogue.is_open() && outpost_defends(&areas, &hostility, pose.translation)
+    });
     for (entity, pose, equipment, melee, ranks, mut action, mut attack) in &mut guards {
         let Some((player, _)) = target else {
             attack.cancel();
@@ -510,6 +522,7 @@ mod tests {
     use super::*;
     use crate::{
         combat::{CombatPlugin, Dead, Health, Hit},
+        content::test_areas,
         dialogue::Dialogue,
         hostility::HostilityPlugin,
         quest::FactId,
@@ -637,7 +650,7 @@ mod tests {
     #[test]
     fn a_guard_walks_round_a_wall_to_its_post_and_can_engage_again() {
         use crate::{
-            content::test_placements,
+            content::{shift_area_origin, test_placements},
             enemy::{
                 ReturnPath,
                 returning_tests::{
@@ -648,16 +661,18 @@ mod tests {
             test_app::step_until,
         };
 
-        let home = guard_home(
-            test_placements()
-                .guard_posts()
-                .find(|entry| entry.post() == GuardPost::West)
-                .expect("the west post"),
-        )
-        .translation;
+        // A moved Basin: the walk must end at the translated post.
+        let mut areas = test_areas();
+        shift_area_origin(
+            &mut areas,
+            AreaId::NivalisBasin,
+            Vec3::new(30.0, 2.0, -20.0),
+        );
+        let home = guard_home(&areas, test_placements().guard_post(GuardPost::West)).translation;
         let origin = home + Vec3::Y * PLAYER_GROUND_OFFSET;
         let mut app = walled_app(home + Vec3::Z * FROM_WALL_M, |app| {
             app.add_plugins((GuardPlugin, HostilityPlugin))
+                .insert_resource(areas)
                 .insert_resource(test_placements().clone())
                 .insert_resource(crate::content::test_npcs());
         });
@@ -700,6 +715,11 @@ mod tests {
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Playing);
         app.update();
+        assert_eq!(
+            flat_distance(&app, guard, origin + Vec3::Z * 2.0 * FROM_WALL_M),
+            0.0,
+            "a displaced pose is walked back from, not moved"
+        );
         app.update();
         assert!(following(app.world(), guard), "takes a path");
         step_until(&mut app, RETURN_BUDGET, |world| {
@@ -755,7 +775,8 @@ mod tests {
             HostilityPlugin,
         ))
         .insert_state(GameState::Playing)
-        .init_resource::<Dialogue>();
+        .init_resource::<Dialogue>()
+        .insert_resource(test_areas());
         let world = app.world_mut();
         let player = world.spawn((Player::default(), Transform::default())).id();
         let stranger = world.spawn_empty().id();
@@ -898,26 +919,50 @@ mod tests {
 
     #[test]
     fn the_alarm_survives_leaving_the_outpost_and_applies_again_on_return() {
+        let areas = test_areas();
         let mut hostility = Hostility::default();
-        let center = Vec3::new(OUTPOST_CENTER_XZ.x, 0.0, OUTPOST_CENTER_XZ.y);
-        assert!(!outpost_defends(&hostility, center));
+        let center = outpost_center(&areas);
+        assert!(!outpost_defends(&areas, &hostility, center));
         hostility.raise(OUTPOST_GROUP);
         for entry in crate::content::test_placements().guard_posts() {
-            assert!(outpost_defends(&hostility, guard_home(entry).translation));
+            assert!(outpost_defends(
+                &areas,
+                &hostility,
+                guard_home(&areas, entry).translation
+            ));
         }
-        let keeper = WorldLayout::Campaign.spawn_point(
-            &crate::content::test_areas(),
-            crate::world::WorldSite::Keeper,
-        );
-        assert!(outpost_defends(&hostility, keeper));
-        assert!(outpost_defends(
-            &hostility,
-            center + Vec3::X * OUTPOST_RADIUS_M
-        ));
-        assert!(!outpost_defends(
-            &hostility,
-            center + Vec3::X * (OUTPOST_RADIUS_M + 0.1)
-        ));
-        assert!(outpost_defends(&hostility, center));
+        let keeper = WorldLayout::Campaign.spawn_point(&areas, crate::world::WorldSite::Keeper);
+        assert!(outpost_defends(&areas, &hostility, keeper));
+        assert!(outpost_defends(&areas, &hostility, center));
+    }
+
+    #[test]
+    fn a_moved_basin_carries_the_posts_and_their_defense_circle_together() {
+        let authored = test_areas();
+        let mut shifted = test_areas();
+        let delta = Vec3::new(40.0, 3.0, -25.0);
+        crate::content::shift_area_origin(&mut shifted, AreaId::NivalisBasin, delta);
+        for entry in crate::content::test_placements().guard_posts() {
+            let moved =
+                guard_home(&shifted, entry).translation - guard_home(&authored, entry).translation;
+            assert!(moved.abs_diff_eq(delta, 1e-4), "{moved}");
+        }
+
+        let peaceful = Hostility::default();
+        let mut hostile = Hostility::default();
+        hostile.raise(OUTPOST_GROUP);
+        for areas in [&authored, &shifted] {
+            let center = outpost_center(areas);
+            let inside = center + Vec3::X * (OUTPOST_RADIUS_M - 0.1);
+            let outside = center + Vec3::X * (OUTPOST_RADIUS_M + 0.1);
+            assert!(outpost_defends(areas, &hostile, inside));
+            assert!(!outpost_defends(areas, &hostile, outside));
+            assert!(!outpost_defends(areas, &peaceful, inside));
+        }
+    }
+
+    fn outpost_center(areas: &Areas) -> Vec3 {
+        let local = Vec3::new(OUTPOST_CENTER_LOCAL_XZ.x, 0.0, OUTPOST_CENTER_LOCAL_XZ.y);
+        world_point(areas, AreaId::NivalisBasin, local)
     }
 }

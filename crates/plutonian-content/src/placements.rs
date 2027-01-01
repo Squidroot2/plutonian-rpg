@@ -245,7 +245,8 @@ impl PlacedEncounter {
 pub struct GuardPostPlacement {
     pub id: ContentId,
     pub npc: NpcId,
-    pub position: [f32; 3],
+    /// Metres relative to the Nivalis Basin's origin.
+    pub position_local: [f32; 3],
     pub facing_xz: [f32; 2],
     pub interaction_height_m: f32,
     #[serde(default)]
@@ -253,6 +254,14 @@ pub struct GuardPostPlacement {
 }
 
 impl GuardPostPlacement {
+    /// The Area every guard post stands in.
+    pub const AREA: AreaId = AreaId::NivalisBasin;
+
+    /// The authored position translated into world space.
+    pub fn position_world(&self, areas: &Areas) -> Result<[f32; 3], String> {
+        areas.local_to_world(Self::AREA, self.position_local)
+    }
+
     pub fn post(&self) -> GuardPost {
         GuardPost::from_key(self.id).expect("guard post ID must be validated at boot")
     }
@@ -446,6 +455,11 @@ impl Placements {
             entry
                 .position_world(areas)
                 .map_err(|error| format!("Encounter {} field position_local: {error}", entry.id))?;
+        }
+        for entry in &self.guard_posts {
+            entry.position_world(areas).map_err(|error| {
+                format!("Guard post {} field position_local: {error}", entry.id)
+            })?;
         }
         for entry in &self.npc_placements {
             areas.require(
@@ -652,7 +666,7 @@ impl Placements {
             if !guards.insert(npc) {
                 return Err(format!("Guard post {id} repeats guard assignment {npc}"));
             }
-            if !all_finite(&entry.position)
+            if !all_finite(&entry.position_local)
                 || !is_facing(entry.facing_xz)
                 || !entry.interaction_height_m.is_finite()
             {

@@ -33,9 +33,9 @@ const PLACED_CONTENT: &str = r#"
             position_local: (9.0, 2.0, 110.0), consequential: true),
     ],
     guard_posts: [
-        (id: "guard_west", npc: "sella", position: (-4.0, 0.0, -8.0),
+        (id: "guard_west", npc: "sella", position_local: (-4.0, 0.0, -8.0),
             facing_xz: (1.0, 0.0), interaction_height_m: 0.4, consequential: true),
-        (id: "guard_east", npc: "orren", position: (-4.0, 0.0, -11.0),
+        (id: "guard_east", npc: "orren", position_local: (-4.0, 0.0, -11.0),
             facing_xz: (1.0, 0.0), interaction_height_m: 0.4, consequential: true),
     ],
     npc_placements: [
