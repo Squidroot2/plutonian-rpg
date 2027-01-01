@@ -217,19 +217,13 @@ pub(super) static NAMED: &[Descriptor] = &[
     named(
         "--relay",
         ShotSuite::Relay,
-        |app| {
-            legacy::track(app);
-            app.add_systems(PreUpdate, relay::drive.in_set(DriverSystems::PlayingInput));
-        },
+        relay::install,
         "Capture the Old Relay vestibule, maintenance wing, and archive.",
     ),
     named(
         "--power-cavern",
         ShotSuite::PowerCavern,
-        |app| {
-            legacy::track(app);
-            app.add_systems(PreUpdate, power_cavern::drive.in_set(DriverSystems::PlayingInput));
-        },
+        power_cavern::install,
         "Capture the power-core cavern entrance and plinth under game lighting.",
     ),
     named(

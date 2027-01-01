@@ -5,7 +5,7 @@
 //! starts from `WaitPlaying`. Delete this module when the last driver
 //! migrates (see #1580).
 
-use super::{dialogue, inn_cellar, power_cavern, quest_hud, relay, worm_nest};
+use super::{dialogue, inn_cellar, quest_hud, worm_nest};
 use bevy::prelude::*;
 
 /// Legacy world-driver progress.
@@ -16,8 +16,6 @@ pub(super) enum ShotStep {
     WaitPlaying,
     WormNest(worm_nest::Step),
     InnCellar(inn_cellar::Step),
-    Relay(relay::Step),
-    PowerCavern(power_cavern::Step),
     QuestHud(quest_hud::Step),
     Dialogue(dialogue::Step),
 }
