@@ -96,6 +96,13 @@ pub(super) fn default_settle() -> Duration {
     FRAME_STEP * u32::from(SETTLE_FRAMES)
 }
 
+/// Help for `--view`; keep it in step with [`parse_view`].
+pub(super) const VIEW_USAGE: &str = "<spec>  Capture one Nivalis Basin spot per flag, e.g. --view \"file=bat-cave.png;spot=-24,200;bearing=90;pitch=0\".\n\
+    \x20   spec fields are ';'-separated key=value: file=<name.png> (a plain file name); spot=<x,z> (metres); plus exactly one of look=<x,z> (metres) or bearing=<degrees> (0 looks north, 90 east).\n\
+    \x20   Optional: pitch=<degrees> (not negative, default 6), distance=<metres> (positive, default 7.5), settle=<seconds> (not negative, default settled frames), probe_y=<metres> (default 3.0; lower inside roofed interiors, higher on elevated ledges), player=<shown|hidden> (default shown; hidden also hides everything worn or carried),\n\
+    \x20   orbit_yaw=<degrees> (added to the camera's yaw), lantern=<on|off> (carry the restored lantern, lit or unlit), equip=<item-id,...> (item catalog ids; replaces the equipment, weapon holstered),\n\
+    \x20   measure_frames=<frames> (whole number, default 0; above 0 prints frame times before the capture and uncaps the frame rate), clear_enemies=<true|false|1|0> (default false; despawns every enemy).";
+
 /// Parse one `--view` specification.
 ///
 /// The specification is `;`-separated `key=value` fields: required
