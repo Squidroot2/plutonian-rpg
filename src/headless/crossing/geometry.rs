@@ -2,11 +2,9 @@ use super::{FLATS_FLOOR, HOMES};
 use crate::sawjaw::sawjaw_bounds;
 use crate::{
     content::{ContentId, Locations, NpcId, Placements},
-    crossing::gate_center,
+    crossing::{gate_center, inn_cellar_hatch_anchor, inn_cellar_return_probe},
     headless::{queue_key, sprint_to_waypoint},
-    headless_harness::{
-        inn_cellar_hatch_anchor, inn_cellar_return_probe, place_player, step_until,
-    },
+    headless_harness::{place_player, step_until},
     player::{PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
     route_probe::{check_route, segment_samples},
     save::{CROSSING_INN_BED, EncounterId, checkpoint_origin},

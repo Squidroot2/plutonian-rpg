@@ -82,11 +82,7 @@ fn assert_anchors_and_recovery_bounds(
     let (player, capsule) = *player;
     let filter = SpatialQueryFilter::from_excluded_entities([player]);
     let exit_world = origin + HATCH_EXIT_LOCAL;
-    let hatch = areas
-        .transition_ends_in(AreaId::NivalisBasin)
-        .find(|(end, _)| end.portal.as_str() == "inn_cellar_entrance")
-        .map(|(_, anchor)| Vec3::from_array(anchor))
-        .expect("the Basin must have an inn_cellar_entrance mouth");
+    let hatch = crate::crossing::inn_cellar_hatch_anchor(&areas);
     assert!(
         (exit_world.xz() - hatch.xz()).length() < GROUND_TOLERANCE_M,
         "cellar hatch exit {exit_world} must align horizontally beneath the Basin hatch {hatch}"
@@ -388,8 +384,7 @@ fn assert_surface_return_landing(app: &App) {
         crate::dungeon::LANDING_CAMERA_PITCH
     );
     let landing = world.actor_data::<Transform>().translation;
-    let probe =
-        crate::headless_harness::inn_cellar_return_probe(world.resource::<crate::content::Areas>());
+    let probe = crate::crossing::inn_cellar_return_probe(world.resource::<crate::content::Areas>());
     assert!(
         landing.xz().distance(probe.xz()) < GROUND_TOLERANCE_M_TRANSFER,
         "return landing {landing} must sit under the resolved return probe {probe}"
