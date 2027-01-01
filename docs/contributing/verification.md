@@ -18,7 +18,9 @@ cargo test --locked -p plutonian-game                               # Gameplay c
 cargo test --locked -p plutonian-ui --features diagnostics --lib settings # Diagnostics overlay tests
 cargo run --locked -p plutonian-validate                            # Gameplay catalog validation
 cargo run --locked -p plutonian-save -- schema                      # Save schema check
-cargo run --locked -p plutonian-assets                              # GLB, rig, and asset contract validation
+cargo test --locked -p plutonian-asset-contracts                    # Shared asset contract tests (Asset validation CI job)
+cargo test --locked -p plutonian-assets                             # Asset checker tests (Asset validation CI job)
+cargo run --locked -p plutonian-assets                              # GLB, rig, and asset contract validation (Asset validation CI job)
 cargo run --locked --features headless --bin plutonian-navmesh -- build  # Generate prebuilt .nav files under assets/navmesh/
 cargo run --locked --features headless --bin plutonian-navmesh -- verify # Verify prebuilt .nav files load with zero generation
 cargo run --locked -p plutonian-sim                                 # Headless combat/travel balance report (`--help` for flags)
@@ -50,9 +52,18 @@ pwsh scripts/smoke.ps1 console
 ```
 
 CI builds and tests Ubuntu and Windows in parallel for non-Markdown changes.
-On Ubuntu, build/test, formatting/Clippy, asset/save validation, and script checks
+On Ubuntu, build/test, formatting/Clippy, asset validation, asset and save validation, and script checks
 (Ruff, release-policy tests, PSScriptAnalyzer, Pyright) run as separate parallel jobs,
 so each reports its own failures without waiting on the others.
+The `Asset validation` job runs the `plutonian-asset-contracts` and `plutonian-assets` tests and then the shipped asset checker (`cargo run --locked -p plutonian-assets`),
+without installing desktop dependencies or building gameplay.
+The `Asset and save validation` job still runs gameplay catalog validation, golden save round trips, and the save schema check.
+To repeat the asset checks locally, run the three commands above separately from the repository root.
+The checker needs a full checkout with Git LFS assets because it reads the `.blend` sources under `art/`, the GLBs under `assets/models/`, and the catalogs under `data/`,
+even though it builds no gameplay or engine code.
+Declarations both gameplay and the checker must agree on belong in `plutonian-asset-contracts`,
+checker-only expectations (such as authored solids and tolerances) belong in `plutonian-assets`,
+and behavior that loads, spawns, or plays an asset belongs in `plutonian-game`.
 Both platform test jobs run `cargo test --locked --workspace` so opt-in workspace packages
 outside `default-members` (such as `plutonian-sim`) are tested without being built by default `cargo build --locked`.
 Markdown-only changes run only the Markdown link check.

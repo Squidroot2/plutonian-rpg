@@ -664,7 +664,7 @@ pub fn spawn_variant(
                 home,
                 area,
                 class,
-                sawjaw_bounds(chamber),
+                sawjaw_bounds(chamber, areas),
             )
         }
         EnemyArchetype::Broodmother => {
