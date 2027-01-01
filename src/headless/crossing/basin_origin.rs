@@ -3,15 +3,15 @@
 use super::super::game;
 use crate::{
     GameState,
-    content::{shift_area_origin, test_areas},
-    crossing::{
-        CrossingGate, ILO_COUNT_BOOK_LOCAL, InnAuditorStation, gate_center, inn_auditor_post,
-    },
+    content::{ContentId, shift_area_origin, test_areas},
+    crossing::{CrossingGate, InnAuditorStation, gate_center, inn_auditor_post},
     headless_harness::{journal_with_cavern_gate_open, load_session, step_until},
     interaction::ReadableNotice,
     world::AreaId,
 };
 use bevy::prelude::*;
+
+const ILO_COUNT_BOOK_ID: ContentId = ContentId::new("ilo_count_book");
 
 #[test]
 fn a_shifted_basin_moves_the_crossing_and_restores_its_gate_without_accumulating_lift() {
@@ -44,10 +44,21 @@ fn a_shifted_basin_moves_the_crossing_and_restores_its_gate_without_accumulating
         .expect("the count book")
         .1
         .translation;
+    let anchor = test_areas()
+        .get(AreaId::NivalisBasin)
+        .expect("Nivalis Basin is catalogued")
+        .readable_notices
+        .iter()
+        .find(|site| site.id == ILO_COUNT_BOOK_ID)
+        .expect("the count book is a Basin readable site")
+        .anchor_local;
     assert_eq!(
         book,
-        crate::content::world_point(&test_areas(), AreaId::NivalisBasin, ILO_COUNT_BOOK_LOCAL)
-            + delta
+        crate::content::world_point(
+            &test_areas(),
+            AreaId::NivalisBasin,
+            Vec3::from_array(anchor)
+        ) + delta
     );
     let station = world
         .query_filtered::<&Transform, With<InnAuditorStation>>()
