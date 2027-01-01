@@ -1376,6 +1376,16 @@ mod tests {
             "medium",
             "directional_shadows = 90\n",
         );
+        check(
+            WindowSize::default(),
+            WindowSize::VARIANTS,
+            |config| config.window_size,
+            ConfigFile::save_window_size,
+            WindowSize::config_value,
+            "window_size",
+            "800x600",
+            "window_size = 1280\n",
+        );
     }
 
     #[test]

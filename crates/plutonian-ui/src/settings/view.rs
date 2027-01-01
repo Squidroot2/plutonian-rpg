@@ -11,7 +11,7 @@ use super::{
         ssao_supported,
     },
     slider::{Slider, SliderTrack},
-    window_size::{Monitors, effective_size},
+    window_size::{Monitors, effective_size, next_size},
 };
 use crate::menu_ui::{self, set_display};
 use bevy::{
@@ -31,7 +31,6 @@ use plutonian_game::{
     world::DirectionalShadowPreference,
 };
 
-const IDLE_LABEL: Color = Color::srgb(0.78, 0.9, 0.94);
 const INACTIVE_LABEL: Color = Color::srgb(0.42, 0.48, 0.54);
 
 /// The window state `refresh_labels` reads.
@@ -174,21 +173,23 @@ pub(super) fn refresh_labels(
                 Action::ToggleDisplay if windowed => "Display mode: Windowed".into(),
                 Action::ToggleDisplay => "Display mode: Fullscreen".into(),
                 Action::CycleWindowSize => {
-                    color.set_if_neq(TextColor(if windowed {
-                        IDLE_LABEL
-                    } else {
-                        INACTIVE_LABEL
-                    }));
-                    match window.as_ref() {
+                    let (title, choosable) = match window.as_ref() {
                         Some((window, on_monitor)) if windowed => {
-                            let size = effective_size(
-                                display.size.0,
-                                display.monitors.bounds(window, *on_monitor),
-                            );
-                            format!("Window size: {}×{}", size.x, size.y)
+                            let bounds = display.monitors.bounds(window, *on_monitor);
+                            let size = effective_size(display.size.0, bounds);
+                            (
+                                format!("Window size: {}×{}", size.x, size.y),
+                                next_size(display.size.0, bounds).is_some(),
+                            )
                         }
-                        _ => "Window size: Desktop resolution (fullscreen)".into(),
-                    }
+                        _ => ("Window size: Desktop resolution (fullscreen)".into(), false),
+                    };
+                    color.set_if_neq(if choosable {
+                        crate::text_style(16.0).1
+                    } else {
+                        TextColor(INACTIVE_LABEL)
+                    });
+                    title
                 }
                 Action::ToggleVsync => {
                     format!("VSync: {}", if vsync.0 { "On" } else { "Off" })
