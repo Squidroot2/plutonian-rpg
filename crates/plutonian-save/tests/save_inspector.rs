@@ -334,7 +334,8 @@ fn malformed_and_invalid_fixtures_create_no_output() {
     let dir = TestDirectory::new();
     let input = dir.0.join("invalid.json");
     let output = dir.0.join("generated").join("invalid.save");
-    let fixture: Value = serde_json::from_str(GOLDEN_JSON).expect("valid golden fixture JSON");
+    let fixture: Value =
+        serde_json::from_str(INSPECTOR_JSON).expect("valid inspector fixture JSON");
     let mut wrong_version = fixture.clone();
     wrong_version["format_version"] = json!(0);
     let mut unknown_item = fixture.clone();
