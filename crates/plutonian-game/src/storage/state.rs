@@ -8,7 +8,7 @@ use strum::VariantArray;
 use super::transfer::{transfer_chest, transfer_rack};
 use crate::GameState;
 use crate::{
-    content::Items,
+    content::{Areas, Items, world_point},
     interaction::{ActiveChest, ActiveRack, INTERACT_HEIGHT, INTERACT_RANGE, unobstructed},
     inventory::{Inventory, ItemKind},
     loading::{GameAssets, PendingScene, scene_ready},
@@ -216,6 +216,7 @@ pub struct WeaponRack;
 
 /// Between the two grip forks beside the Barracks hatch in `scripts/blender/village.py`.
 /// Local (u, v, h) maps to world (-9 - v, deck + h, -10.15 - u).
+/// Nivalis Basin local.
 pub const RACK_POSITION: Vec3 = Vec3::new(-6.85, 0.078, -7.21);
 pub(crate) const RACK_SLOT_BASES: [Vec3; 2] = [
     Vec3::new(-6.45, 0.078, -7.21),
@@ -361,7 +362,12 @@ fn sync_rack_display(
     }
 }
 
-fn spawn_chests(event: On<SpawnAreaContent>, layout: Res<WorldLayout>, mut commands: Commands) {
+fn spawn_chests(
+    event: On<SpawnAreaContent>,
+    layout: Res<WorldLayout>,
+    areas: Res<Areas>,
+    mut commands: Commands,
+) {
     if event.area != crate::world::AreaId::NivalisBasin {
         return;
     }
@@ -378,14 +384,14 @@ fn spawn_chests(event: On<SpawnAreaContent>, layout: Res<WorldLayout>, mut comma
             SessionEntity,
             chest,
             Name::new(chest.name()),
-            Transform::from_translation(position),
+            Transform::from_translation(world_point(&areas, event.area, position)),
         ));
     }
     commands.spawn((
         SessionEntity,
         WeaponRack,
         Name::new(RACK_NAME),
-        Transform::from_translation(RACK_POSITION),
+        Transform::from_translation(world_point(&areas, event.area, RACK_POSITION)),
         Visibility::default(),
     ));
 }

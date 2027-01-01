@@ -11,7 +11,6 @@ use crate::{
 };
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
-use strum::VariantArray;
 
 #[cfg_attr(
     feature = "bevy",
@@ -65,84 +64,91 @@ pub enum BedRefusalOutcome {
     Available,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, VariantArray)]
-#[serde(rename_all = "snake_case")]
-pub enum NoticeId {
-    AreaFallRecoveryUnavailable,
-    BeaconCoreRecoveredSolo,
-    BeaconCoreRecoveredBeforeMeeting,
-    BeaconCoreRecoveredAfterMeeting,
-    BeaconRestored,
-    BeaconSocketEmpty,
-    OldRelaySurveyLog,
-    OldRelayAirlockSlate,
-    OldRelayWatchLedger,
-    OldRelayMaintenanceLog,
-    OldRelayCalibrationNote,
-    OldRelayHatchMarkings,
-    OldRelaySealedHatch,
-    OldRelayArchiveGateOpen,
-    PassageObstructed,
-    OldRelayHatchObstructed,
-    WormNestBurrowObstructed,
-    InnCellarLockedHatch,
-    InnBedTalkToKeeper,
-    InnBedStoreroomRemains,
-    InnBedCellarRemains,
-    InnBedReturnToKeeper,
-    InnBedKeeperGone,
-    InnCellarHatchObstructed,
-    WaystoneHousingEmpty,
-    WaystoneScrapFull,
-    ClaraPassObstructed,
-    TrapperPassObstructed,
-    IloCountBook,
-    FellowFirstNote,
-    FellowShelfNote,
-    FellowLastNote,
-    ClanHuntingNote,
-    QuestMainThreadBroken,
-}
+crate::catalog_id!(
+    /// A world notice's identity. Membership comes from the dialogue catalog;
+    /// the constants here are only the notices Rust mechanics or tests name.
+    NoticeId
+);
 
+#[expect(
+    non_upper_case_globals,
+    reason = "Mechanical hooks are written as PascalCase constants matching the catalog keys."
+)]
 impl NoticeId {
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::AreaFallRecoveryUnavailable => "area_fall_recovery_unavailable",
-            Self::BeaconCoreRecoveredSolo => "beacon_core_recovered_solo",
-            Self::BeaconCoreRecoveredBeforeMeeting => "beacon_core_recovered_before_meeting",
-            Self::BeaconCoreRecoveredAfterMeeting => "beacon_core_recovered_after_meeting",
-            Self::BeaconRestored => "beacon_restored",
-            Self::BeaconSocketEmpty => "beacon_socket_empty",
-            Self::OldRelaySurveyLog => "old_relay_survey_log",
-            Self::OldRelayAirlockSlate => "old_relay_airlock_slate",
-            Self::OldRelayWatchLedger => "old_relay_watch_ledger",
-            Self::OldRelayMaintenanceLog => "old_relay_maintenance_log",
-            Self::OldRelayCalibrationNote => "old_relay_calibration_note",
-            Self::OldRelayHatchMarkings => "old_relay_hatch_markings",
-            Self::OldRelaySealedHatch => "old_relay_sealed_hatch",
-            Self::OldRelayArchiveGateOpen => "old_relay_archive_gate_open",
-            Self::PassageObstructed => "passage_obstructed",
-            Self::OldRelayHatchObstructed => "old_relay_hatch_obstructed",
-            Self::WormNestBurrowObstructed => "worm_nest_burrow_obstructed",
-            Self::InnCellarLockedHatch => "inn_cellar_locked_hatch",
-            Self::InnBedTalkToKeeper => "inn_bed_talk_to_keeper",
-            Self::InnBedStoreroomRemains => "inn_bed_storeroom_remains",
-            Self::InnBedCellarRemains => "inn_bed_cellar_remains",
-            Self::InnBedReturnToKeeper => "inn_bed_return_to_keeper",
-            Self::InnBedKeeperGone => "inn_bed_keeper_gone",
-            Self::InnCellarHatchObstructed => "inn_cellar_hatch_obstructed",
-            Self::WaystoneHousingEmpty => "waystone_housing_empty",
-            Self::WaystoneScrapFull => "waystone_scrap_full",
-            Self::ClaraPassObstructed => "clara_pass_obstructed",
-            Self::TrapperPassObstructed => "trapper_pass_obstructed",
-            Self::IloCountBook => "ilo_count_book",
-            Self::FellowFirstNote => "fellow_first_note",
-            Self::FellowShelfNote => "fellow_shelf_note",
-            Self::FellowLastNote => "fellow_last_note",
-            Self::ClanHuntingNote => "clan_hunting_note",
-            Self::QuestMainThreadBroken => "quest_main_thread_broken",
-        }
-    }
+    #[cfg(any(test, feature = "test-support"))]
+    pub const AreaFallRecoveryUnavailable: Self = Self::new("area_fall_recovery_unavailable");
+    pub const BeaconCoreRecoveredSolo: Self = Self::new("beacon_core_recovered_solo");
+    pub const BeaconCoreRecoveredBeforeMeeting: Self =
+        Self::new("beacon_core_recovered_before_meeting");
+    pub const BeaconCoreRecoveredAfterMeeting: Self =
+        Self::new("beacon_core_recovered_after_meeting");
+    pub const BeaconRestored: Self = Self::new("beacon_restored");
+    pub const BeaconSocketEmpty: Self = Self::new("beacon_socket_empty");
+    pub const OldRelaySurveyLog: Self = Self::new("old_relay_survey_log");
+    pub const OldRelayAirlockSlate: Self = Self::new("old_relay_airlock_slate");
+    pub const OldRelayWatchLedger: Self = Self::new("old_relay_watch_ledger");
+    pub const OldRelayMaintenanceLog: Self = Self::new("old_relay_maintenance_log");
+    pub const OldRelayCalibrationNote: Self = Self::new("old_relay_calibration_note");
+    pub const OldRelayHatchMarkings: Self = Self::new("old_relay_hatch_markings");
+    pub const OldRelaySealedHatch: Self = Self::new("old_relay_sealed_hatch");
+    pub const OldRelayArchiveGateOpen: Self = Self::new("old_relay_archive_gate_open");
+    pub const PassageObstructed: Self = Self::new("passage_obstructed");
+    pub const OldRelayHatchObstructed: Self = Self::new("old_relay_hatch_obstructed");
+    pub const WormNestBurrowObstructed: Self = Self::new("worm_nest_burrow_obstructed");
+    pub const InnCellarLockedHatch: Self = Self::new("inn_cellar_locked_hatch");
+    #[cfg(any(test, feature = "test-support"))]
+    pub const InnBedTalkToKeeper: Self = Self::new("inn_bed_talk_to_keeper");
+    #[cfg(any(test, feature = "test-support"))]
+    pub const InnBedStoreroomRemains: Self = Self::new("inn_bed_storeroom_remains");
+    #[cfg(any(test, feature = "test-support"))]
+    pub const InnBedCellarRemains: Self = Self::new("inn_bed_cellar_remains");
+    #[cfg(any(test, feature = "test-support"))]
+    pub const InnBedReturnToKeeper: Self = Self::new("inn_bed_return_to_keeper");
+    #[cfg(any(test, feature = "test-support"))]
+    pub const InnBedKeeperGone: Self = Self::new("inn_bed_keeper_gone");
+    pub const InnCellarHatchObstructed: Self = Self::new("inn_cellar_hatch_obstructed");
+    pub const WaystoneHousingEmpty: Self = Self::new("waystone_housing_empty");
+    pub const WaystoneScrapFull: Self = Self::new("waystone_scrap_full");
+    pub const ClaraPassObstructed: Self = Self::new("clara_pass_obstructed");
+    pub const TrapperPassObstructed: Self = Self::new("trapper_pass_obstructed");
+    pub const IloCountBook: Self = Self::new("ilo_count_book");
+    pub const FellowFirstNote: Self = Self::new("fellow_first_note");
+    pub const FellowShelfNote: Self = Self::new("fellow_shelf_note");
+    pub const FellowLastNote: Self = Self::new("fellow_last_note");
+    pub const ClanHuntingNote: Self = Self::new("clan_hunting_note");
+    pub const QuestMainThreadBroken: Self = Self::new("quest_main_thread_broken");
+
+    /// The notices Rust raises, which the catalog must supply.
+    const REQUIRED: &[Self] = &[
+        Self::BeaconCoreRecoveredSolo,
+        Self::BeaconCoreRecoveredBeforeMeeting,
+        Self::BeaconCoreRecoveredAfterMeeting,
+        Self::BeaconRestored,
+        Self::BeaconSocketEmpty,
+        Self::OldRelaySurveyLog,
+        Self::OldRelayAirlockSlate,
+        Self::OldRelayWatchLedger,
+        Self::OldRelayMaintenanceLog,
+        Self::OldRelayCalibrationNote,
+        Self::OldRelayHatchMarkings,
+        Self::OldRelaySealedHatch,
+        Self::OldRelayArchiveGateOpen,
+        Self::PassageObstructed,
+        Self::OldRelayHatchObstructed,
+        Self::WormNestBurrowObstructed,
+        Self::InnCellarLockedHatch,
+        Self::InnCellarHatchObstructed,
+        Self::WaystoneHousingEmpty,
+        Self::WaystoneScrapFull,
+        Self::ClaraPassObstructed,
+        Self::TrapperPassObstructed,
+        Self::IloCountBook,
+        Self::FellowFirstNote,
+        Self::FellowShelfNote,
+        Self::FellowLastNote,
+        Self::ClanHuntingNote,
+        Self::QuestMainThreadBroken,
+    ];
 }
 
 fn validate_notices(lines: &[NoticeLine]) -> Result<(), String> {
@@ -165,12 +171,26 @@ fn validate_notices(lines: &[NoticeLine]) -> Result<(), String> {
         reject_hardcoded_quest_banner(&line.text)
             .map_err(|error| format!("{}: notices/{} {error}", line.source, line.id.key()))?;
     }
-    for id in NoticeId::VARIANTS {
+    for id in NoticeId::REQUIRED {
         if !sources.contains_key(id) {
             return Err(format!(
                 "{}: Missing notice {}",
                 DialogueCatalog::PATH,
                 id.key()
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_refusal_notices(catalog: &DialogueCatalog) -> Result<(), String> {
+    for refusal in &catalog.bed_refusals {
+        if let BedRefusalOutcome::Refuse(notice) = refusal.outcome
+            && !catalog.contains_notice(notice)
+        {
+            return Err(format!(
+                "{}: Inn bed refusal {} outcome Refuse names unknown notice {notice}",
+                refusal.source, refusal.id
             ));
         }
     }
@@ -263,12 +283,20 @@ impl DialogueCatalog {
         self.profiles.iter().find(|profile| profile.id == id)
     }
 
+    /// Panics on an unknown ID; check [`Self::contains_notice`] first for
+    /// keys that loading has not validated.
     pub fn notice_text(&self, id: NoticeId) -> &str {
-        self.notices
-            .iter()
-            .find(|line| line.id == id)
+        self.notice(id)
             .map(|line| line.text.as_str())
-            .expect("dialogue loading must validate every notice ID")
+            .expect("dialogue loading must validate every notice reference")
+    }
+
+    pub fn contains_notice(&self, id: NoticeId) -> bool {
+        self.notice(id).is_some()
+    }
+
+    fn notice(&self, id: NoticeId) -> Option<&NoticeLine> {
+        self.notices.iter().find(|line| line.id == id)
     }
 
     /// Every topic and outcome in precedence order.
@@ -296,6 +324,7 @@ impl DialogueCatalog {
     pub fn validate_content(&self) -> Result<(), String> {
         validate_notices(&self.notices)?;
         validate_bed_refusals(&self.bed_refusals)?;
+        validate_refusal_notices(self)?;
         let mut profiles = BTreeMap::new();
         for profile in &self.profiles {
             if let Some(first) = profiles.insert(profile.id, &profile.source) {

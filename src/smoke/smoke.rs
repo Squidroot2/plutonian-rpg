@@ -12,6 +12,7 @@ use super::{
     spear::{SpearSmoke, SpearSmokePlugin},
     statuses, world,
 };
+use crate::world::WorldSite;
 use crate::{
     GameState,
     camera::Orbit,
@@ -970,7 +971,6 @@ fn drive(
         (Without<Player>, Or<(With<Target>, With<Speaker>)>),
     >,
     beacon: Query<&PointLight, With<Beacon>>,
-    layout: Res<WorldLayout>,
     (captures, preview_views, power_slots, consumable_slots, consumable_counts): (
         Query<(), With<Screenshot>>,
         PreviewViews,
@@ -1097,7 +1097,7 @@ fn drive(
             menu,
             targets,
             beacon,
-            layout,
+            WorldSite::Start.arena(),
             captures,
             orbit,
             keys,
@@ -1663,7 +1663,7 @@ fn check_beacon_quest(
         (Without<Player>, Or<(With<Target>, With<Speaker>)>),
     >,
     beacon: Query<&PointLight, With<Beacon>>,
-    layout: Res<WorldLayout>,
+    arena_start: Vec3,
     captures: Query<(), With<Screenshot>>,
     mut orbit: ResMut<Orbit>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
@@ -1793,7 +1793,7 @@ fn check_beacon_quest(
             *step = ArenaStep::Recover;
         }
         ArenaStep::Recover
-            if controller.grounded && transform.translation.distance(layout.start()) < 0.1 =>
+            if controller.grounded && transform.translation.distance(arena_start) < 0.1 =>
         {
             *step = ArenaStep::CollectBoulder(1);
         }

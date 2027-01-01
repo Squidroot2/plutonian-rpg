@@ -1,5 +1,6 @@
 //! Shared headless Bevy app harness for tests and scripted golden-save captures.
 
+use crate::world::{WorldLayout, WorldSite};
 use std::time::Duration;
 
 #[cfg(test)]
@@ -265,6 +266,11 @@ pub(crate) fn encounter(world: &mut World, wanted: EncounterId) -> Entity {
         .expect("shipped encounter must be spawned")
 }
 
+/// A campaign fixture point resolved through the running world's catalog.
+pub(crate) fn campaign_site(world: &World, site: WorldSite) -> Vec3 {
+    WorldLayout::Campaign.spawn_point(world.resource(), site)
+}
+
 pub(crate) fn place_player(app: &mut App, point: Vec3) {
     app.world_mut().actor_data_mut::<Transform>().translation = point;
     step_until(app, 100, |world| world.actor_data::<Player>().grounded);
@@ -300,7 +306,6 @@ pub(crate) fn take_corpse_stack(app: &mut App, corpse: Entity, index: usize) {
 }
 
 /// Take the live corpse stack holding `item`, wherever it currently sits.
-#[cfg(test)]
 pub(crate) fn take_corpse_item(app: &mut App, corpse: Entity, item: crate::inventory::ItemKind) {
     let index = app
         .world()

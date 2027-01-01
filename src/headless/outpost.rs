@@ -1,4 +1,4 @@
-use super::{playing_game, queue_key, sprint_to_waypoint, step_until, tap_key};
+use super::{area_point, playing_game, queue_key, sprint_to_waypoint, step_until, tap_key};
 use crate::guard::guard_home;
 use crate::headless_harness::{deposit_to_storage, withdraw_from_storage};
 use crate::{
@@ -7,15 +7,21 @@ use crate::{
     content::Placements,
     guard::{GuardPost, OUTPOST_GROUP},
     hostility::Hostility,
+    interaction::Target,
     interaction::{INTERACT_HEIGHT, INTERACT_RANGE, InteractionTarget, Nearby},
     inventory::{Inventory, ItemKind},
     loading::PendingScene,
     player::{Player, PlayerWorldExt},
-    quest::{QuestAction, QuestJournal},
-    storage::{ChestId, ChestStorage, RACK_POSITION, RackDisplay, WeaponRack, WeaponRackStorage},
-    world::WorldLayout,
+    quest::{QuestAction, QuestJournal, SpawnBeaconLens},
+    save::LiveRestoreMode,
+    storage::{
+        ChestId, ChestStorage, RACK_POSITION, RackDisplay, WeaponRack, WeaponRackStorage,
+        rack_display_transform,
+    },
+    world::{AreaId, AreaInstance, build_area, remove_area},
     worm::{GROUND_OFFSET, Worm},
 };
+use crate::{headless_harness::campaign_site, world::WorldSite};
 use avian3d::prelude::*;
 use bevy::{ecs::system::RunSystemOnce, prelude::*};
 use std::time::Duration;
@@ -162,7 +168,8 @@ fn all_three_tent_chests_are_reachable_and_keep_their_contents() {
 fn the_barracks_rack_opens_from_the_aisle_and_shows_only_deposited_weapons() {
     let mut app = playing_game();
     // Stand close enough on the aisle side for the rack to win over nearby pickups.
-    place_player(&mut app, RACK_POSITION + Vec3::new(0.0, 0.15, -0.8));
+    let rack_point = area_point(app.world(), AreaId::NivalisBasin, RACK_POSITION);
+    place_player(&mut app, rack_point + Vec3::new(0.0, 0.15, -0.8));
     let rack = app
         .world_mut()
         .query_filtered::<Entity, With<WeaponRack>>()
@@ -198,6 +205,86 @@ fn the_barracks_rack_opens_from_the_aisle_and_shows_only_deposited_weapons() {
     assert_eq!(
         app.world().resource::<WeaponRackStorage>().slots,
         [None, Some(ItemKind::Trident)]
+    );
+
+    rebuild_shifted_basin(&mut app);
+}
+
+#[derive(Resource, Default)]
+struct LensRequests(Vec<Vec3>);
+
+/// Campaign fixtures follow the Basin's catalog origin when the Area is rebuilt.
+fn rebuild_shifted_basin(app: &mut App) {
+    let shift = Vec3::new(3.0, 0.0, -2.0);
+    let world = app.world_mut();
+    world
+        .resource_mut::<QuestJournal>()
+        .record(QuestAction::RecoveredCore);
+    crate::content::shift_area_origin(&mut world.resource_mut(), AreaId::NivalisBasin, shift);
+    let surface = world
+        .query_filtered::<Entity, With<AreaInstance>>()
+        .single(world)
+        .expect("one resident Area");
+    remove_area(world, surface);
+    // Grounding later moves the lens onto the scene's spindle, so observe the requested point.
+    world.init_resource::<LensRequests>();
+    world.add_observer(
+        |event: On<SpawnBeaconLens>, mut requests: ResMut<LensRequests>| {
+            requests.0.push(event.0);
+        },
+    );
+    let rebuilt = build_area(world, AreaId::NivalisBasin, LiveRestoreMode::Reentry)
+        .expect("the Basin rebuilds");
+    step_until(app, 5_000, |world| {
+        world
+            .get::<AreaInstance>(rebuilt)
+            .is_some_and(AreaInstance::ready)
+    });
+
+    assert_eq!(
+        app.world().resource::<LensRequests>().0,
+        [campaign_site(app.world(), WorldSite::Beacon)]
+    );
+    let world = app.world_mut();
+    let (rack, position) = world
+        .query_filtered::<(Entity, &Transform), With<WeaponRack>>()
+        .single(world)
+        .map(|(rack, pose)| (rack, pose.translation))
+        .expect("one Barracks rack");
+    assert!(position.abs_diff_eq(
+        area_point(world, AreaId::NivalisBasin, RACK_POSITION),
+        0.001
+    ));
+    step_until(app, 100, |world| {
+        rack_displays(world, rack) == [(1, ItemKind::Trident)]
+    });
+    let world = app.world_mut();
+    let (display, pose) = world
+        .query::<(&RackDisplay, &Transform)>()
+        .single(world)
+        .expect("one racked weapon");
+    assert_eq!(*pose, rack_display_transform(display.slot));
+
+    let socket_site = campaign_site(world, WorldSite::BeaconSocket);
+    let (socket, children) = world
+        .query::<(&Target, &Transform, &Children)>()
+        .iter(world)
+        .find(|(target, ..)| **target == Target::BeaconSocket)
+        .map(|(_, pose, children)| (pose.translation, children.to_vec()))
+        .expect("beacon socket");
+    // Grounding owns the height.
+    assert!(socket.xz().abs_diff_eq(socket_site.xz(), 0.001));
+    assert!(children.iter().any(|&child| {
+        world
+            .get::<Transform>(child)
+            .is_some_and(|pose| pose.translation.xz() == Vec2::ZERO)
+    }));
+    assert!(
+        world
+            .query::<&Target>()
+            .iter(world)
+            .all(|target| *target != Target::Core),
+        "a recovered core must not respawn"
     );
 }
 
@@ -376,7 +463,7 @@ fn check_cavern_east_side(
 }
 
 pub(super) fn provoke_guards_and_wait_for_defeat(app: &mut App) {
-    let keeper = WorldLayout::Campaign.keeper();
+    let keeper = campaign_site(app.world(), WorldSite::Keeper);
     place_player(app, keeper + Vec3::new(0.0, 0.905, 1.65));
     let world = app.world_mut();
     let nemi = world
@@ -466,7 +553,7 @@ fn guards_spawn_at_authored_posts_and_return_after_the_shared_alarm() {
         <GuardPost as strum::VariantArray>::VARIANTS.len()
     );
 
-    let keeper = WorldLayout::Campaign.keeper();
+    let keeper = campaign_site(app.world(), WorldSite::Keeper);
     place_player(&mut app, keeper + Vec3::new(0.0, 0.905, 1.65));
     let world = app.world_mut();
     let player = world.player_entity();
@@ -2015,7 +2102,7 @@ fn nemi_greeting_respects_interact_range_and_picks_eligible_topic() {
     // flash-open or consume the greeting.
     let far_exit = Vec3::new(5.5, 0.08, -4.2);
     // Nemi's feet origin is the keeper post; the probe sits beyond range.
-    let far_distance = far_exit.distance(WorldLayout::Campaign.keeper());
+    let far_distance = far_exit.distance(campaign_site(app.world(), WorldSite::Keeper));
     assert!(
         (INTERACT_RANGE..4.5).contains(&far_distance),
         "probe must sit between INTERACT_RANGE and 4.5 m, got {far_distance}"

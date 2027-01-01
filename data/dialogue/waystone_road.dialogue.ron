@@ -137,15 +137,15 @@
     ],
     notices: [
         (
-            id: waystone_housing_empty,
+            id: "waystone_housing_empty",
             text: "WAYSTONE\n\nThe housing is empty. It takes a battery.",
         ),
         (
-            id: waystone_scrap_full,
+            id: "waystone_scrap_full",
             text: "WAYSTONE\n\nYour pack cannot hold any more scrap. The spent cell stays in its housing.",
         ),
         (
-            id: ilo_count_book,
+            id: "ilo_count_book",
             text: "ILO'S COUNT BOOK\n\nPage after page of narrow columns in the same neat hand, dated across years of Plutonian weeks.\n\nEach night carries the same three tallies: lamps checked, lamps lit, and guests bedded. Long runs of identical figures sit beside dry margin notes — a cracked pane seated, a housing scraped free of rime, a cell changed before a hard freeze.\n\nToward the back, the lit count steps down one lamp at a time as housings go dark. The guest column stays at zero.",
         ),
     ],

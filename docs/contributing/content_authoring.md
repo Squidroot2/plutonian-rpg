@@ -353,14 +353,17 @@ beside the notices it raises:
 ```ron
 bed_refusals: [
     (id: "quest_completed", when: Some(QuestCompleted("inn_infestation")), outcome: Available),
-    (id: "keeper_gone", when: Some(Any([QuestFailed("inn_infestation"), NpcDead("innkeeper")])), outcome: Refuse(inn_bed_keeper_gone)),
+    (id: "keeper_gone", when: Some(Any([QuestFailed("inn_infestation"), NpcDead("innkeeper")])), outcome: Refuse("inn_bed_keeper_gone")),
     (id: "available", outcome: Available),
 ]
 ```
 
 Entries are tried in order and the first match wins.
 Each entry has an `id`, an optional `when` shared predicate and an `outcome`.
-`Refuse(<notice>)` shuts the bed with that notice.
+`Refuse("<notice>")` shuts the bed with that notice.
+Notice IDs are quoted keys, so a new notice needs only a `notices` entry in any dialogue module.
+Validation rejects a refusal naming a notice that no module defines,
+and a catalog missing a notice that Rust raises.
 `Available` leaves both sleep choices open.
 Omitting `when` makes an entry unconditional.
 The last entry must be an unconditional `Available` fallback.

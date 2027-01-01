@@ -1,5 +1,6 @@
 use super::outpost;
 use crate::guard::guard_home;
+use crate::{headless_harness::campaign_site, world::WorldSite};
 
 pub(crate) use crate::headless_harness::step_until;
 use crate::headless_harness::{
@@ -195,7 +196,8 @@ fn the_rogue_spawns_knowing_the_pouch_recipe_and_can_craft_pouches() {
 }
 
 fn craft_one_pouch_at_a_station(app: &mut App, recipe: &crate::content::Recipe) {
-    place_player(app, WorldLayout::Campaign.start());
+    let start = campaign_site(app.world(), WorldSite::Start);
+    place_player(app, start);
     let items = app.world().resource::<Items>().clone();
     for ingredient in &recipe.ingredients {
         assert!(
@@ -759,7 +761,8 @@ fn sleeping_heals_in_place_until_disposable_encounters_are_due_for_renewal() {
         .set_current(1.0);
     super::use_portal(&mut app, AreaId::OldRelay, "exit");
     super::wait_for_transfer(&mut app, AreaId::NivalisBasin);
-    outpost::place_player(&mut app, WorldLayout::Campaign.start());
+    let start = campaign_site(app.world(), WorldSite::Start);
+    outpost::place_player(&mut app, start);
     let world = app.world_mut();
     let worm = encounter(world, worm_id);
     let wounded = encounter(world, wounded_id);
@@ -1577,7 +1580,8 @@ fn prepare_saved_state(app: &mut App) {
     }
     super::use_portal(app, AreaId::OldRelay, "exit");
     super::wait_for_transfer(app, AreaId::NivalisBasin);
-    outpost::place_player(app, WorldLayout::Campaign.start());
+    let start = campaign_site(app.world(), WorldSite::Start);
+    outpost::place_player(app, start);
     let world = app.world_mut();
     world.set_player_data((
         AttributeRanks::default().with_rank(AttributeId::Vitality, 7),
@@ -1733,7 +1737,7 @@ fn assert_restored_encounters(world: &mut World) {
         assert!(
             pose.translation
                 .xz()
-                .distance(WorldLayout::Campaign.keeper().xz())
+                .distance(campaign_site(world, WorldSite::Keeper).xz())
                 >= 7.0
         );
         assert!(pose.rotation.angle_between(home.rotation).abs() < 0.01);

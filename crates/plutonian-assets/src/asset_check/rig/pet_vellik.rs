@@ -7,9 +7,12 @@ use super::super::{
 };
 use super::{PoseTracks, parents, sample_frame};
 use glam::{Mat4, Vec3};
-use plutonian_asset_contracts::{geometry::PLUTONIAN_COLLIDER_RADIUS_M, models::CHARACTER_MODEL};
-use plutonian_game::runtime::{
+use plutonian_asset_contracts::{
     crossing::{VELLIK_COLLIDER_SIZE, VELLIK_MODEL},
+    geometry::PLUTONIAN_COLLIDER_RADIUS_M,
+    models::CHARACTER_MODEL,
+};
+use plutonian_game::runtime::{
     equipment::{HOLSTER_ROOT_BONE, LEFT_SWORD_GRIP, RIGHT_SWORD_GRIP, SPINE_BONE},
     player::{CLIPS, PET_VELLIK, PET_VELLIK_CLIP, WEAPON_ARM_BONES},
 };

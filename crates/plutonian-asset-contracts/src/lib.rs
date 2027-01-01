@@ -8,10 +8,7 @@
 //!
 //! The asset checker finds shipped models by scanning this `src` directory for GLB literals.
 
-// Declared ahead of the contracts that need them, so that adding one leaves the manifest alone.
-use glam as _;
-use plutonian_content as _;
-
+pub mod crossing;
 pub mod enemy;
 pub mod geometry;
 pub mod models;

@@ -15,6 +15,7 @@ pub use plutonian_content::{
 mod journal;
 pub(crate) mod predicate;
 mod quest;
+mod reactions;
 #[cfg(any(test, feature = "test-support"))]
 mod test_support;
 
@@ -25,13 +26,12 @@ pub use journal::{
 pub use plutonian_content::HitQuestAction;
 #[cfg(any(test, feature = "test-support"))]
 pub use quest::MYCELIUM_GOAL;
-pub use quest::{
-    AutoTrackNewQuests, Beacon, QuestActionOnPlayerHit, QuestPlugin, QuestTransitionSystems,
-    SpawnBeaconLens,
-};
-pub(crate) use quest::{PlayerHitQuestActionSystems, beacon_intensity, hit_quest_action};
+pub(crate) use quest::beacon_intensity;
+pub use quest::{AutoTrackNewQuests, Beacon, QuestPlugin, SpawnBeaconLens};
+pub(crate) use reactions::{PlayerHitQuestActionSystems, hit_quest_action};
+pub use reactions::{QuestActionOnPlayerHit, QuestTransitionSystems};
 #[cfg(test)]
-pub(crate) use quest::{react_to_player_hits, record_defeats};
+pub(crate) use reactions::{react_to_player_hits, record_defeats};
 #[cfg(any(test, feature = "test-support"))]
 pub use test_support::{
     record_test_craft, restore_test_journal, restore_test_journal_from, test_facts, test_journal,
