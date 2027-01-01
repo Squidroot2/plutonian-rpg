@@ -986,16 +986,6 @@ fn quest_objective<'a>(app: &'a App, quest_id: &str) -> Option<&'a str> {
         .current_objective(QuestId::new(quest_id))
 }
 
-#[derive(Resource, Default)]
-struct RecordedTransitions(Vec<crate::quest::QuestTransition>);
-
-fn record_transitions(
-    mut reader: MessageReader<crate::quest::QuestTransition>,
-    mut recorded: ResMut<RecordedTransitions>,
-) {
-    recorded.0.extend(reader.read().cloned());
-}
-
 fn save_reload_quietly(app: &mut App, label: &str) {
     app.world_mut()
         .resource_mut::<RecordedTransitions>()
@@ -1026,15 +1016,10 @@ fn assert_single_transition(
 
 #[test]
 fn outward_novice_ladder_plays_from_joining_through_crystal_lance_with_bed_focus_and_reloads() {
-    use crate::quest::{QuestTransitionKind, QuestTransitionSystems};
+    use crate::quest::QuestTransitionKind;
 
     let mut app = playing_game();
-    app.init_resource::<RecordedTransitions>().add_systems(
-        Update,
-        record_transitions
-            .after(QuestTransitionSystems)
-            .run_if(in_state(GameState::Playing)),
-    );
+    record_quest_transitions(&mut app);
     CLARA.enter(&mut app);
 
     // Join The Order as a Mystic through Elder Brannoc: the Mystic branch of

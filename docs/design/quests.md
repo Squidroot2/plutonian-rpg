@@ -28,6 +28,9 @@ Alternative quest solutions may also require a confirmed [perk rank](skill-trees
 checked when offering and accepting the choice;
 learning a perk alone never advances an objective.
 
+Restoring a checkpoint rebuilds that history without replaying it:
+no reward, notification or conversation effect happens a second time.
+
 ## Dependencies and failure
 
 Quests may declare NPCs they depend on,
@@ -80,4 +83,12 @@ lifecycle notifications in
 [`crates/plutonian-game/src/quest/journal/transitions.rs`](../../crates/plutonian-game/src/quest/journal/transitions.rs),
 shared predicates are evaluated in
 [`crates/plutonian-game/src/quest/predicate.rs`](../../crates/plutonian-game/src/quest/predicate.rs),
+earned defeat credit lives in
+[`crates/plutonian-game/src/quest/journal/defeat.rs`](../../crates/plutonian-game/src/quest/journal/defeat.rs),
+combat, crafting and other ECS inputs reach the journal through
+[`crates/plutonian-game/src/quest/reactions.rs`](../../crates/plutonian-game/src/quest/reactions.rs),
+banners are drawn by
+[`crates/plutonian-ui/src/quest_banner.rs`](../../crates/plutonian-ui/src/quest_banner.rs),
+the beacon's visuals belong to
+[`crates/plutonian-game/src/world/beacon.rs`](../../crates/plutonian-game/src/world/beacon.rs),
 with dialogue-driven actions authored in [dialogue.md](dialogue.md).

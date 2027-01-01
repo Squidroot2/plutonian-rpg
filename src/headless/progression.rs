@@ -4,7 +4,10 @@
 //! Inn bed, *Rest Before the Relay* leveling rest, failed saves, disk reloads,
 //! death rollback via **Continue**, and multi-level no-spending challenge runs.
 
-use super::{game, load_session, playing_game, step_until, tap_key};
+use super::{
+    RecordedTransitions, game, load_session, playing_game, record_quest_transitions, step_until,
+    tap_key,
+};
 use crate::{
     GameState,
     attributes::{AttributeId, AttributeRanks},
@@ -1735,16 +1738,6 @@ fn map_tab_tracks_six_day_week_across_sleep_reload_and_death_rollback() {
     );
 }
 
-#[derive(Resource, Default)]
-struct RecordedTransitions(Vec<crate::quest::QuestTransition>);
-
-fn record_transitions(
-    mut reader: MessageReader<crate::quest::QuestTransition>,
-    mut recorded: ResMut<RecordedTransitions>,
-) {
-    recorded.0.extend(reader.read().cloned());
-}
-
 fn quest_title(app: &App, id: crate::quest::QuestId) -> String {
     app.world()
         .resource::<QuestJournal>()
@@ -1841,10 +1834,7 @@ fn quest_transition_banners_fire_once_across_dialogue_world_failure_and_save_rel
     use crate::{
         guard::OUTPOST_GROUP,
         hostility::Hostility,
-        quest::{
-            FIND_YOUR_FOOTING, LAST_LIGHT, OLD_RELAY, QuestTransitionKind, QuestTransitionSystems,
-            WORM_NEST,
-        },
+        quest::{FIND_YOUR_FOOTING, LAST_LIGHT, OLD_RELAY, QuestTransitionKind, WORM_NEST},
         ui::quest_banner::{
             BANNER_BELOW_LEVEL_TOP_PERCENT, QuestBanner, QuestBannerOverlay, QuestBannerQueue,
         },
@@ -1852,12 +1842,7 @@ fn quest_transition_banners_fire_once_across_dialogue_world_failure_and_save_rel
 
     let mut app = playing_game();
     let _temp_dir = TempSaveDir::of(&app);
-    app.init_resource::<RecordedTransitions>().add_systems(
-        Update,
-        record_transitions
-            .after(QuestTransitionSystems)
-            .run_if(in_state(GameState::Playing)),
-    );
+    record_quest_transitions(&mut app);
     for _ in 0..3 {
         app.update();
     }

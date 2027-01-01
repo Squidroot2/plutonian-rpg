@@ -14,8 +14,8 @@ use crate::{
     player::PlayerWorldExt as _,
     quest::{
         CONTAIN_THE_HUSHCAPS, FactId, GREET_THE_CARAVAN, LEARN_TO_COOK, MYCELIUM_GOAL, QuestAction,
-        QuestId, QuestJournal, QuestPlugin, QuestStatus, TOVANS_CRAFTING, TOVANS_MYCELIUM,
-        restore_test_journal, test_relay_journal,
+        QuestId, QuestJournal, QuestPlugin, QuestStatus, QuestTransition, QuestTransitionKind,
+        TOVANS_CRAFTING, TOVANS_MYCELIUM, restore_test_journal, test_relay_journal,
     },
     save::RespawnClock,
     test_app::finish_app,
@@ -77,6 +77,16 @@ impl Story {
             .collect();
         finish_app(&mut app, 3);
         Self { app, speakers }
+    }
+
+    /// The lifecycle messages emitted since the last call.
+    fn take_messages(&mut self) -> Vec<(QuestId, QuestTransitionKind)> {
+        self.app
+            .world_mut()
+            .resource_mut::<Messages<QuestTransition>>()
+            .drain()
+            .map(|message| (message.quest_id, message.kind))
+            .collect()
     }
 
     fn journal(&self) -> &QuestJournal {
@@ -287,7 +297,16 @@ impl Story {
 #[test]
 fn caravan_story_in_order() {
     let mut story = Story::new();
+    story.take_messages();
     story.say(NpcId::Nemi, "report_cavern_hushcaps", "cavern_reported");
+    // One conversation settles both quests, announcing each once.
+    assert_eq!(
+        story.take_messages(),
+        [
+            (CONTAIN_THE_HUSHCAPS, QuestTransitionKind::Completed),
+            (GREET_THE_CARAVAN, QuestTransitionKind::Started),
+        ]
+    );
     assert_eq!(story.objective(GREET_THE_CARAVAN), Some("greet_isera"));
     story.assert_paid(&[CONTAIN_THE_HUSHCAPS]);
     story.arrive();
