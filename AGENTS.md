@@ -11,6 +11,9 @@ authored catalog types, how they are read and validated,
 and the pure rules that play and validation must agree on.
 It and `plutonian-validate` should stay free of the game and engine crates.
 `crates/plutonian-asset-contracts` holds the engine-free asset contracts that gameplay and the asset checker share.
+Declarations both sides must agree on (model paths, rig bones, clips, timing) belong there.
+Checker-only expectations (authored solids, tolerances, and export requirements with no gameplay counterpart) belong in `crates/plutonian-assets`.
+Gameplay behavior that loads, spawns, or plays an asset stays in `crates/plutonian-game`.
 Tool crates also live under `crates/` (`plutonian-assets`, `plutonian-save`, `plutonian-validate`, `plutonian-art-preview`, and the opt-in `plutonian-sim`).
 Unit tests live beside their systems, and `src/smoke/` holds desktop scenarios.
 Keep Blender sources in `art/`, runtime GLBs in `assets/models/`, and asset tooling in `scripts/`.
@@ -48,5 +51,10 @@ Read [coding-standards.md](docs/contributing/coding-standards.md) before writing
 
 Read [art-style.md](docs/design/art-style.md) and [blender_workflow.md](docs/contributing/blender_workflow.md) before touching art.
 Export edited `.blend` sources using the `--export` command in [blender_workflow.md](docs/contributing/blender_workflow.md).
+After exporting, run `cargo run --locked -p plutonian-assets` from the repository root.
+The shipped asset checker runs in the separate `Asset validation` CI job without desktop dependencies or a gameplay build,
+but it still needs a full checkout because it reads the `art/` sources, the LFS GLBs under `assets/models/`, the `data/` catalogs, and the GLB literals under `crates/plutonian-asset-contracts/src`.
+Gameplay catalog, golden-save, and save-schema checks stay in the `Asset and save validation` CI job;
+see [verification.md](docs/contributing/verification.md) for which job runs each check.
 Running `scripts/blender/assets.py` with no script arguments prints usage; `-- --rebuild-all` overwrites source art by rebuilding every registered asset.
 Align collision geometry separately and preserve animation names.
