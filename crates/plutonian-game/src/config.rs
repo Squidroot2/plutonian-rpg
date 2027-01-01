@@ -36,6 +36,7 @@ pub const MAX_MOUSE_SENSITIVITY: f32 = 3.0;
 pub const MOUSE_SENSITIVITY_STEP: f32 = 0.05;
 const VSYNC: &str = "vsync";
 const DEFAULT_VSYNC: bool = true;
+const WINDOW_SIZE: &str = "window_size";
 const ANTI_ALIASING: &str = "anti_aliasing";
 const AUTO_TRACK_NEW_QUESTS: &str = "auto_track_new_quests";
 pub(crate) const DEFAULT_AUTO_TRACK_NEW_QUESTS: bool = true;
@@ -128,6 +129,46 @@ impl BloomQuality {
     }
 }
 
+/// Player-selected size of the window in windowed mode, persisted in `config.toml`.
+/// Declared from smallest to largest.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Hash, VariantArray)]
+pub enum WindowSize {
+    #[serde(rename = "1280x720")]
+    W1280H720,
+    #[default]
+    #[serde(rename = "1280x800")]
+    W1280H800,
+    #[serde(rename = "1600x900")]
+    W1600H900,
+    #[serde(rename = "1920x1080")]
+    W1920H1080,
+    #[serde(rename = "2560x1440")]
+    W2560H1440,
+}
+
+impl WindowSize {
+    pub const fn config_value(self) -> &'static str {
+        match self {
+            Self::W1280H720 => "1280x720",
+            Self::W1280H800 => "1280x800",
+            Self::W1600H900 => "1600x900",
+            Self::W1920H1080 => "1920x1080",
+            Self::W2560H1440 => "2560x1440",
+        }
+    }
+
+    /// The window's client area in logical pixels.
+    pub const fn size(self) -> UVec2 {
+        match self {
+            Self::W1280H720 => UVec2::new(1280, 720),
+            Self::W1280H800 => UVec2::new(1280, 800),
+            Self::W1600H900 => UVec2::new(1600, 900),
+            Self::W1920H1080 => UVec2::new(1920, 1080),
+            Self::W2560H1440 => UVec2::new(2560, 1440),
+        }
+    }
+}
+
 /// Player-selected anti-aliasing preference persisted in `config.toml`.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "snake_case")]
@@ -196,6 +237,8 @@ pub struct UserConfig {
     pub mouse_sensitivity: f32,
     #[serde(deserialize_with = "deserialize_vsync")]
     pub vsync: bool,
+    #[serde(deserialize_with = "deserialize_window_size")]
+    pub window_size: WindowSize,
     #[serde(deserialize_with = "deserialize_anti_aliasing")]
     pub anti_aliasing: AntiAliasing,
     #[serde(deserialize_with = "deserialize_auto_track_new_quests")]
@@ -229,6 +272,13 @@ where
         .map_err(|_| <D::Error as de::Error>::custom(format!("{field} must be a string")))?;
     T::deserialize(StringDeserializer::<D::Error>::new(raw))
         .map_err(|error| <D::Error as de::Error>::custom(format!("invalid {field}: {error}")))
+}
+
+fn deserialize_window_size<'de, D>(deserializer: D) -> Result<WindowSize, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    deserialize_string_enum(deserializer, WINDOW_SIZE)
 }
 
 fn deserialize_anti_aliasing<'de, D>(deserializer: D) -> Result<AntiAliasing, D::Error>
@@ -401,6 +451,7 @@ impl Default for UserConfig {
             effects_volume: DEFAULT_EFFECTS_VOLUME,
             mouse_sensitivity: DEFAULT_MOUSE_SENSITIVITY,
             vsync: DEFAULT_VSYNC,
+            window_size: WindowSize::default(),
             anti_aliasing: AntiAliasing::default(),
             auto_track_new_quests: DEFAULT_AUTO_TRACK_NEW_QUESTS,
             tutorials: DEFAULT_TUTORIALS,
@@ -465,6 +516,14 @@ impl ConfigFile {
 
     pub fn save_vsync(&self, enabled: bool) {
         save_value(self.0.as_deref(), VSYNC, toml::Value::Boolean(enabled));
+    }
+
+    pub fn save_window_size(&self, size: WindowSize) {
+        save_value(
+            self.0.as_deref(),
+            WINDOW_SIZE,
+            toml::Value::String(size.config_value().to_owned()),
+        );
     }
 
     pub fn save_anti_aliasing(&self, mode: AntiAliasing) {
@@ -1316,6 +1375,16 @@ mod tests {
             "directional_shadows",
             "medium",
             "directional_shadows = 90\n",
+        );
+        check(
+            WindowSize::default(),
+            WindowSize::VARIANTS,
+            |config| config.window_size,
+            ConfigFile::save_window_size,
+            WindowSize::config_value,
+            "window_size",
+            "800x600",
+            "window_size = 1280\n",
         );
     }
 

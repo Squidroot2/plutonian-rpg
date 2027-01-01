@@ -212,6 +212,7 @@ fn activate(
             debug_assert!(handled, "binding action is handled by bindings");
         }
         Action::ToggleDisplay => preferences.apply(PreferenceAction::ToggleDisplay),
+        Action::CycleWindowSize => preferences.apply(PreferenceAction::CycleWindowSize),
         Action::ToggleVsync => preferences.apply(PreferenceAction::ToggleVsync),
         Action::CycleAntiAliasing => preferences.apply(PreferenceAction::CycleAntiAliasing),
         Action::CycleBloom => preferences.apply(PreferenceAction::CycleBloom),
