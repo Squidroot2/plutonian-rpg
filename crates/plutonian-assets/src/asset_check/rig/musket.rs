@@ -14,12 +14,12 @@ use super::{PoseTracks, parents};
 
 use glam::{Mat4, Vec3};
 use plutonian_asset_contracts::models::CHARACTER_MODEL;
+use plutonian_asset_contracts::rig::{
+    BACK_SLING_DIRECTION, LEFT_SWORD_GRIP, MUSKET_GRIP, RIGHT_SWORD_GRIP, SPINE_BONE,
+    WEAPON_ARM_BONES,
+};
 use plutonian_asset_contracts::timing::ATTACK_CLIP_FPS;
 use plutonian_content::ItemKind;
-use plutonian_game::runtime::{
-    equipment::{BACK_SLING_DIRECTION, LEFT_SWORD_GRIP, MUSKET_GRIP, RIGHT_SWORD_GRIP, SPINE_BONE},
-    player::WEAPON_ARM_BONES,
-};
 use std::collections::BTreeMap;
 
 const SLUG: &str = "models/methane_slug.glb";

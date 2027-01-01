@@ -17,6 +17,7 @@ use crate::{
 };
 use az::CheckedAs;
 use bevy::{animation::AnimationTargetId, prelude::*, world_serialization::WorldInstanceReady};
+pub use plutonian_asset_contracts::rig::WEAPON_ARM_BONES;
 use std::time::Duration;
 
 use super::ranged_pose::{self, RangedCarry, RangedPose};
@@ -443,9 +444,6 @@ pub fn directional_walk_clips() -> impl Iterator<Item = &'static str> {
         .flat_map(|start| &CLIPS[start + usize::from(Gait::WalkBack)..start + LOCOMOTION_LEN])
         .copied()
 }
-
-/// Upper arm and forearm, in main-hand then off-hand order.
-pub const WEAPON_ARM_BONES: [[&str; 2]; 2] = [["arm-1", "forearm-1"], ["arm1", "forearm1"]];
 
 #[derive(Resource)]
 pub struct AnimationLibrary {
