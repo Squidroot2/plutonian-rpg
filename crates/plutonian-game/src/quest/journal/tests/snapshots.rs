@@ -59,3 +59,52 @@ fn only_new_completions_award_xp_after_partial_progress_failure_or_loading() {
     restored.record(QuestAction::InstalledCore);
     assert_eq!(restored.take_completion_xp(), 70);
 }
+
+/// The checkpoint still owes the Relay return report, and holds an
+/// accepted fact for two quests that hostility or a death forbids.
+/// Restoring must see both before the report settles anything.
+#[test]
+fn restoring_never_starts_a_forbidden_quest_while_reconciling_the_relay_return() {
+    let accepted = FactId::new("accepted_greet_caravan");
+    let guarded = QuestId::new("forbidden_guarded_fixture");
+    let bereaved = QuestId::new("forbidden_bereaved_fixture");
+    let mut declared = quest_with_dependency(
+        guarded,
+        vec![Condition::Predicate(QuestPredicate::HasFact(accepted))],
+        false,
+    );
+    declared.depends_on = Vec::new();
+    declared.guard_hostility = Some("The guards turned hostile.".into());
+    let dependent = quest_with_dependency(
+        bereaved,
+        vec![Condition::Predicate(QuestPredicate::HasFact(accepted))],
+        false,
+    );
+    let mut saved = journal_at_cavern_return().snapshot();
+    saved.progress.remove(CONTAIN_THE_HUSHCAPS.key());
+    saved.tracked.retain(|id| id != CONTAIN_THE_HUSHCAPS.key());
+    saved.facts.insert(accepted.key().to_owned());
+    let catalog = fixture_journal(vec![declared, dependent]).catalog;
+
+    let restored = QuestJournal::from_snapshot(
+        catalog,
+        WorldLayout::Campaign,
+        &saved,
+        &crate::content::test_npcs(),
+        &crate::content::composition::shipped(),
+        RestoredWorld {
+            guards_hostile: true,
+            dead_npcs: &[NpcId::Tovan],
+            discovered: None,
+        },
+    )
+    .expect("fixture checkpoint restores");
+
+    assert_eq!(restored.status(guarded), None);
+    assert_eq!(restored.status(bereaved), None);
+    assert_eq!(
+        restored.status(CONTAIN_THE_HUSHCAPS),
+        Some(QuestStatus::Active),
+        "the owed Relay report is still reconciled"
+    );
+}

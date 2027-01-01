@@ -594,6 +594,7 @@ impl StoresQuest {
             &checkpoint.player.journal,
             npcs,
             &self.facts,
+            Default::default(),
         )
         .expect("saved journal resolves against the fixture");
         assert!(journal.is_complete(Self::ID));

@@ -1,64 +1,15 @@
 //! Which active quests are tracked: manual requests, the auto-tracking
 //! preference, and reconciliation after settlement.
 
-use super::journal::{QuestJournal, QuestOutcome, QuestProgress, QuestStatus, SavedJournal};
-use crate::quest::{QuestCatalog, QuestId};
-use std::collections::{BTreeMap, BTreeSet};
+use super::journal::{QuestJournal, QuestStatus};
+use crate::quest::QuestId;
+use std::collections::BTreeSet;
 
 /// Most quests that can be tracked at once.
 /// Tracking another quest evicts the earliest tracked one.
 pub const MAX_TRACKED_QUESTS: usize = 3;
 
-impl SavedJournal {
-    /// The tracked-list shape check that needs no quest catalog:
-    /// at most `MAX_TRACKED_QUESTS` distinct IDs. Whether each ID
-    /// names a known, active quest is validated when the journal
-    /// is restored from the snapshot.
-    pub(crate) fn tracked_is_valid(&self) -> bool {
-        if self.tracked.len() > MAX_TRACKED_QUESTS {
-            return false;
-        }
-        let mut seen = BTreeSet::new();
-        self.tracked.iter().all(|id| seen.insert(id))
-    }
-}
-
 impl QuestJournal {
-    /// Reject a saved tracked list naming a quest that cannot be
-    /// tracked in the restored run: more IDs than the tracked cap,
-    /// a repeated ID, an ID absent from the catalog, or an ID whose
-    /// saved progress is not active.
-    pub(super) fn validate_saved_tracked(
-        catalog: &QuestCatalog,
-        progress: &BTreeMap<QuestId, QuestProgress>,
-        tracked: &[String],
-    ) -> Result<Vec<QuestId>, String> {
-        if tracked.len() > MAX_TRACKED_QUESTS {
-            return Err(format!(
-                "Saved tracked quests exceed the limit of {MAX_TRACKED_QUESTS}"
-            ));
-        }
-        let mut resolved = Vec::new();
-        for key in tracked {
-            let id = catalog
-                .iter()
-                .find(|quest| quest.id.key() == key)
-                .ok_or_else(|| format!("Unknown tracked quest {key}"))?
-                .id;
-            if resolved.contains(&id) {
-                return Err(format!("Duplicate tracked quest {id}"));
-            }
-            if !matches!(
-                progress.get(&id).map(|saved| &saved.outcome),
-                Some(QuestOutcome::Active(_))
-            ) {
-                return Err(format!("Tracked quest {id} is not active"));
-            }
-            resolved.push(id);
-        }
-        Ok(resolved)
-    }
-
     /// Tracked quest IDs in tracking order, oldest first.
     /// Holds at most `MAX_TRACKED_QUESTS` distinct active quests;
     /// consumers wanting the newest first read it in reverse.

@@ -6,11 +6,12 @@ use crate::guard::guard_home;
 pub(crate) use crate::trading::RESTOCK_DAYS;
 pub(crate) use crate::{
     attributes::AttributeId,
-    content::{enemy_body, test_items, test_placements, test_powers, test_recipes},
+    content::{enemy_body, test_items, test_placements, test_powers, test_quests, test_recipes},
     equipment::EquipmentSlot,
     quest::{
-        CONTAIN_THE_HUSHCAPS, FIND_YOUR_FOOTING, FactId, LAST_LIGHT, QuestAction, QuestOutcome,
-        QuestStatus, REST_BEFORE_THE_RELAY, restore_test_journal, test_journal, test_relay_journal,
+        CONTAIN_THE_HUSHCAPS, FIND_YOUR_FOOTING, FactId, INN_INFESTATION,
+        INN_INFESTATION_STOREROOM_OBJECTIVE, LAST_LIGHT, QuestAction, QuestOutcome, QuestStatus,
+        REST_BEFORE_THE_RELAY, restore_test_journal, test_journal, test_relay_journal,
     },
     storage::ChestId,
     world::WorldLayout,

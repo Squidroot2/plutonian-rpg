@@ -332,6 +332,7 @@ fn a_one_drain_chain_settles_the_same_way_in_any_definition_order() {
             &journal.snapshot(),
             &crate::content::test_npcs(),
             &facts,
+            Default::default(),
         )
         .expect("settled chain restores");
         assert!(restored.pending_transitions().is_empty());

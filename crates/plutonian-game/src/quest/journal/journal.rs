@@ -1,10 +1,10 @@
-//! Journal state, reads and saves.
+//! Journal state and reads.
 
 use super::defeat::DefeatCredit;
 use super::progression::FreshInput;
 use super::transitions::QuestTransition;
 use crate::quest::{
-    CONTAIN_THE_HUSHCAPS, FactCatalog, FactId, LAST_LIGHT, OLD_RELAY, QuestAction, QuestCatalog,
+    CONTAIN_THE_HUSHCAPS, FactId, LAST_LIGHT, OLD_RELAY, QuestAction, QuestCatalog,
     QuestDefinition, QuestEvent, QuestId, RELIGHT_BEACON,
 };
 #[cfg(any(test, feature = "test-support"))]
@@ -12,7 +12,7 @@ use crate::quest::{
     INN_INFESTATION, INN_INFESTATION_CELLAR_OBJECTIVE, INN_INFESTATION_STOREROOM_OBJECTIVE,
 };
 use crate::{
-    content::{ContentId, ItemKind, LocationId, NpcId, Npcs},
+    content::{ItemKind, LocationId, NpcId},
     world::WorldLayout,
 };
 use bevy::prelude::*;
@@ -61,26 +61,10 @@ impl QuestProgress {
     }
 }
 
-fn saved_event(event: QuestEvent) -> QuestEvent<String> {
-    match event {
-        QuestEvent::Greeted(npc) => QuestEvent::Greeted(npc.key().to_owned()),
-    }
-}
-
-fn resolve_event(saved: &QuestEvent<String>, npcs: &Npcs) -> Result<QuestEvent, String> {
-    let event = match saved {
-        QuestEvent::Greeted(key) => QuestEvent::Greeted(
-            NpcId::parse(key).map_err(|error| format!("Greeted NPC {key:?}: {error}"))?,
-        ),
-    };
-    event.validate(npcs)?;
-    Ok(event)
-}
-
 /// Starting revision for a fresh or restored journal.
 /// Tuning detail: consumers compare against a `Local<Option<u64>>` copy,
 /// so any starting value behaves (the first comparison always refreshes).
-const INITIAL_REVISION: u64 = 0;
+pub(super) const INITIAL_REVISION: u64 = 0;
 
 #[derive(Resource, Clone)]
 pub struct QuestJournal {
@@ -158,228 +142,6 @@ impl Default for QuestJournal {
     }
 }
 
-#[derive(
-    Clone,
-    bitcode::Encode,
-    bitcode::Decode,
-    serde::Serialize,
-    serde::Deserialize,
-    schemars::JsonSchema,
-)]
-#[schemars(deny_unknown_fields)]
-pub struct SavedJournal {
-    /// Earned defeat credit by quest key, objective ID, and placement key.
-    /// Sparse: quests and objectives without credit are absent.
-    pub(crate) defeat_credit: BTreeMap<String, BTreeMap<String, BTreeSet<String>>>,
-    pub(super) progress: BTreeMap<String, SavedQuest>,
-    pub(super) occurred: BTreeSet<QuestAction>,
-    pub(super) remembered: BTreeSet<QuestEvent<String>>,
-    pub(super) facts: BTreeSet<String>,
-    /// Item IDs whose single copy has been issued to the player.
-    pub(crate) issued_unique_items: BTreeSet<String>,
-    /// Tracked quest IDs in tracking order, oldest first.
-    /// An empty list means nothing was tracked at the checkpoint;
-    /// restoring it must not auto-track any active quest.
-    pub tracked: Vec<String>,
-}
-
-/// A saved journal decoded against the catalogs, before any reconstruction.
-pub(super) struct ResolvedJournal {
-    pub(super) progress: BTreeMap<QuestId, QuestProgress>,
-    pub(super) remembered: BTreeSet<QuestEvent>,
-    pub(super) facts: BTreeSet<FactId>,
-    pub(super) issued_unique_items: BTreeSet<ItemKind>,
-    pub(super) tracked: Vec<QuestId>,
-    pub(super) defeat_credit: DefeatCredit,
-}
-
-impl SavedJournal {
-    /// Reject any reference the catalogs cannot resolve,
-    /// without building a journal, settling quests or queuing rewards.
-    pub(crate) fn check_references(
-        &self,
-        catalog: &QuestCatalog,
-        npcs: &Npcs,
-        facts: &FactCatalog,
-    ) -> Result<(), String> {
-        self.resolve(catalog, npcs, facts).map(|_| ())
-    }
-
-    pub(super) fn resolve(
-        &self,
-        catalog: &QuestCatalog,
-        npcs: &Npcs,
-        facts: &FactCatalog,
-    ) -> Result<ResolvedJournal, String> {
-        let remembered = self
-            .remembered
-            .iter()
-            .map(|event| resolve_event(event, npcs))
-            .collect::<Result<_, _>>()
-            .map_err(|error| format!("Saved quest event: {error}"))?;
-        let known_facts = self
-            .facts
-            .iter()
-            .map(|key| {
-                let id = FactId::parse(key).map_err(|error| format!("Fact {key:?}: {error}"))?;
-                facts.require(id)?;
-                Ok::<_, String>(id)
-            })
-            .collect::<Result<_, _>>()
-            .map_err(|error| format!("Saved quest fact: {error}"))?;
-        let issued_unique_items = self
-            .issued_unique_items
-            .iter()
-            .map(|key| {
-                ItemKind::parse(key).map_err(|error| format!("Saved issued unique item: {error}"))
-            })
-            .collect::<Result<_, _>>()?;
-        let mut progress = BTreeMap::new();
-        for (id, saved) in &self.progress {
-            let quest = catalog
-                .iter()
-                .find(|quest| quest.id.key() == id)
-                .ok_or_else(|| format!("Unknown saved quest {id}"))?;
-            let objective = |name: &str| {
-                quest
-                    .objective_index(name)
-                    .ok_or_else(|| format!("Unknown saved objective {name} in {id}"))
-            };
-            let outcome = match &saved.outcome {
-                SavedOutcome::Active(name) => QuestOutcome::Active(objective(name)?),
-                SavedOutcome::Completed => QuestOutcome::Completed,
-                SavedOutcome::Failed(reason) => QuestOutcome::Failed(reason.clone()),
-            };
-            let completed = saved
-                .completed
-                .iter()
-                .map(|name| objective(name))
-                .collect::<Result<_, _>>()?;
-            if saved.crafted > 0
-                && !matches!(outcome, QuestOutcome::Active(index) if quest.objectives[index].craft_goal().is_some())
-            {
-                return Err(format!(
-                    "Quest {id} has craft progress without an active craft goal"
-                ));
-            }
-            progress.insert(
-                quest.id,
-                QuestProgress {
-                    outcome,
-                    completed,
-                    crafted: saved.crafted,
-                },
-            );
-        }
-        let tracked = QuestJournal::validate_saved_tracked(catalog, &progress, &self.tracked)?;
-        let mut defeat_credit: DefeatCredit = BTreeMap::new();
-        for (quest_key, objectives) in &self.defeat_credit {
-            let quest = catalog
-                .iter()
-                .find(|quest| quest.id.key() == quest_key)
-                .ok_or_else(|| format!("Unknown saved quest {quest_key}"))?;
-            for (objective_name, credited) in objectives {
-                let requirement = catalog
-                    .defeat_requirement(quest.id, objective_name)
-                    .ok_or_else(|| {
-                        format!(
-                            "Saved defeat credit for {quest_key} objective {objective_name} \
-                                 without a defeat requirement"
-                        )
-                    })?;
-                let mut placements = BTreeSet::new();
-                for key in credited {
-                    let id = ContentId::parse(key)
-                        .map_err(|error| format!("Saved defeat credit: {error}"))?;
-                    if !requirement.placements.contains(&id) {
-                        return Err(format!(
-                            "Saved defeat credit {id} is not a placement of quest {quest_key} \
-                             objective {objective_name}"
-                        ));
-                    }
-                    placements.insert(id);
-                }
-                if !placements.is_empty() {
-                    defeat_credit
-                        .entry(quest.id)
-                        .or_default()
-                        .insert(objective_name.clone(), placements);
-                }
-            }
-        }
-        Ok(ResolvedJournal {
-            progress,
-            remembered,
-            facts: known_facts,
-            issued_unique_items,
-            tracked,
-            defeat_credit,
-        })
-    }
-
-    #[cfg(any(test, feature = "test-support"))]
-    pub(crate) fn insert_fact_key(&mut self, key: &str) {
-        self.facts.insert(key.to_owned());
-    }
-
-    #[cfg(any(test, feature = "test-support"))]
-    pub(crate) fn insert_objective_key(&mut self, quest: QuestId, objective: &str) {
-        self.progress.insert(
-            quest.key().to_owned(),
-            SavedQuest {
-                outcome: SavedOutcome::Active(objective.to_owned()),
-                completed: Vec::new(),
-                crafted: 0,
-            },
-        );
-    }
-}
-
-impl SavedJournal {
-    pub fn has_occurred(&self, action: QuestAction) -> bool {
-        self.occurred.contains(&action)
-    }
-
-    /// Whether this fact is recorded in the saved journal.
-    pub fn has_fact(&self, fact: FactId) -> bool {
-        self.facts.contains(fact.key())
-    }
-
-    /// Whether this item's single copy has been issued to the player.
-    pub(crate) fn has_issued_unique_item(&self, item: ItemKind) -> bool {
-        self.issued_unique_items.contains(item.as_str())
-    }
-}
-
-#[derive(
-    Clone,
-    bitcode::Encode,
-    bitcode::Decode,
-    serde::Serialize,
-    serde::Deserialize,
-    schemars::JsonSchema,
-)]
-#[schemars(deny_unknown_fields)]
-pub(super) struct SavedQuest {
-    pub(super) outcome: SavedOutcome,
-    pub(super) completed: Vec<String>,
-    pub(super) crafted: u32,
-}
-
-#[derive(
-    Clone,
-    bitcode::Encode,
-    bitcode::Decode,
-    serde::Serialize,
-    serde::Deserialize,
-    schemars::JsonSchema,
-)]
-pub(super) enum SavedOutcome {
-    Active(String),
-    Completed,
-    Failed(String),
-}
-
 impl QuestJournal {
     /// Create a fresh journal, honoring the auto-tracking preference
     /// before SessionStart quests settle into the tracked list.
@@ -398,116 +160,6 @@ impl QuestJournal {
         journal.settle(Some(FreshInput::SessionStart));
         journal.clear_pending_transitions();
         journal
-    }
-
-    pub fn snapshot(&self) -> SavedJournal {
-        SavedJournal {
-            defeat_credit: self
-                .defeat_credit
-                .iter()
-                .flat_map(|(quest, objectives)| {
-                    objectives
-                        .iter()
-                        .filter(|(_, credited)| !credited.is_empty())
-                        .map(move |(objective, credited)| (quest, objective, credited))
-                })
-                .fold(
-                    BTreeMap::<String, BTreeMap<String, BTreeSet<String>>>::new(),
-                    |mut saved, (quest, objective, credited)| {
-                        saved.entry(quest.key().to_owned()).or_default().insert(
-                            objective.clone(),
-                            credited.iter().map(|id| id.as_str().to_owned()).collect(),
-                        );
-                        saved
-                    },
-                ),
-            progress: self
-                .entries()
-                .map(|(quest, progress)| {
-                    let objective = |index: usize| quest.objectives[index].id.clone();
-                    let outcome = match &progress.outcome {
-                        QuestOutcome::Active(index) => SavedOutcome::Active(objective(*index)),
-                        QuestOutcome::Completed => SavedOutcome::Completed,
-                        QuestOutcome::Failed(reason) => SavedOutcome::Failed(reason.clone()),
-                    };
-                    let completed = progress.completed.iter().copied().map(objective).collect();
-                    (
-                        quest.id.key().to_owned(),
-                        SavedQuest {
-                            outcome,
-                            completed,
-                            crafted: progress.crafted,
-                        },
-                    )
-                })
-                .collect(),
-            occurred: self.occurred.clone(),
-            remembered: self
-                .remembered
-                .iter()
-                .map(|&event| saved_event(event))
-                .collect(),
-            facts: self
-                .facts
-                .iter()
-                .map(|fact| fact.key().to_owned())
-                .collect(),
-            issued_unique_items: self
-                .issued_unique_items
-                .iter()
-                .map(|item| item.as_str().to_owned())
-                .collect(),
-            tracked: self.tracked.iter().map(|id| id.key().to_owned()).collect(),
-        }
-    }
-
-    pub fn from_snapshot(
-        catalog: QuestCatalog,
-        layout: WorldLayout,
-        snapshot: &SavedJournal,
-        npcs: &Npcs,
-        facts: &FactCatalog,
-    ) -> Result<Self, String> {
-        let ResolvedJournal {
-            progress,
-            remembered,
-            facts: known_facts,
-            issued_unique_items,
-            tracked,
-            defeat_credit,
-        } = snapshot.resolve(&catalog, npcs, facts)?;
-        let mut journal = Self {
-            catalog,
-            layout,
-            progress,
-            occurred: snapshot.occurred.clone(),
-            remembered,
-            facts: known_facts,
-            issued_unique_items,
-            dead_npcs: BTreeSet::new(),
-            pending_completion_xp: 0,
-            defeat_credit,
-            tracked,
-            // The restore-time record below settles with auto-tracking
-            // off, so a quest it starts is not tracked and cannot evict
-            // a restored choice. Settling still drops saved entries the
-            // record itself terminalizes.
-            auto_track: false,
-            ..default()
-        };
-        if journal.has_occurred(QuestAction::ReturnedThroughRelayHatch) {
-            journal.offer_cavern_report();
-        }
-        // The auto-tracking preference is runtime state, not save data:
-        // a restored journal starts from the default until the player's
-        // current setting is applied by the caller.
-        journal.auto_track = true;
-        // The single INITIAL_REVISION assignment, after the restore-time
-        // record above may have bumped it: loading refreshes journal-driven
-        // UI through state changes, so a restored journal starts initial.
-        journal.revision = INITIAL_REVISION;
-        journal.clear_pending_transitions();
-        Ok(journal)
     }
 
     pub fn entries(&self) -> impl Iterator<Item = (&QuestDefinition, &QuestProgress)> {

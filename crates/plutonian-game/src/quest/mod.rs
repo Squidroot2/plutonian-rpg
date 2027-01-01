@@ -21,7 +21,7 @@ mod test_support;
 
 pub use journal::{
     MAX_TRACKED_QUESTS, QuestJournal, QuestOutcome, QuestProgress, QuestStatus, QuestTransition,
-    QuestTransitionKind, SavedJournal,
+    QuestTransitionKind, RestoredWorld, SavedJournal,
 };
 pub use plutonian_content::HitQuestAction;
 #[cfg(any(test, feature = "test-support"))]

@@ -62,6 +62,7 @@ pub fn restore_test_journal_from(
         saved,
         &crate::content::test_npcs(),
         &crate::content::composition::shipped(),
+        Default::default(),
     )
 }
 
