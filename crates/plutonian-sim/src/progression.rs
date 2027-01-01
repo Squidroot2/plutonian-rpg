@@ -303,7 +303,7 @@ mod tests {
             id: ContentId::new(id),
             enemy,
             area: AreaId::NivalisBasin,
-            position: [0.0, 0.0, 0.0],
+            position_local: [0.0, 0.0, 0.0],
             yaw_degrees: 0.0,
             consequential,
             chamber: None,
