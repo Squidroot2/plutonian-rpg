@@ -726,7 +726,7 @@ mod tests {
     use crate::test_app::{STEP, base_app, finish_app};
     use crate::{
         content::{ContentId, WorldRules, composition},
-        crossing::{AuditorDoor, auditor_door_closed, auditor_door_open, sync_auditor_door},
+        crossing::{AuditorDoor, sync_auditor_door},
         inventory::ItemKind,
         quest::{
             FactCatalog, FactId, INN_INFESTATION, INN_INFESTATION_CELLAR_OBJECTIVE,
@@ -2043,8 +2043,10 @@ mod tests {
         let door = app
             .world_mut()
             .spawn((
-                AuditorDoor,
-                Transform::from_translation(auditor_door_closed()),
+                AuditorDoor::new(&crate::content::test_areas()),
+                Transform::from_translation(
+                    AuditorDoor::new(&crate::content::test_areas()).closed_position(),
+                ),
             ))
             .id();
         finish_app(&mut app, 1);
@@ -2084,7 +2086,11 @@ mod tests {
                 .get::<Transform>(door)
                 .expect("door transform")
                 .translation;
-            assert_eq!(position == auditor_door_open(), expected, "world rule");
+            assert_eq!(
+                position == AuditorDoor::new(&crate::content::test_areas()).open_position(),
+                expected,
+                "world rule"
+            );
         }
     }
 }

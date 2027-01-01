@@ -186,12 +186,16 @@ mod tests {
             composition::{self, ModularCatalog},
             test_locations, test_npcs, test_placements,
         },
-        crossing::{AuditorDoor, auditor_door_closed, auditor_door_open, sync_auditor_door},
+        crossing::{AuditorDoor, sync_auditor_door},
         npc_route::NpcRoute,
         quest::{FactId, QuestAction, test_journal},
         test_app::{STEP, base_app, finish_app},
         world::AreaId,
     };
+
+    fn test_door() -> AuditorDoor {
+        AuditorDoor::new(&crate::content::test_areas())
+    }
 
     fn parse(rules: &str) -> WorldRules {
         ron::from_str(rules).expect("fixture world rules parse")
@@ -276,8 +280,8 @@ mod tests {
         let door = app
             .world_mut()
             .spawn((
-                AuditorDoor,
-                Transform::from_translation(auditor_door_closed()),
+                test_door(),
+                Transform::from_translation(test_door().closed_position()),
             ))
             .id();
         finish_app(&mut app, 1);
@@ -295,7 +299,7 @@ mod tests {
             .get::<Transform>(door)
             .expect("door transform")
             .translation
-            == auditor_door_open()
+            == test_door().open_position()
     }
 
     fn replace_catalog(app: &mut App, ilo_id: &str, ilo_when: &str) {
@@ -743,8 +747,8 @@ mod tests {
         let rebuilt_door = app
             .world_mut()
             .spawn((
-                AuditorDoor,
-                Transform::from_translation(auditor_door_closed()),
+                test_door(),
+                Transform::from_translation(test_door().closed_position()),
             ))
             .id();
         let settled = journal_revision(&app);
@@ -760,7 +764,7 @@ mod tests {
                 .get::<Transform>(rebuilt_door)
                 .expect("rebuilt door transform")
                 .translation
-                == auditor_door_closed(),
+                == test_door().closed_position(),
             "the rebuilt door takes its desired closed state"
         );
         assert_eq!(journal_revision(&app), settled);

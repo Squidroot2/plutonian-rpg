@@ -15,7 +15,7 @@ use super::{
 use crate::{
     camera::Orbit,
     content::{NpcId, Placements},
-    crossing::{INN_AUDITOR_POST, INN_CELLAR_HATCH_RETURN},
+    crossing::{INN_CELLAR_HATCH_RETURN, inn_auditor_post},
     dialogue::Dialogue,
     headless_harness::{
         SleepMenuChoice, place_player, sleep_through_menu, step_until, wait_for_playable_area,
@@ -88,7 +88,7 @@ fn debrief_at_the_inn(app: &mut App) -> Result<(), String> {
     talk(
         app,
         NpcId::Auditor,
-        INN_AUDITOR_POST + AUDITOR_APPROACH_OFFSET,
+        inn_auditor_post(app.world().resource::<crate::content::Areas>()) + AUDITOR_APPROACH_OFFSET,
         "inn_debrief",
     )?;
     require_complete(app, INN_DEBRIEF)

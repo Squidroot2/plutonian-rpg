@@ -558,7 +558,7 @@ fn reload_checkpoint(app: &mut App) {
 fn assert_auditor_access(app: &mut App, open: bool) {
     use bevy::ecs::system::RunSystemOnce;
     let (entry, _) = catalog_location(app, "inn");
-    let post = crate::crossing::INN_AUDITOR_POST;
+    let post = crate::crossing::inn_auditor_post(&crate::content::test_areas());
     app.world_mut()
         .run_system_once(
             move |spatial: SpatialQuery, player: Single<(Entity, &Collider), With<Player>>| {
@@ -654,12 +654,16 @@ fn auditor_moves_to_the_inn_after_sleep_and_the_debrief_pays_once() {
             transform
                 .translation
                 .xz()
-                .distance(crate::crossing::INN_AUDITOR_POST.xz())
+                .distance(crate::crossing::inn_auditor_post(&crate::content::test_areas()).xz())
                 < 0.01
         })
     });
     assert!(
-        auditor_at(&app, auditor, crate::crossing::INN_AUDITOR_POST),
+        auditor_at(
+            &app,
+            auditor,
+            crate::crossing::inn_auditor_post(&crate::content::test_areas())
+        ),
         "sleeping mid-walk moves the auditor to the inn station"
     );
     // The door reconciler runs after the placement that recorded
@@ -760,12 +764,16 @@ fn a_bed_save_reload_keeps_the_auditor_at_the_inn() {
             transform
                 .translation
                 .xz()
-                .distance(crate::crossing::INN_AUDITOR_POST.xz())
+                .distance(crate::crossing::inn_auditor_post(&crate::content::test_areas()).xz())
                 < 0.01
         })
     });
     assert!(
-        auditor_at(&app, auditor, crate::crossing::INN_AUDITOR_POST),
+        auditor_at(
+            &app,
+            auditor,
+            crate::crossing::inn_auditor_post(&crate::content::test_areas())
+        ),
         "across reloads the auditor stands at the inn once the meeting day has passed"
     );
     assert_auditor_access(&mut app, true);
@@ -775,7 +783,8 @@ fn a_bed_save_reload_keeps_the_auditor_at_the_inn() {
         .expect("restored auditor")
         .translation;
     assert!(
-        (grounded.y - crate::crossing::INN_AUDITOR_POST.y).abs() < 0.25,
+        (grounded.y - crate::crossing::inn_auditor_post(&crate::content::test_areas()).y).abs()
+            < 0.25,
         "auditor grounded at the inn station height, not lifted: {grounded}"
     );
     assert_eq!(

@@ -2,7 +2,7 @@ use super::{FLATS_FLOOR, HOMES};
 use crate::sawjaw::sawjaw_bounds;
 use crate::{
     content::{ContentId, Locations, NpcId, Placements},
-    crossing::GATE_CENTER,
+    crossing::gate_center,
     headless::{queue_key, sprint_to_waypoint},
     headless_harness::{place_player, step_until},
     player::{PLAYER_GROUND_OFFSET, Player, PlayerWorldExt},
@@ -36,12 +36,13 @@ const FLATS_ROUTE: [(f32, f32); 16] = [
 pub(super) fn gate_obstruction(
     spatial: SpatialQuery,
     player: Single<(Entity, &Collider), With<Player>>,
+    areas: Res<crate::content::Areas>,
 ) -> Option<Entity> {
     let (player, capsule) = *player;
     spatial
         .cast_shape(
             capsule,
-            Vec3::new(GATE_CENTER.x, -0.27, 22.0),
+            Vec3::new(gate_center(&areas).x, -0.27, 22.0),
             Quat::IDENTITY,
             Dir3::Z,
             &ShapeCastConfig::from_max_distance(8.0),
@@ -1313,7 +1314,7 @@ fn walk_storeroom_and_hatch_loop(app: &mut App) {
 
 fn check_storeroom_roach_isolation_and_wake(app: &mut App) {
     use crate::{
-        crossing::INN_AUDITOR_POST,
+        crossing::inn_auditor_post,
         enemy::{EncounterClass, MeleePhase, MeleePursuit},
         roach,
     };
@@ -1371,7 +1372,7 @@ fn check_storeroom_roach_isolation_and_wake(app: &mut App) {
         ("guest bedroom", guest_aisle),
         (
             "auditor post",
-            INN_AUDITOR_POST + Vec3::Y * PLAYER_GROUND_OFFSET,
+            inn_auditor_post(&crate::content::test_areas()) + Vec3::Y * PLAYER_GROUND_OFFSET,
         ),
         (
             "keeper bedroom",

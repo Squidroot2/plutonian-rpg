@@ -12,7 +12,7 @@ use crate::{
         AppearancePiece, BARE_MARKING_FIT, ContentId, NpcId, Placements, PlutonianAppearance,
         SurfaceRole, marking_fit, test_npcs,
     },
-    crossing::{Caravan, CrossingGate, GATE_CENTER, village::Homebound},
+    crossing::{Caravan, CrossingGate, gate_center, village::Homebound},
     dialogue::{Dialogue, Screen, Speaker},
     equipment::{Equipment, EquipmentSlot, WornEquipment},
     guard::GuardPost,
@@ -625,7 +625,7 @@ fn wait_for_caravan(app: &mut App) {
     let (original, _) = caravans
         .single(world)
         .expect("one caravan staged at the open gate");
-    assert!(lead_wagon_z(world, original) > GATE_CENTER.z);
+    assert!(lead_wagon_z(world, original) > gate_center(&crate::content::test_areas()).z);
     step_until(app, 1_000, |world| {
         let (entity, caravan) = caravans
             .single(world)
@@ -639,7 +639,7 @@ fn wait_for_caravan(app: &mut App) {
             world.resource::<QuestJournal>().status(TOVANS_MYCELIUM),
             None
         );
-        lead_wagon_z(world, entity) < GATE_CENTER.z
+        lead_wagon_z(world, entity) < gate_center(&crate::content::test_areas()).z
     });
     petting::assert_only_lead_stopped_is_insufficient(app);
     step_until(app, 1_000, |world| {
