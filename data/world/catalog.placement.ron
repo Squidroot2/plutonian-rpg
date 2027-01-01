@@ -144,8 +144,8 @@
         (id: "clara_camp_hunter_east", enemy: "clan_hunter", area: "clara_abbey", position_local: (55.5, 7.5, 234.8), yaw_degrees: -25.0, consequential: true, defense_group: Some("clan_hunting_camp")),
     ],
     guard_posts: [
-        (id: "guard_west", npc: "sella", position: (-4.22, 0.0, -8.77), facing_xz: (1.0, 0.30), interaction_height_m: 0.35, consequential: true),
-        (id: "guard_east", npc: "orren", position: (-4.22, 0.0, -11.23), facing_xz: (1.0, 0.30), interaction_height_m: 0.35, consequential: true),
+        (id: "guard_west", npc: "sella", position_local: (-4.22, 0.0, -8.77), facing_xz: (1.0, 0.30), interaction_height_m: 0.35, consequential: true),
+        (id: "guard_east", npc: "orren", position_local: (-4.22, 0.0, -11.23), facing_xz: (1.0, 0.30), interaction_height_m: 0.35, consequential: true),
     ],
     npc_routes: [
         // Ilo's rounds: camp (resolved from his placement), the lit

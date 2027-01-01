@@ -835,7 +835,10 @@ fn watch_residents_walk_home(app: &mut App) {
         assert_eq!(guards.iter(world).count(), GuardPost::VARIANTS.len());
         let placements = world.resource::<Placements>();
         for (post, pose, gait) in guards.iter(world) {
-            let home = guard_home(placements.guard_post(*post));
+            let home = guard_home(
+                world.resource::<plutonian_game::content::Areas>(),
+                placements.guard_post(*post),
+            );
             assert_eq!(*gait, NpcGait::Idle);
             assert!(pose.translation.xz().distance(home.translation.xz()) < 0.25);
         }

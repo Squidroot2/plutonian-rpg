@@ -3,6 +3,7 @@ use crate::{
     charger_roach::{ChargerPhase, ChargerPursuit},
     clan::{ClanCasterAction, ClanHunterAction},
     combat::Dead,
+    content::Areas,
     enemy::{MeleePhase, MeleePursuit, ranged::RangedAttack},
     guard::{GuardPost, outpost_defends},
     gullet_moth::{BoundedFlight, FlightPhase},
@@ -54,6 +55,7 @@ pub(super) struct Threats<'w, 's> {
     guards: Query<'w, 's, (), (With<GuardPost>, Without<Dead>)>,
     casters: Query<'w, 's, &'static ClanCasterAction, Without<Dead>>,
     hunters: Query<'w, 's, &'static ClanHunterAction, Without<Dead>>,
+    areas: Option<Res<'w, Areas>>,
     hostility: Option<Res<'w, Hostility>>,
     player: Query<'w, 's, &'static Transform, With<Player>>,
 }
@@ -81,11 +83,15 @@ impl Threats<'_, '_> {
                 .iter()
                 .any(|e| !matches!(e.phase, SawjawPhase::Roosting | SawjawPhase::Returning))
             || (!self.guards.is_empty()
-                && self.hostility.as_deref().is_some_and(|hostility| {
-                    self.player
-                        .single()
-                        .is_ok_and(|pose| outpost_defends(hostility, pose.translation))
-                }))
+                && self
+                    .areas
+                    .as_deref()
+                    .zip(self.hostility.as_deref())
+                    .is_some_and(|(areas, hostility)| {
+                        self.player
+                            .single()
+                            .is_ok_and(|pose| outpost_defends(areas, hostility, pose.translation))
+                    }))
             || self.casters.iter().any(ClanCasterAction::engaged)
             || self.hunters.iter().any(ClanHunterAction::engaged)
     }
@@ -103,7 +109,8 @@ mod tests {
         app.add_plugins((MinimalPlugins, StatesPlugin, CombatPlugin))
             .insert_state(GameState::Playing)
             .init_resource::<Dialogue>()
-            .init_resource::<Hostility>();
+            .init_resource::<Hostility>()
+            .insert_resource(crate::content::test_areas());
         app.world_mut()
             .resource_mut::<Hostility>()
             .raise(OUTPOST_GROUP);

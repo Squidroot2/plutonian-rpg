@@ -116,7 +116,7 @@ pub fn test_relocated_guard_post() -> Placements {
         .iter_mut()
         .find(|entry| entry.id == GuardPost::West.key())
         .expect("the west post exists");
-    west.position[0] += 0.75;
+    west.position_local[0] += 0.75;
     west.facing_xz = [-1.0, 0.0];
     placements
 }

@@ -256,7 +256,10 @@ fn live_recovery_restores_exact_health_and_pose_without_reentry_resets() {
         .get_mut::<Health>(worm)
         .expect("worm health")
         .set_current(7.5);
-    let guard_home = guard_home(placements.guard_post(GuardPost::West));
+    let guard_home = guard_home(
+        &crate::content::test_areas(),
+        placements.guard_post(GuardPost::West),
+    );
     let guard_pose = guard_home.translation + Vec3::X * 2.0;
     let guard = world
         .spawn((
