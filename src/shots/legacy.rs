@@ -6,8 +6,7 @@
 //! migrates (see #1580).
 
 use super::{
-    crafting, dialogue, inn_cellar, orbit, outdoor_area, power_cavern, quest_hud, relay, roster,
-    sleep_allocation, worm_nest,
+    dialogue, inn_cellar, outdoor_area, power_cavern, quest_hud, relay, roster, worm_nest,
 };
 use bevy::prelude::*;
 
@@ -17,7 +16,6 @@ use bevy::prelude::*;
 pub(super) enum ShotStep {
     #[default]
     WaitPlaying,
-    Crafting(crafting::Step),
     WormNest(worm_nest::Step),
     InnCellar(inn_cellar::Step),
     OutdoorArea(outdoor_area::Step),
@@ -25,8 +23,6 @@ pub(super) enum ShotStep {
     PowerCavern(power_cavern::Step),
     Roster(roster::Step),
     QuestHud(quest_hud::Step),
-    SleepAllocation(sleep_allocation::Step),
-    Orbit(orbit::Step),
     Dialogue(dialogue::Step),
 }
 
