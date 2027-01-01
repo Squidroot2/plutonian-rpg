@@ -1,16 +1,14 @@
 use super::{
-    PopulationSmokePlugin, ResidencyPlugin, SmokeInputPlugin, audio, bench,
-    compact_capture::{CompactCapture, CompactSize},
-    console, drill, equipment,
+    PopulationSmokePlugin, ResidencyPlugin, audio, bench, console, drill, equipment,
     equipment::{EquipmentSmoke, EquipmentSmokePlugin},
-    input::{ScriptText, ScriptedTextInput, ui_pointer_location},
-    inventory,
-    inventory::{
-        InventorySmoke, InventorySmokePlugin, PreviewViews, assert_preview_visible, click, walk,
-    },
+    inventory::{InventorySmoke, InventorySmokePlugin, PreviewViews, assert_preview_visible, walk},
     nemi, quest_tracking,
     spear::{SpearSmoke, SpearSmokePlugin},
     statuses, world,
+};
+use crate::desktop_automation::input::{ScriptText, ScriptedTextInput};
+use crate::desktop_automation::{
+    CompactCapture, CompactSize, DesktopInputPlugin, click, percentile, ui_pointer_location,
 };
 use crate::world::WorldSite;
 use crate::{
@@ -19,7 +17,7 @@ use crate::{
     content::{BackgroundId, Backgrounds, ContentId, Items, Powers, Statuses},
     controls::{Control, Keybinds},
     dialogue::{Dialogue, Page, Screen, Speaker},
-    interaction::{InteractionTarget, Nearby, Target},
+    interaction::{InteractionTarget, Nearby, Target, pointer_click},
     inventory::{DropRequest, Inventory, ItemKind, SelectConsumable},
     loading::LoadStatus,
     loading::PendingScene,
@@ -103,24 +101,6 @@ impl WallBackstop {
             }
             Err(VarError::NotPresent) => Self(DEFAULT_WALL_BACKSTOP),
             Err(VarError::NotUnicode(_)) => panic!("{VARIABLE} must contain a positive integer"),
-        }
-    }
-}
-
-/// The directional shadow preset selected for this smoke or shots run, if any.
-/// Smoke and shots runs load an isolated config, so a saved quality never
-/// reaches them; this environment variable selects the preset instead.
-pub(crate) fn directional_shadows_env_override() -> Option<crate::config::DirectionalShadowQuality>
-{
-    const VARIABLE: &str = "PLUTONIAN_DIRECTIONAL_SHADOWS";
-    match env::var(VARIABLE) {
-        Ok(value) => Some(
-            crate::config::DirectionalShadowQuality::from_config_value(&value)
-                .expect("PLUTONIAN_DIRECTIONAL_SHADOWS must be 'off', 'low', or 'high'"),
-        ),
-        Err(VarError::NotPresent) => None,
-        Err(VarError::NotUnicode(_)) => {
-            panic!("{VARIABLE} must be 'off', 'low', or 'high'")
         }
     }
 }
@@ -225,7 +205,7 @@ impl Plugin for SmokePlugin {
             SmokeScenario::Console => console::register,
             SmokeScenario::Bench => register_bench,
         };
-        app.add_plugins(SmokeInputPlugin)
+        app.add_plugins(DesktopInputPlugin)
             .insert_resource(SmokeRun(Instant::now()))
             .insert_resource(WallBackstop::from_env())
             .insert_resource(SmokeBackground(if self.scenario == SmokeScenario::World {
@@ -391,24 +371,6 @@ impl SmokeFrameSamples {
                 .push(now.duration_since(prev).as_secs_f64() * 1000.0);
         }
     }
-}
-
-pub(crate) fn percentile(sorted: &[f64], fraction: f64) -> f64 {
-    use az::CheckedAs;
-    if sorted.is_empty() {
-        return 0.0;
-    }
-    let max_index = sorted.len() - 1;
-    let count_f64 = u32::try_from(sorted.len())
-        .map(f64::from)
-        .expect("smoke frame count fits in u32");
-    let index = (count_f64 * fraction)
-        .floor()
-        .max(0.0)
-        .checked_as::<usize>()
-        .expect("clamped percentile index fits in usize")
-        .min(max_index);
-    sorted[index]
 }
 
 fn report_timing(
@@ -1594,7 +1556,7 @@ fn check_journal(
                 .iter()
                 .find(|(_, row)| row.id == LAST_LIGHT && row.status == QuestStatus::Active)
                 .expect("The Last Light must have an active journal row");
-            commands.ecs.trigger(inventory::pointer_click(row));
+            commands.ecs.trigger(pointer_click(row));
             *step = ArenaStep::SelectJournal(position);
         }
         ArenaStep::SelectJournal(position) => {
@@ -1664,7 +1626,7 @@ fn click_journal_toggle(
         .iter()
         .find(|(_, toggle)| toggle.id == LAST_LIGHT)
         .expect("The Last Light must have a tracking checkbox");
-    commands.ecs.trigger(inventory::pointer_click(toggle));
+    commands.ecs.trigger(pointer_click(toggle));
 }
 
 fn check_beacon_quest(

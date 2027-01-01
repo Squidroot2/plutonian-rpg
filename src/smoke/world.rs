@@ -10,10 +10,8 @@
 //! cancellations, plain-sleep rollbacks, and failed saves stay covered by
 //! the focused headless tests in `headless::relay`, `headless::progression`,
 //! and `headless::sleep_allocation`.
-use super::{
-    ClickPhase, SmokeCommands, capture,
-    input::{send_click_at, ui_pointer_location},
-};
+use super::{SmokeCommands, capture};
+use crate::desktop_automation::{ClickPhase, send_click_at, ui_pointer_location};
 use crate::{
     GameState,
     attributes::{AttributeAllocationDraft, AttributeId, AttributeRanks},

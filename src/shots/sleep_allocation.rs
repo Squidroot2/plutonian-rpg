@@ -11,11 +11,11 @@ use crate::{
     attributes::{AttributeAllocationDraft, AttributeId, AttributeRanks, MAX_RANK},
     camera::Orbit,
     content::{ContentId, Skills},
+    desktop_automation::{CompactCapture, CompactSize},
     interaction::{InteractionTarget, Nearby},
     level::Level,
     player::{Dodge, Player},
     skills::SkillRanks,
-    smoke::compact_capture::{CompactCapture, CompactSize},
     ui::{
         orbit_ui::OrbitTarget,
         sleep_allocation::{

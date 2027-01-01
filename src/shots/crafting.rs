@@ -4,11 +4,11 @@ use crate::{
     camera::Orbit,
     content::{ContentId, ItemKind, Items, Recipe, RecipeStack, RecipeStation, Recipes, Skills},
     crafting::{CraftAmount, KnownRecipes, effective_ingredient_quantity},
+    desktop_automation::click,
     interaction::{InteractionTarget, Nearby},
     inventory::Inventory,
     player::{Dodge, Player},
     skills::{SkillModifiers, SkillRanks},
-    smoke::inventory::click,
     ui::crafting_ui::{CraftControl, RecipeCounts},
     world::AreaId,
 };

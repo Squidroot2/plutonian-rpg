@@ -1,11 +1,12 @@
 //! Exercises pickup, quantities, and dropping through the live inventory UI.
-use super::{
-    SmokeCommands,
-    input::{ScriptText, ScriptedTextInput},
-};
+use super::SmokeCommands;
 use crate::{
     GameState,
     camera::{FollowCamera, Orbit},
+    desktop_automation::{
+        click,
+        input::{ScriptText, ScriptedTextInput},
+    },
     equipment::EquipmentSlot,
     interaction::{InteractionTarget, Nearby},
     inventory::{Inventory, ItemKind, Pickup},
@@ -21,8 +22,6 @@ use bevy::{
     render::view::screenshot::Screenshot,
 };
 use std::{any::TypeId, time::Duration};
-
-pub(crate) use crate::interaction::pointer_click;
 
 pub(super) type PreviewViews<'w, 's> =
     Query<'w, 's, (&'static RenderTarget, &'static VisibleEntities), With<Camera3d>>;
@@ -66,19 +65,6 @@ impl Plugin for InventorySmokePlugin {
         );
     }
 }
-pub(crate) fn click<T: Component + PartialEq>(
-    commands: &mut Commands,
-    action: T,
-    actions: &Query<(Entity, &T)>,
-) {
-    let entity = actions
-        .iter()
-        .find(|(_, kind)| **kind == action)
-        .expect("missing smoke test UI action")
-        .0;
-    commands.trigger(pointer_click(entity));
-}
-
 pub(super) fn bag_action(
     actions: &Query<(Entity, &InventoryAction)>,
     item: ItemKind,

@@ -7,8 +7,8 @@
 
 use super::{OutputDir, SETTLE_FRAMES, ShotStep, capture_to, fail};
 use crate::{
+    desktop_automation::{CompactCapture, CompactSize},
     interaction::pointer_click,
-    smoke::compact_capture::{CompactCapture, CompactSize},
     ui::{
         menu_ui::MENU_SELECTED_BORDER,
         settings::{Action, KeybindsPane, Section, SettingsMenu, SettingsPanel},

@@ -17,11 +17,11 @@
 //! frame budgets and complete on conditions (objective credits and
 //! grounded landings), never on exact movement speeds.
 use super::{
-    ClickPhase, SmokeCommands, capture,
-    compact_capture::{CompactCapture, CompactSize},
-    input::send_ui_click,
-    inventory::pointer_click,
+    SmokeCommands, capture,
     world::{TENT_APPROACH, assert_bed_menu_offers_save, assert_checkpoint_bed, at_bed, defeat},
+};
+use crate::desktop_automation::{
+    ClickPhase, CompactCapture, CompactSize, send_click_at, send_ui_click,
 };
 use crate::guard::guard_home;
 use crate::{
@@ -34,7 +34,7 @@ use crate::{
     controls::{Binding, Control, KeybindCategory, KeybindSlot, Keybinds},
     dialogue::{Dialogue, DialogueCatalog, Page, Screen},
     guard::GuardPost,
-    interaction::{InteractionTarget, Nearby},
+    interaction::{InteractionTarget, Nearby, pointer_click},
     nemi::Nemi,
     player::{DODGE_KEY, PLAYER_GROUND_OFFSET, Player},
     player_menu::{MenuTab, PlayerMenu},
@@ -1547,7 +1547,7 @@ pub(super) fn drive_game_over(
     }
     if *visibility != Visibility::Inherited
         || !animation.is_finished()
-        || !super::input::send_click_at(*window, &mut pointer, layout, transform, click)
+        || !send_click_at(*window, &mut pointer, layout, transform, click)
     {
         return;
     }
