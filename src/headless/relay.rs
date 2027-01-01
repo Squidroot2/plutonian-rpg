@@ -462,37 +462,33 @@ fn service_gate_passage(app: &mut App) -> Option<Entity> {
 
 fn assert_relay_notes_and_pickups(app: &mut App) {
     let expected_notes = [
-        (NoticeId::OldRelayAirlockSlate, Vec3::new(-2.1, 0.905, -6.4)),
-        (
-            NoticeId::OldRelayWatchLedger,
-            Vec3::new(-15.0, -1.8 + 0.905, -23.3),
-        ),
-        (
-            NoticeId::OldRelayMaintenanceLog,
-            Vec3::new(21.3, -1.8 + 0.905, -33.8),
-        ),
-        (
-            NoticeId::OldRelayCalibrationNote,
-            Vec3::new(-10.4, -1.8 + 0.905, -57.8),
-        ),
+        ("old_relay_airlock_slate", Vec3::new(1.0, -0.045, 0.0)),
+        ("old_relay_watch_ledger", Vec3::new(1.1, -0.045, 0.0)),
+        ("old_relay_maintenance_log", Vec3::new(1.1, -0.045, 0.0)),
+        ("old_relay_calibration_note", Vec3::new(0.0, -0.045, 1.2)),
     ];
-    for (notice, local_approach) in expected_notes {
-        let approach = super::area_point(app.world(), AreaId::OldRelay, local_approach);
-        let note_entity = {
+    for (site_name, approach_offset) in expected_notes {
+        let site_id = ContentId::new(site_name);
+        let (note_entity, notice, anchor) = {
             let world = app.world_mut();
             world
-                .query::<(Entity, &crate::interaction::ReadableNotice)>()
+                .query::<(Entity, &crate::interaction::ReadableNotice, &Transform)>()
                 .iter(world)
-                .find_map(|(entity, item)| {
-                    (item.area == AreaId::OldRelay && item.notice == notice).then_some(entity)
+                .find_map(|(entity, site, pose)| {
+                    (site.area == AreaId::OldRelay && site.id == site_id).then_some((
+                        entity,
+                        site.notice,
+                        pose.translation,
+                    ))
                 })
-                .unwrap_or_else(|| panic!("Old Relay note {notice:?} must spawn"))
+                .unwrap_or_else(|| panic!("Old Relay note {site_id:?} must spawn"))
         };
+        let approach = anchor + approach_offset;
         place_player(app, approach);
         assert_eq!(
             app.world().resource::<Nearby>().0,
             Some((note_entity, InteractionTarget::Read)),
-            "expected readable note {notice:?} to be selectable from {approach}"
+            "expected readable note {site_id:?} to be selectable from {approach}"
         );
         tap_key(app, KeyCode::KeyE, "e");
         assert_notice(app.world(), notice);
