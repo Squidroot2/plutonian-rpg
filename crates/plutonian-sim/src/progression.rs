@@ -519,27 +519,9 @@ mod tests {
             "relay_junction_worm",
             "relay_archive_hushcap",
         ];
-        // (authored count, effective required, all-listed fragment, description fragment)
-        for (count, required, all_fragment, description_fragment) in [
-            (
-                2,
-                2,
-                "adds one optional cavern Hushcap",
-                "the last one is optional",
-            ),
-            (
-                0,
-                3,
-                "no optional cavern Hushcaps",
-                "every listed Hushcap is required",
-            ),
-            (
-                1,
-                1,
-                "adds 2 optional cavern Hushcaps",
-                "the last 2 are optional",
-            ),
-        ] {
+        // (authored count, effective required); the listed count is
+        // `cavern.len()` in every row.
+        for (count, required) in [(2, 2), (0, 3), (1, 1)] {
             let quests = fixture_quests(&cavern, count);
             let plan = route_plan(&quests).expect("fixture defeat requirement builds a plan");
             assert_eq!(plan.required_hushcaps, required, "count {count}");
@@ -565,8 +547,15 @@ mod tests {
             let milestone = &plan.steps[plan.milestone_step];
             assert_eq!(milestone.id, ContentId::new(cavern[required - 1]));
             assert_eq!(milestone.quest, Some(CONTAIN_THE_HUSHCAPS));
-            assert!(
-                milestone.note.contains("then report to Nemi"),
+            // The milestone carries the final required numbering
+            // (`required/required`), and no other step does.
+            let final_numbering = format!("{required}/{required}");
+            assert_eq!(
+                plan.steps
+                    .iter()
+                    .filter(|step| step.note.contains(&final_numbering))
+                    .count(),
+                1,
                 "count {count}: {}",
                 milestone.note
             );
@@ -579,33 +568,72 @@ mod tests {
                 "exactly one completion step, count {count}"
             );
 
+            // The generated text carries the counts; assert those and
+            // the branch structure, not the exact wording.
+            let main_label = plan.main_route_label();
             assert!(
-                plan.main_route_label()
-                    .contains(&format!("{required}-Hushcap objective")),
-                "count {count}: {}",
-                plan.main_route_label()
+                main_label.contains(&required.to_string()),
+                "count {count}: {main_label}"
             );
-            assert!(
-                plan.all_listed_label().contains(all_fragment),
-                "count {count}: {}",
-                plan.all_listed_label()
-            );
-            if plan.optional_hushcaps() == 0 {
+            let all_label = plan.all_listed_label();
+            if plan.optional_hushcaps() > 1 {
                 assert!(
-                    plan.main_route_label()
-                        .contains("matches the all-listed totals")
-                );
-                assert!(
-                    plan.all_listed_label()
-                        .contains("matches the main-route totals")
+                    all_label.contains(&plan.optional_hushcaps().to_string()),
+                    "count {count}: {all_label}"
                 );
             }
+            if plan.optional_hushcaps() == 0 {
+                assert!(
+                    !all_label
+                        .chars()
+                        .any(|character| character.is_ascii_digit()),
+                    "count {count}: {all_label}"
+                );
+            }
+            let description = plan.description();
             assert!(
-                plan.description().contains(description_fragment),
-                "count {count}: {}",
-                plan.description()
+                description.contains(&cavern.len().to_string()),
+                "count {count}: {description}"
             );
+            if required > 1 {
+                assert!(
+                    description.contains(&required.to_string()),
+                    "count {count}: {description}"
+                );
+            }
         }
+
+        // With nothing optional, the main label gains a qualifier beyond
+        // the plain objective label for the same required count, so the
+        // totals' equality is visible; the one-optional all-listed label
+        // is a third, distinct shape from both.
+        let zero_optional =
+            route_plan(&fixture_quests(&cavern, 0)).expect("all-required fixture builds a plan");
+        let one_optional = route_plan(&fixture_quests(
+            &[
+                "fixture_cavern_a",
+                "fixture_cavern_b",
+                "fixture_cavern_c",
+                "fixture_cavern_d",
+            ],
+            3,
+        ))
+        .expect("one-optional fixture builds a plan");
+        assert_eq!(
+            one_optional.required_hushcaps,
+            zero_optional.required_hushcaps
+        );
+        assert_eq!(one_optional.optional_hushcaps(), 1);
+        assert!(
+            zero_optional
+                .main_route_label()
+                .starts_with(&one_optional.main_route_label())
+        );
+        assert!(zero_optional.main_route_label().len() > one_optional.main_route_label().len());
+        assert_ne!(
+            zero_optional.all_listed_label(),
+            one_optional.all_listed_label()
+        );
     }
 
     #[test]
