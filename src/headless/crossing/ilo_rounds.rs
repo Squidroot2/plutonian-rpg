@@ -516,6 +516,7 @@ fn ilo_route_stops() -> Vec<RouteStop> {
             .npc_route(NpcRouteId::new("ilo_waystone_rounds"))
             .expect("the shipped route definition"),
         placements.npc_placement(NpcId::Ilo).expect("Ilo is placed"),
+        &crate::content::test_areas(),
     )
     .stops()
     .to_vec()
@@ -535,6 +536,6 @@ fn rounds_pause_seconds() -> f32 {
 
 fn ilo_post() -> Vec3 {
     test_placements()
-        .npc_post(NpcId::Ilo)
+        .npc_post(NpcId::Ilo, &crate::content::test_areas())
         .expect("Ilo is placed")
 }

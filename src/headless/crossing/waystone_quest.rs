@@ -727,6 +727,6 @@ fn waystone_quest_full_backpack_and_ilo_death_before_during_and_after() {
 
 fn ilo_post() -> Vec3 {
     test_placements()
-        .npc_post(NpcId::Ilo)
+        .npc_post(NpcId::Ilo, &crate::content::test_areas())
         .expect("Ilo is placed")
 }

@@ -135,7 +135,7 @@ fn push_view(views: &mut Vec<arbitrary::ArbitraryView>, spec: &str) -> Result<()
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shots::shots::ShotSuite;
+    use crate::shots::ShotSuite;
 
     const VIEW_A: &str = "file=a.png;spot=0,0;bearing=0";
     const VIEW_B: &str = "file=b.png;spot=0,0;bearing=0";

@@ -52,12 +52,12 @@ pwsh scripts/smoke.ps1 console
 ```
 
 CI builds and tests Ubuntu and Windows in parallel for non-Markdown changes.
-On Ubuntu, build/test, formatting/Clippy, asset validation, asset and save validation, and script checks
+On Ubuntu, build/test, formatting/Clippy, asset validation, content and save validation, and script checks
 (Ruff, release-policy tests, PSScriptAnalyzer, Pyright) run as separate parallel jobs,
 so each reports its own failures without waiting on the others.
 The `Asset validation` job runs the `plutonian-asset-contracts` and `plutonian-assets` tests and then the shipped asset checker (`cargo run --locked -p plutonian-assets`),
 without installing desktop dependencies or building gameplay.
-The `Asset and save validation` job still runs gameplay catalog validation, golden save round trips, and the save schema check.
+The `Content and save validation` job still runs gameplay catalog validation, golden save round trips, and the save schema check.
 To repeat the asset checks locally, run the three commands above separately from the repository root.
 The checker needs a full checkout with Git LFS assets because it reads the `.blend` sources under `art/`, the GLBs under `assets/models/`, and the catalogs under `data/`,
 even though it builds no gameplay or engine code.

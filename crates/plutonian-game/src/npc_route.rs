@@ -3,7 +3,7 @@
 use crate::{
     GameState,
     combat::Dead,
-    content::{NpcId, NpcPlacement, NpcRouteDefinition, NpcRouteStopDefinition},
+    content::{Areas, NpcId, NpcPlacement, NpcRouteDefinition, NpcRouteStopDefinition},
     dialogue::{Dialogue, Screen},
     enemy::{self, GroundMovement, clear_path},
     navigation::{
@@ -57,9 +57,18 @@ impl RouteStop {
     }
 }
 
-/// Build the route for `placement`'s NPC: the home stop (if any)
-/// resolves to that placement's pose, every other stop stands as authored.
-pub fn build_npc_route(definition: &NpcRouteDefinition, placement: &NpcPlacement) -> NpcRoute {
+/// Build the route for `placement`'s NPC, resolving its stops into world
+/// space: the home stop (if any) takes that placement's pose, every other
+/// stop stands as authored in the route's Area.
+///
+/// # Panics
+///
+/// If `areas` cannot translate a stop, which placement validation rejects.
+pub fn build_npc_route(
+    definition: &NpcRouteDefinition,
+    placement: &NpcPlacement,
+    areas: &Areas,
+) -> NpcRoute {
     let stop = |position: [f32; 2], facing_xz: [f32; 2], pause_seconds| {
         RouteStop::new(
             Vec2::from_array(position),
@@ -71,16 +80,23 @@ pub fn build_npc_route(definition: &NpcRouteDefinition, placement: &NpcPlacement
         .stops
         .iter()
         .map(|authored| match *authored {
-            NpcRouteStopDefinition::Home { pause_seconds } => stop(
-                [placement.position[0], placement.position[2]],
-                placement.facing_xz,
-                pause_seconds,
-            ),
+            NpcRouteStopDefinition::Home { pause_seconds } => {
+                let [x, _, z] = placement
+                    .position_world(areas)
+                    .expect("NPC placements are validated against the Areas");
+                stop([x, z], placement.facing_xz, pause_seconds)
+            }
             NpcRouteStopDefinition::Point {
-                position,
+                position_local,
                 facing_xz,
                 pause_seconds,
-            } => stop(position, facing_xz, pause_seconds),
+            } => stop(
+                definition
+                    .point_world_xz(areas, position_local)
+                    .expect("patrol points are validated against the Areas"),
+                facing_xz,
+                pause_seconds,
+            ),
         })
         .collect();
     NpcRoute::starting_at(definition.area, stops, definition.start_stop)

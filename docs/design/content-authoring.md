@@ -39,11 +39,16 @@ NPCs, notices, shops and individual story milestones can grow without extending 
 
 ## Typed identifiers
 
-NPCs and quests are the first families converted.
+NPCs and quests were the first families converted.
 `NpcId` and `QuestId` wrap the stable key,
 and the catalog decides which keys exist.
 Rust names constants only for the people and quests its mechanics single out,
 and catalog validation requires each of them.
+Areas and notices follow the same pattern:
+`AreaId` and `NoticeId` wrap their keys,
+with constants only for Areas a mechanic singles out
+and notices a mechanic raises or gates.
+A readable site instead carries a plain key scoped to its Area.
 
 An NPC entry states the facts a mechanic reads about them:
 `name`, `area` (Nivalis Basin unless stated) and `role`.
@@ -133,6 +138,7 @@ A definition holds:
 - the world origin for its visual and collision scenes, including any backdrop;
 - the lighting profile it uses by default, plus authored point lights;
 - checkpoint beds and crafting stations at local fixture coordinates;
+- readable notice sites at local fixture coordinates;
 - whether it has a map sheet, which an outdoor Area always does.
 
 A transition is one record in the same catalog that names both of its ends.
@@ -149,14 +155,26 @@ Locations, Landmarks and Regions, placements, and NPC homes.
 Quiet-day renewal applies to every Area, so a definition does not mention it.
 
 Shared code builds and owns the catalog's terrain, beds, stations, point lights,
-portal mouths, and sky for each Area instance.
+readable notice sites, portal mouths, and sky for each Area instance.
 Rust keeps behavior: how a transfer works, what a lighting profile looks like
 and how it blends at a doorway, locked entrances, moving fixtures, and encounters
 with their own logic.
 A definition selects one of these by name and never describes its steps.
+An ordinary readable notice is a shared fixture:
+the Area record places the site and names its prompt and anchor,
+the dialogue catalog owns the reusable text,
+and reading it changes no durable state,
+so loading, re-entry and rebuilds all restore the same offer.
 Add an Area-specific observer only for behavior that does not fit a shared fixture,
-such as a readable notice with its own story response or a stateful world prop.
-The [Area guide](../contributing/adding-an-area.md) includes a data-only outdoor example.
+such as a stateful world prop,
+or a read whose availability or effect is bespoke.
+The Relay survey log is that case:
+its text stays in dialogue data,
+while the Relay mechanic offers it only once its gate opens
+and records that the log was read.
+The [Area guide](../contributing/adding-an-area.md) includes a data-only outdoor example,
+and [adding a readable notice](../contributing/content_authoring.md#adding-a-readable-notice)
+gives the readable worked example.
 
 Validation rejects a missing or unknown fact and names the Area and the field.
 It also rejects an outdoor Area with no transition
@@ -180,6 +198,15 @@ References outside a local scope carry the enclosing keys.
 A placed occurrence has its own stable key within its placement kind across Areas.
 An encounter definition can therefore supply many placements with independent histories.
 Moving a placement across a [Region](locations.md) preserves its identity.
+
+A readable site is the scoped exception:
+its key is unique only within its owning Area,
+so its full identity is the Area together with the site key,
+and the same site key in another Area is a different site.
+The notice it shows resolves separately, catalog-wide in dialogue,
+and one notice text can serve many sites.
+Rust names a `NoticeId` constant only for a notice a mechanic itself raises or gates;
+an ordinary readable's text needs no constant.
 
 A unique Rust story hook can name the few typed keys it needs alongside the mechanic.
 Declare those dependencies for the same validation as authored references,

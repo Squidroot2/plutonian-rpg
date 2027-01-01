@@ -54,7 +54,7 @@ Export edited `.blend` sources using the `--export` command in [blender_workflow
 After exporting, run `cargo run --locked -p plutonian-assets` from the repository root.
 The shipped asset checker runs in the separate `Asset validation` CI job without desktop dependencies or a gameplay build,
 but it still needs a full checkout because it reads the `art/` sources, the LFS GLBs under `assets/models/`, the `data/` catalogs, and the GLB literals under `crates/plutonian-asset-contracts/src`.
-Gameplay catalog, golden-save, and save-schema checks stay in the `Asset and save validation` CI job;
+Gameplay catalog, golden-save, and save-schema checks stay in the `Content and save validation` CI job;
 see [verification.md](docs/contributing/verification.md) for which job runs each check.
 Running `scripts/blender/assets.py` with no script arguments prints usage; `-- --rebuild-all` overwrites source art by rebuilding every registered asset.
 Align collision geometry separately and preserve animation names.

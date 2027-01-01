@@ -1,4 +1,7 @@
-use super::{area_point, playing_game, queue_key, sprint_to_waypoint, step_until, tap_key};
+use super::{
+    area_origin, area_point, playing_game, queue_key, shifted_playing_game, sprint_to_waypoint,
+    step_until, tap_key,
+};
 use crate::guard::guard_home;
 use crate::headless_harness::{deposit_to_storage, withdraw_from_storage};
 use crate::{
@@ -1370,6 +1373,153 @@ fn footing_drill_drops_a_wide_jump_in_flight_when_the_guards_turn_hostile() {
     assert_eq!(tips.visible_tip().map(|tip| tip.id), None);
 }
 
+/// At a shifted Basin origin the drill still credits a real run through
+/// the beacon practice zone, a short wide jump still falls into the
+/// fissure without crediting, and raising the alarm mid-jump still drops
+/// the attempt instead of crediting the landing. Route points derive
+/// from the translated beacon fixture and the live Area origin, so the
+/// zones staying Basin-local is what aligns them.
+#[test]
+fn footing_drill_credits_and_drops_attempts_at_a_shifted_basin_origin() {
+    use crate::{
+        player::{PLAYER_GROUND_OFFSET, PlayerWorldExt},
+        quest::{FIND_YOUR_FOOTING, QuestStatus},
+        world::training_ground::{WIDE_CROSSING, is_below_shelf_rim, shelf_height_at_z},
+    };
+    use bevy::input::ButtonState::{Pressed, Released};
+
+    let delta = Vec3::new(25.0, 3.0, -18.0);
+    let mut app = shifted_playing_game(delta);
+    let origin_y = area_origin(app.world(), AreaId::NivalisBasin).y;
+    let beacon = campaign_site(app.world(), WorldSite::Beacon);
+    {
+        let mut journal = app.world_mut().resource_mut::<QuestJournal>();
+        journal
+            .record_declared_fact(
+                &crate::quest::test_facts(),
+                crate::quest::FactId::new("accepted_find_your_footing"),
+            )
+            .expect("shipped fact");
+    }
+    assert!(footing_expects(&app, QuestAction::RanToBeacon));
+
+    // Run from west of the translated beacon fixture into its practice
+    // zone: the same grounded travel that credits at the shipped origin.
+    place_player(&mut app, beacon + Vec3::new(-7.0, -6.5, -1.0));
+    prepare_jump_gait(&mut app, JumpGait::Run, true);
+    walk_grounded_route(
+        &mut app,
+        &[beacon.xz() + Vec2::new(-2.0, -3.0)],
+        FOOTING_ROUTE_MIN_Y_M + origin_y,
+    );
+    assert!(
+        footing_expects(&app, QuestAction::SprintedToDummy),
+        "running through the beacon zone at translated coordinates must credit the run"
+    );
+
+    // Seed the remaining steps and try the wide crossing at a run: the
+    // jump falls short into the catch floor and credits nothing.
+    {
+        let mut journal = app.world_mut().resource_mut::<QuestJournal>();
+        for action in [
+            QuestAction::SprintedToDummy,
+            QuestAction::DodgedBesideDummy,
+            QuestAction::ReachedTrainingGround,
+            QuestAction::JumpedNarrowFissure,
+        ] {
+            journal.record(action);
+        }
+    }
+    assert!(footing_expects(&app, QuestAction::SprintJumpedWideFissure));
+    let wide_z = WIDE_CROSSING.centerline_z;
+    let runup = area_point(
+        app.world(),
+        AreaId::NivalisBasin,
+        Vec3::new(
+            -41.0,
+            shelf_height_at_z(wide_z) + PLAYER_GROUND_OFFSET + 0.05,
+            wide_z,
+        ),
+    );
+    let east = Vec2::new(1.0, 0.0);
+    place_player(&mut app, runup);
+    prepare_jump_gait(&mut app, JumpGait::Run, true);
+    let wide_run_trigger_x = area_point(
+        app.world(),
+        AreaId::NivalisBasin,
+        Vec3::new(-33.5, 0.0, wide_z),
+    )
+    .x;
+    let landed = jump_from_current_position(&mut app, wide_run_trigger_x, east, JumpGait::Run);
+    let landed_local = Vec3::from_array(
+        app.world()
+            .resource::<crate::content::Areas>()
+            .world_to_local(AreaId::NivalisBasin, landed.to_array())
+            .expect("the landing resolves in the Basin"),
+    );
+    assert!(
+        WIDE_CROSSING.gap.contains_xz(landed_local.xz())
+            && is_below_shelf_rim(landed_local - Vec3::Y * PLAYER_GROUND_OFFSET),
+        "the translated run jump must fall short into the wide fissure, landed at {landed}"
+    );
+    assert!(
+        footing_expects(&app, QuestAction::SprintJumpedWideFissure),
+        "falling short at translated coordinates must not credit the wide jump"
+    );
+
+    // Retry at a sprint, but raise the shared alarm on Orren while still
+    // airborne: the landing credits nothing and the drill fails.
+    place_player(&mut app, runup);
+    prepare_jump_gait(&mut app, JumpGait::Sprint, true);
+    app.world_mut().resource_mut::<crate::camera::Orbit>().yaw = -std::f32::consts::FRAC_PI_2;
+    queue_key(&mut app, KeyCode::KeyW, "w", Pressed);
+    queue_key(&mut app, KeyCode::ShiftLeft, "", Pressed);
+    let trigger_x = area_point(
+        app.world(),
+        AreaId::NivalisBasin,
+        Vec3::new(-33.7, 0.0, wide_z),
+    )
+    .x;
+    step_until(&mut app, 250, |world| {
+        world.actor_data::<Transform>().translation.x >= trigger_x
+    });
+    queue_key(&mut app, KeyCode::Space, " ", Pressed);
+    app.update();
+    queue_key(&mut app, KeyCode::Space, " ", Released);
+    step_until(&mut app, 20, |world| !world.actor_data::<Player>().grounded);
+    let (player, orren) = {
+        let world = app.world_mut();
+        let player = world.player_entity();
+        let orren = world
+            .query::<(Entity, &GuardPost)>()
+            .iter(world)
+            .find(|(_, current)| **current == GuardPost::East)
+            .map(|(entity, _)| entity)
+            .expect("Orren must be at his post");
+        (player, orren)
+    };
+    app.world_mut().write_message(Hit {
+        source: player,
+        target: orren,
+        damage: 10,
+        contact: None,
+    });
+    step_until(&mut app, 200, |world| {
+        world.resource::<QuestJournal>().status(FIND_YOUR_FOOTING) == Some(QuestStatus::Failed)
+    });
+    step_until(&mut app, 220, |world| world.actor_data::<Player>().grounded);
+    queue_key(&mut app, KeyCode::KeyW, "w", Released);
+    queue_key(&mut app, KeyCode::ShiftLeft, "", Released);
+    app.update();
+    let journal = app.world().resource::<QuestJournal>();
+    assert_eq!(journal.status(FIND_YOUR_FOOTING), Some(QuestStatus::Failed));
+    assert!(
+        !journal.has_occurred(QuestAction::SprintJumpedWideFissure),
+        "landing after the alarm must not credit the crossing"
+    );
+    assert_eq!(journal.pending_completion_xp(), 0);
+}
+
 #[derive(Clone, Copy)]
 enum JumpGait {
     Walk,
@@ -2201,5 +2351,84 @@ fn nemi_greeting_stands_down_once_the_talk_fact_is_recorded() {
     assert!(
         !app.world().resource::<Dialogue>().is_open(),
         "a recorded talked_to_nemi milestone: the greeting stands down"
+    );
+}
+
+/// At a shifted Basin origin the spawn still arms the greeting from
+/// inside the translated tent, a world-space wall on the sightline still
+/// prevents it, and clearing the wall lets it open exactly once.
+#[test]
+fn nemi_greeting_triggers_once_at_a_shifted_basin_origin() {
+    use crate::{
+        dialogue::{Dialogue, Page, Screen},
+        nemi::Nemi,
+        quest::LAST_LIGHT,
+    };
+
+    let mut app = shifted_playing_game(Vec3::new(25.0, 3.0, -18.0));
+    // The spawn settles inside the shifted starting tent.
+    app.update();
+    assert!(
+        !app.world().resource::<Dialogue>().is_open(),
+        "Nemi must not start talking while the player is still inside the tent"
+    );
+
+    let nemi = app
+        .world_mut()
+        .query_filtered::<Entity, With<Nemi>>()
+        .single(app.world_mut())
+        .expect("Nemi");
+    let nemi_pos = app
+        .world()
+        .get::<Transform>(nemi)
+        .expect("Nemi pose")
+        .translation;
+    let exit_point = nemi_pos + Vec3::new(2.0, crate::player::PLAYER_GROUND_OFFSET, -0.5);
+    let wall = app
+        .world_mut()
+        .spawn((
+            Name::new("Greeting obstruction"),
+            Transform::from_translation((nemi_pos + exit_point) * 0.5 + Vec3::Y * 1.25),
+            Collider::cuboid(0.4, 3.0, 2.0),
+            RigidBody::Static,
+        ))
+        .id();
+    for _ in 0..5 {
+        app.update();
+    }
+    place_player(&mut app, exit_point);
+    for _ in 0..10 {
+        app.update();
+    }
+    assert!(
+        !app.world().resource::<Dialogue>().is_open(),
+        "world obstruction must still prevent the greeting at a shifted origin"
+    );
+
+    app.world_mut().despawn(wall);
+    step_until(&mut app, 100, |world| {
+        world.resource::<Dialogue>().is_open()
+    });
+    let dialogue = app.world().resource::<Dialogue>();
+    assert!(
+        matches!(
+            dialogue.screen(),
+            Some(Screen::Conversation {
+                speaker,
+                page: Page::Topics,
+                ..
+            }) if *speaker == nemi
+        ),
+        "opening greeting must open Nemi's topic menu at a shifted origin"
+    );
+    assert_eq!(dialogue.selected_topic(), Some(LAST_LIGHT.key()));
+
+    tap_key(&mut app, KeyCode::Escape, "");
+    for _ in 0..10 {
+        app.update();
+    }
+    assert!(
+        !app.world().resource::<Dialogue>().is_open(),
+        "the greeting must trigger only once at a shifted origin"
     );
 }

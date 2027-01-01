@@ -176,7 +176,7 @@ jobs:
         run: cargo check --locked --features headless --lib --bins
 
   validation:
-    name: Asset and save validation
+    name: Content and save validation
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04

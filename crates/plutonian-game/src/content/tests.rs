@@ -39,8 +39,8 @@ const PLACED_CONTENT: &str = r#"
             facing_xz: (1.0, 0.0), interaction_height_m: 0.4, consequential: true),
     ],
     npc_placements: [
-        (id: "inn_counter", npc: "innkeeper", area: "nivalis_basin", position: (0.0, 0.0, 0.0), facing_xz: (0.0, 1.0)),
-        (id: "road_camp", npc: "ilo", area: "nivalis_basin", position: (2.0, 0.0, 0.0), facing_xz: (0.0, 1.0)),
+        (id: "inn_counter", npc: "innkeeper", area: "nivalis_basin", position_local: (0.0, 0.0, 0.0), facing_xz: (0.0, 1.0)),
+        (id: "road_camp", npc: "ilo", area: "nivalis_basin", position_local: (2.0, 0.0, 0.0), facing_xz: (0.0, 1.0)),
     ],
 )
 "#;
