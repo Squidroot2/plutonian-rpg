@@ -27,6 +27,7 @@ pub mod equipment;
 pub mod experience;
 pub mod food;
 pub mod footing_drill;
+pub mod frost_puff;
 pub mod guard;
 pub mod gullet_moth;
 pub mod hostility;

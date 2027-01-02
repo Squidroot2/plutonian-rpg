@@ -288,7 +288,12 @@ fn plan_allied_fighters(
             Option<&ClanCasterAction>,
             Option<&ClanHunterAction>,
         ),
-        (With<Enemy>, Without<AlliedFighter>, Without<Dead>),
+        (
+            With<Enemy>,
+            Without<AlliedFighter>,
+            Without<crate::frost_puff::FrostPuff>,
+            Without<Dead>,
+        ),
     >,
     mut allies: Query<
         (

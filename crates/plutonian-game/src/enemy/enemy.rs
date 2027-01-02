@@ -322,7 +322,10 @@ impl GroundMovement {
         waypoint: Vec3,
     ) -> bool {
         let delta = (waypoint - position).with_y(0.0);
-        clear_path(spatial, terrain, position, position + delta)
+        // Feet-origin actors (`ground_offset == 0.0`) sit on the floor plane, so
+        // lift the clearance ray to torso height to avoid hitting the floor itself.
+        let ray_origin = position + Vec3::Y * (0.30 - self.ground_offset).max(0.0);
+        clear_path(spatial, terrain, ray_origin, ray_origin + delta)
             && self.has_ground_support(spatial, terrain, position, waypoint)
     }
 
@@ -350,7 +353,7 @@ impl GroundMovement {
         true
     }
 
-    const fn with_turn_speed(mut self, turn_speed: f32) -> Self {
+    pub(crate) const fn with_turn_speed(mut self, turn_speed: f32) -> Self {
         self.turn_speed = turn_speed;
         self
     }
@@ -471,6 +474,7 @@ impl Plugin for EnemyPlugin {
                 crate::sawjaw::SawjawPlugin,
                 crate::charger_roach::ChargerPlugin,
                 crate::spitter_roach::SpitterPlugin,
+                crate::frost_puff::FrostPuffPlugin,
             ))
             .init_resource::<PursuitCrowd>()
             .add_observer(clear_crowd_on_reset)
@@ -684,6 +688,9 @@ pub fn spawn_variant(
         EnemyArchetype::Hushcap => {
             crate::hushcap::spawn(commands, visuals, definition, home, area, class)
         }
+        EnemyArchetype::FrostPuff => {
+            crate::frost_puff::spawn(commands, visuals, definition, home, area, class)
+        }
         EnemyArchetype::Guard => unreachable!("guards spawn through their scripted posts"),
         EnemyArchetype::ClanCaster | EnemyArchetype::ClanHunter => {
             unreachable!("clan fighters spawn through their camp placements")
@@ -859,6 +866,7 @@ fn ground_encounters(
         Option<&mut MeleePursuit>,
         Option<&mut crate::charger_roach::ChargerPursuit>,
         Option<&mut crate::spitter_roach::SpitterPursuit>,
+        Option<&mut crate::frost_puff::FrostPuffBehavior>,
     )>,
 ) {
     let filter = SpatialQueryFilter::from_excluded_entities(
@@ -866,7 +874,7 @@ fn ground_encounters(
             .iter()
             .chain(scope.exclude_other_colliders(colliders.iter())),
     );
-    for (owner, movement, mut transform, pursuit, charger, spitter) in &mut enemies {
+    for (owner, movement, mut transform, pursuit, charger, spitter, puff) in &mut enemies {
         if !scope.owns(owner) {
             continue;
         }
@@ -878,6 +886,7 @@ fn ground_encounters(
             pursuit,
             charger,
             spitter,
+            puff,
         );
     }
 }
@@ -900,6 +909,7 @@ pub(crate) fn ground_new_encounters(
             Option<&mut MeleePursuit>,
             Option<&mut crate::charger_roach::ChargerPursuit>,
             Option<&mut crate::spitter_roach::SpitterPursuit>,
+            Option<&mut crate::frost_puff::FrostPuffBehavior>,
         ),
         With<RenewedEncounter>,
     >,
@@ -907,7 +917,7 @@ pub(crate) fn ground_new_encounters(
     mut commands: Commands,
 ) {
     let filter = SpatialQueryFilter::from_excluded_entities(actors.iter());
-    for (movement, mut transform, pursuit, charger, spitter) in &mut enemies {
+    for (movement, mut transform, pursuit, charger, spitter, puff) in &mut enemies {
         ground_encounter(
             &spatial,
             &filter,
@@ -916,6 +926,7 @@ pub(crate) fn ground_new_encounters(
             pursuit,
             charger,
             spitter,
+            puff,
         );
     }
     for entity in &entities {
@@ -923,6 +934,10 @@ pub(crate) fn ground_new_encounters(
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "grounding updates home position on whichever ground AI component the actor owns"
+)]
 fn ground_encounter(
     spatial: &SpatialQuery,
     filter: &SpatialQueryFilter,
@@ -931,6 +946,7 @@ fn ground_encounter(
     pursuit: Option<Mut<MeleePursuit>>,
     charger: Option<Mut<crate::charger_roach::ChargerPursuit>>,
     spitter: Option<Mut<crate::spitter_roach::SpitterPursuit>>,
+    puff: Option<Mut<crate::frost_puff::FrostPuffBehavior>>,
 ) {
     let origin = transform.translation + Vec3::Y * ENCOUNTER_GROUND_PROBE_HEIGHT;
     if let Some(y) = walkable_height(
@@ -949,6 +965,9 @@ fn ground_encounter(
         }
         if let Some(mut spitter) = spitter {
             spitter.set_home(transform.translation);
+        }
+        if let Some(mut puff) = puff {
+            puff.set_home(transform.translation);
         }
     }
 }
