@@ -8,13 +8,15 @@ use std::collections::BTreeMap;
 
 use crate::{
     GameState,
-    combat::{CombatSystems, ConfirmedHit},
+    allied::AlliedAction,
+    combat::{CombatSystems, ConfirmedHit, Dead},
     content::ContentId,
-    enemy::EncounterClass,
+    enemy::{EncounterClass, Enemy},
+    frost_puff::FrostPuff,
     player::Player,
     world::AreaId,
 };
-use bevy::prelude::*;
+use bevy::{ecs::system::SystemParam, prelude::*};
 pub use plutonian_content::{AlarmLifetime, DefenseGroup, Faction, alarm_lifetime};
 
 /// Build a defending group whose alarm lasts as long as its members'
@@ -98,6 +100,50 @@ pub struct RaiseAlarm(pub DefenseGroup);
 
 fn raise_alarm(event: On<RaiseAlarm>, mut hostility: ResMut<Hostility>) {
     hostility.raise(event.0);
+}
+
+/// Which living actors currently fight the player.
+#[derive(SystemParam)]
+pub(crate) struct PlayerFoes<'w, 's> {
+    hostility: Option<Res<'w, Hostility>>,
+    players: Query<'w, 's, (), With<Player>>,
+    fighters: Query<
+        'w,
+        's,
+        (Option<&'static DefenseGroup>, Option<&'static AlliedAction>),
+        (
+            Or<(With<Enemy>, With<AlliedAction>)>,
+            Without<FrostPuff>,
+            Without<Dead>,
+        ),
+    >,
+}
+
+impl PlayerFoes<'_, '_> {
+    /// Whether `actor` is a creature that hunts the player,
+    /// or a fighter whose group is provoked or attacks on sight.
+    /// Calm guards and camps, allies, civilians, and harmless wildlife are not.
+    pub(crate) fn contains(&self, actor: Entity) -> bool {
+        let Ok((group, ally)) = self.fighters.get(actor) else {
+            return false;
+        };
+        let group_hostile = group.is_some_and(|group| {
+            group.engage_on_sight
+                || self
+                    .hostility
+                    .as_deref()
+                    .is_some_and(|hostility| hostility.is_hostile(*group))
+        });
+        match ally {
+            Some(ally) => {
+                group_hostile
+                    || ally
+                        .last_attacker
+                        .is_some_and(|attacker| self.players.contains(attacker))
+            }
+            None => group.is_none() || group_hostile,
+        }
+    }
 }
 
 /// Owns the [`Hostility`] record and raises alarms from confirmed player hits.

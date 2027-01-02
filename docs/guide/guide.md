@@ -156,3 +156,8 @@ cooked meals give stronger bonuses than raw ingredients.
 - **Consumables:** Equip a healing potion and press **F** to drink it.
   You can walk while drinking;
   dodging or opening dialogue cancels the drink without spending a potion, while taking a hit does not.
+- **Traps:** Equip a Jaw Trap or Methane Trip Mine and press **F** to set it on clear, level ground just in front of you.
+  Only hostile enemies set traps off or are hurt by them:
+  a Jaw Trap bites and slows one enemy, and a Trip Mine blasts every enemy around it.
+  Only a few traps stay armed at once, and setting another removes the oldest.
+  Armed traps are lost when you leave the Area, sleep, or die.

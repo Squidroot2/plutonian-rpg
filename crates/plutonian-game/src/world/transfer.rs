@@ -347,16 +347,8 @@ fn clear_transients(world: &mut World, entity: Entity) {
         .get_mut::<crate::consumables::DrinkCycle>()
         .expect("player can drink")
         .cancel();
-    let bombs: Vec<Entity> = world
-        .query_filtered::<Entity, Or<(
-            With<crate::consumables::ThrownBomb>,
-            With<crate::consumables::BombBurst>,
-        )>>()
-        .iter(world)
-        .collect();
-    for bomb in bombs {
-        let _ = world.despawn(bomb);
-    }
+    world.trigger(crate::consumables::ClearTransientConsumables);
+    world.flush();
 }
 
 impl Transaction {

@@ -162,6 +162,7 @@ pub fn check_repository(root: &Path) -> Vec<String> {
             gear.check_consistency(items, &mut failures);
         }
     }
+    inventory::check_trap_fixtures(&models, &mut failures);
     failures.0
 }
 

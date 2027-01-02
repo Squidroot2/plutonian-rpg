@@ -46,11 +46,13 @@ impl ItemKind {
     pub const HealingPotion: Self = Self(ContentId::new("healing_potion"));
     pub const MethaneBomb: Self = Self(ContentId::new("methane_bomb"));
     pub const FrostBomb: Self = Self(ContentId::new("frost_bomb"));
+    pub const JawTrap: Self = Self(ContentId::new("jaw_trap"));
+    pub const MethaneTripMine: Self = Self(ContentId::new("methane_trip_mine"));
     pub const TholinResin: Self = Self(ContentId::new("tholin_resin"));
     pub const FrostCrystal: Self = Self(ContentId::new("frost_crystal"));
     pub const BasaltCord: Self = Self(ContentId::new("basalt_cord"));
 
-    const REQUIRED: [Self; 31] = [
+    const REQUIRED: [Self; 33] = [
         Self::Battery,
         Self::Scrap,
         Self::MethanePouch,
@@ -79,6 +81,8 @@ impl ItemKind {
         Self::HealingPotion,
         Self::MethaneBomb,
         Self::FrostBomb,
+        Self::JawTrap,
+        Self::MethaneTripMine,
         Self::TholinResin,
         Self::FrostCrystal,
         Self::BasaltCord,
@@ -272,10 +276,9 @@ impl Items {
 
     pub fn validate_statuses(&self, statuses: &Statuses) -> Result<(), String> {
         for item in self.ids() {
-            let Some(ConsumableEffect::ThrownBomb {
-                on_hit_status: Some(status_id),
-                ..
-            }) = self[item].consumable_effect()
+            let Some(status_id) = self[item]
+                .consumable_effect()
+                .and_then(|effect| effect.on_hit_status())
             else {
                 continue;
             };
@@ -418,6 +421,30 @@ pub enum ConsumableEffect {
         #[serde(default)]
         on_hit_status: Option<ContentId>,
     },
+    /// A floor fixture armed in front of the player,
+    /// spent by the first hostile enemy inside `trigger_radius_m`.
+    PlacedTrap {
+        damage: u16,
+        trigger_radius_m: f32,
+        /// Strikes every hostile enemy in this radius,
+        /// or only the triggering enemy when absent.
+        #[serde(default)]
+        blast_radius_m: Option<f32>,
+        #[serde(default)]
+        on_hit_status: Option<ContentId>,
+    },
+}
+
+impl ConsumableEffect {
+    /// The status each confirmed hit from this consumable grants its target.
+    pub fn on_hit_status(self) -> Option<ContentId> {
+        match self {
+            Self::Heal { .. } => None,
+            Self::ThrownBomb { on_hit_status, .. } | Self::PlacedTrap { on_hit_status, .. } => {
+                on_hit_status
+            }
+        }
+    }
 }
 
 impl ItemDefinition {
@@ -695,6 +722,20 @@ impl ItemDefinition {
                     "Thrown bomb requires positive damage, positive blast radius, and modest self-damage within damage",
                 );
             }
+            Some(ConsumableEffect::PlacedTrap {
+                damage,
+                trigger_radius_m,
+                blast_radius_m,
+                ..
+            }) if damage == 0
+                || !positive(trigger_radius_m)
+                || blast_radius_m
+                    .is_some_and(|blast_m| !positive(blast_m) || blast_m < trigger_radius_m) =>
+            {
+                return Err(
+                    "Placed trap requires positive damage, a positive trigger radius, and any blast to cover the trigger radius",
+                );
+            }
             _ => {}
         }
         if let Some(duration_s) = self.use_duration_s()
@@ -728,7 +769,7 @@ mod tests {
         };
         assert!(error.to_string().contains("Duplicate item ID relay_pike"));
 
-        let cases: [(ItemKind, fn(&mut ItemDefinition)); 6] = [
+        let cases: [(ItemKind, fn(&mut ItemDefinition)); 8] = [
             (ItemKind::Scrap, |item| item.base_value = Some(0)),
             (ItemKind::BeaconCore, |item| item.base_value = Some(1)),
             (ItemKind::Trident, |item| {
@@ -750,6 +791,28 @@ mod tests {
                 item.kind = ItemType::Consumable {
                     effect: ConsumableEffect::Heal { strength: 1 },
                     duration_s: 0.0,
+                };
+            }),
+            (ItemKind::JawTrap, |item| {
+                item.kind = ItemType::Consumable {
+                    effect: ConsumableEffect::PlacedTrap {
+                        damage: 1,
+                        trigger_radius_m: 0.0,
+                        blast_radius_m: None,
+                        on_hit_status: None,
+                    },
+                    duration_s: 1.0,
+                };
+            }),
+            (ItemKind::MethaneTripMine, |item| {
+                item.kind = ItemType::Consumable {
+                    effect: ConsumableEffect::PlacedTrap {
+                        damage: 1,
+                        trigger_radius_m: 2.0,
+                        blast_radius_m: Some(1.0),
+                        on_hit_status: None,
+                    },
+                    duration_s: 1.0,
                 };
             }),
             (ItemKind::FrostCrystal, |item| {

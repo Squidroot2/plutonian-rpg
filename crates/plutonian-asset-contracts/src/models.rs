@@ -11,6 +11,13 @@ pub const RIME_BOLT_MODEL: &str = "models/rime_bolt.glb";
 pub const CRYSTAL_LANCE_MODEL: &str = "models/crystal_lance.glb";
 pub const FROST_PULSE_MODEL: &str = "models/frost_pulse.glb";
 
+/// Jaw Trap lying open on the floor, waiting for a foe.
+pub const JAW_TRAP_ARMED_MODEL: &str = "models/jaw_trap_armed.glb";
+/// Jaw Trap clenched shut, shown briefly when it bites.
+pub const JAW_TRAP_SPRUNG_MODEL: &str = "models/jaw_trap_sprung.glb";
+/// Methane Trip Mine staked to the floor with its cords strung out.
+pub const METHANE_TRIP_MINE_ARMED_MODEL: &str = "models/methane_trip_mine_armed.glb";
+
 /// Visual scene for the pass, ridge, abbey, Fellow's trail, and hunting camp.
 pub const CLARA_ABBEY_MODEL: &str = "models/clara_abbey.glb";
 /// Visual scene for the pass mouth behind the Crossing Inn, in world coordinates.

@@ -28,6 +28,7 @@ mod startup;
 mod swatches;
 mod tholin_burrow;
 mod trapper_ridge;
+mod traps;
 mod worm_nest;
 pub use runner::run;
 

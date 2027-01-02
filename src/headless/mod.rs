@@ -22,6 +22,7 @@ mod outdoor_pass;
 mod outpost;
 mod perimeter;
 mod pickup_reachability;
+mod placed_traps;
 mod player_appearance;
 mod progression;
 mod relay;

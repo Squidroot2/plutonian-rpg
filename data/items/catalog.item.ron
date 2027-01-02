@@ -622,6 +622,42 @@
         ),
     ),
     (
+        id: "jaw_trap",
+        name: "Jaw trap",
+        description: "Chitin-toothed jaws held open by basalt cord. Set it underfoot to bite and hobble the first foe to cross it.",
+        weight_hg: 18,
+        pickup_model: "models/jaw_trap.glb",
+        pickup_size_m: (0.62, 0.34, 0.62),
+        base_value: Some(38),
+        kind: Consumable(
+            effect: PlacedTrap(
+                damage: 38,
+                trigger_radius_m: 0.7,
+                blast_radius_m: None,
+                on_hit_status: Some("jaw_trap_slow"),
+            ),
+            duration_s: 1.1,
+        ),
+    ),
+    (
+        id: "methane_trip_mine",
+        name: "Methane trip mine",
+        description: "A resin-packed floor charge strung with basalt tripcord. It bursts among foes when one crosses it.",
+        weight_hg: 15,
+        pickup_model: "models/methane_trip_mine.glb",
+        pickup_size_m: (0.5, 0.34, 0.5),
+        base_value: Some(48),
+        kind: Consumable(
+            effect: PlacedTrap(
+                damage: 34,
+                trigger_radius_m: 0.9,
+                blast_radius_m: Some(3.5),
+                on_hit_status: None,
+            ),
+            duration_s: 1.1,
+        ),
+    ),
+    (
         id: "tholin_resin",
         name: "Tholin resin",
         description: "Dark amber-red organic pitch gathered from thawed ice vents. Used as a volatile binder.",

@@ -2,9 +2,10 @@
 
 use plutonian_asset_contracts::crossing::FLATS_MODEL;
 use plutonian_asset_contracts::models::{
-    CLARA_ABBEY_MODEL, CLARA_PASS_MODEL, ICE_VAULT_MODEL, INN_CELLAR_MODEL, METHANE_MINE_MODEL,
-    OUTPOST_MODEL, RELAY_MODEL, SOUTH_BASIN_MODEL, THOLIN_BURROW_MODEL, TRAPPER_PASS_MODEL,
-    TRAPPER_RIDGE_MODEL, WORM_NEST_INTERIOR_MODEL,
+    CLARA_ABBEY_MODEL, CLARA_PASS_MODEL, ICE_VAULT_MODEL, INN_CELLAR_MODEL, JAW_TRAP_ARMED_MODEL,
+    JAW_TRAP_SPRUNG_MODEL, METHANE_MINE_MODEL, METHANE_TRIP_MINE_ARMED_MODEL, OUTPOST_MODEL,
+    RELAY_MODEL, SOUTH_BASIN_MODEL, THOLIN_BURROW_MODEL, TRAPPER_PASS_MODEL, TRAPPER_RIDGE_MODEL,
+    WORM_NEST_INTERIOR_MODEL,
 };
 use plutonian_content::ItemKind;
 
@@ -356,6 +357,17 @@ pub(super) const LOOSE_PICKUP_CENTER_TOLERANCES: &[(ItemKind, f32)] = &[
     (ItemKind::FrostCrystal, POSITION_TOLERANCE_M),
     (ItemKind::BasaltCord, POSITION_TOLERANCE_M),
     (ItemKind::MethaneIce, POSITION_TOLERANCE_M),
+    (ItemKind::JawTrap, POSITION_TOLERANCE_M),
+    (ItemKind::MethaneTripMine, POSITION_TOLERANCE_M),
+];
+
+/// Floor space a trap fixture may fill around its base origin,
+/// inside the 1.1 m it is set down from the player.
+pub(super) const TRAP_FIXTURE_MAX_SIZE_M: glam::Vec3 = glam::Vec3::new(1.1, 0.6, 1.1);
+pub(super) const TRAP_FIXTURE_MODELS: [&str; 3] = [
+    JAW_TRAP_ARMED_MODEL,
+    JAW_TRAP_SPRUNG_MODEL,
+    METHANE_TRIP_MINE_ARMED_MODEL,
 ];
 
 pub(super) const LEGS: [&str; 2] = ["leg-1", "leg1"];

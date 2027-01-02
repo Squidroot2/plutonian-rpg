@@ -14,7 +14,7 @@ use crate::{
     GameState,
     audio_mix::{AudioCategory, EffectsVolume, categorized},
     combat::{CombatSystems, ConfirmedHit, Dead},
-    consumables::BombDetonated,
+    consumables::{BombDetonated, TrapTriggered},
     enemy::Enemy,
     experience::LevelGained,
     inventory::ItemKind,
@@ -34,6 +34,7 @@ impl Plugin for CombatAudioPlugin {
             .add_observer(play_level_up)
             .add_observer(play_pulse)
             .add_observer(play_bomb_detonation)
+            .add_observer(play_trap_trigger)
             .add_systems(
                 Update,
                 play.after(CombatSystems::Resolve)
@@ -54,6 +55,7 @@ enum Effect {
     Pulse,
     MethaneBlast,
     FrostBlast,
+    JawSnap,
 }
 
 #[derive(Resource)]
@@ -68,6 +70,7 @@ struct Sounds {
     pulse: Handle<Effect>,
     methane_blast: Handle<Effect>,
     frost_blast: Handle<Effect>,
+    jaw_snap: Handle<Effect>,
 }
 
 fn setup(mut commands: Commands, mut assets: ResMut<Assets<Effect>>) {
@@ -82,6 +85,7 @@ fn setup(mut commands: Commands, mut assets: ResMut<Assets<Effect>>) {
         pulse: assets.add(Effect::Pulse),
         methane_blast: assets.add(Effect::MethaneBlast),
         frost_blast: assets.add(Effect::FrostBlast),
+        jaw_snap: assets.add(Effect::JawSnap),
     });
 }
 
@@ -125,6 +129,20 @@ fn play_bomb_detonation(
         &sounds.frost_blast
     } else {
         &sounds.methane_blast
+    };
+    spawn_sound(&mut commands, sound, effects_level(&effects));
+}
+
+fn play_trap_trigger(
+    trap: On<TrapTriggered>,
+    sounds: Res<Sounds>,
+    effects: Option<Res<EffectsVolume>>,
+    mut commands: Commands,
+) {
+    let sound = if trap.blast_radius_m.is_some() {
+        &sounds.methane_blast
+    } else {
+        &sounds.jaw_snap
     };
     spawn_sound(&mut commands, sound, effects_level(&effects));
 }
@@ -277,6 +295,7 @@ impl Decodable for Effect {
             Self::Pulse => 13_200,
             Self::MethaneBlast => 14_400,
             Self::FrostBlast => 13_800,
+            Self::JawSnap => 7_200,
         };
         Samples {
             effect: *self,
@@ -359,6 +378,13 @@ impl Iterator for Samples {
                 0.45 * sweep(140.0, 90.0) * tail.powi(3)
                     + 0.55 * (noise - self.filtered) * tail.powi(2)
                     + 0.25 * chime * tail.powi(4)
+            }
+            // Jaws clapping shut: a hard crack, then taut metal ringing down.
+            Effect::JawSnap => {
+                let ring = (TAU * 640.0 * seconds).sin() + 0.5 * (TAU * 1_730.0 * seconds).sin();
+                0.9 * (noise - self.filtered) * tail.powi(14)
+                    + 0.6 * sweep(260.0, 180.0) * tail.powi(6)
+                    + 0.3 * ring * tail.powi(4)
             }
         };
         Some(sample * (seconds * 350.0).min(1.0))

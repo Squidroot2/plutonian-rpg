@@ -8,6 +8,9 @@ Produces transparent PNG sprites (4x the 38px logical HUD height, 152x152):
     tholin resin band and spark igniter collar
   - consumable_frost_bomb.png: a membrane-wrapped cryo orb studded with pale
     luminous frost crystal shards
+  - consumable_jaw_trap.png: open toothed chitin jaws around a cold phosphor plate
+  - consumable_methane_trip_mine.png: a squat resin charge with cords strung to
+    two floor pegs
 
 The flask keeps a smooth, rounded silhouette on purpose:
 consumables are physical supplies carried in the bag,
@@ -58,6 +61,14 @@ FROST_CORE = '#f0fcff'
 FROST_BRIGHT = '#9be8ff'
 FROST_MID = '#4bb6e6'
 FROST_DARK = '#1e5c82'
+
+# Trap palette: pale centiworm chitin teeth, a cold phosphor plate, basalt cord
+CHITIN_LIGHT = '#f2e6c8'
+CHITIN_DARK = '#a8946a'
+PHOSPHOR_CORE = '#dffff6'
+PHOSPHOR_BRIGHT = '#5fe6c6'
+PHOSPHOR_DARK = '#1f7a68'
+CORD_LIGHT = '#c49a7c'
 
 
 def svg_wrap(width: int, height: int, defs: str, body: str) -> str:
@@ -226,10 +237,109 @@ def frost_bomb() -> str:
     return svg_wrap(w, h, defs, body)
 
 
+def jaw_trap() -> str:
+    w = h = SIZE
+    defs = f"""
+    <linearGradient id="jawGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="{ALLOY_LIGHT}" />
+      <stop offset="100%" stop-color="{ALLOY_MID}" />
+    </linearGradient>
+    <radialGradient id="plateGrad">
+      <stop offset="0%" stop-color="{PHOSPHOR_CORE}" />
+      <stop offset="60%" stop-color="{PHOSPHOR_BRIGHT}" />
+      <stop offset="100%" stop-color="{PHOSPHOR_DARK}" />
+    </radialGradient>
+    """
+    # Teeth along each open jaw: root position, and lean toward the middle.
+    teeth = ''.join(
+        f'<polygon points="{x - 7},{y} {x + 7},{y} {x + lean},{y - 30}" '
+        f'fill="{CHITIN_LIGHT}" stroke="{CHITIN_DARK}" stroke-width="2" />'
+        for x, y, lean in (
+            (36, 76, 7),
+            (56, 62, 4),
+            (76, 57, 0),
+            (96, 62, -4),
+            (116, 76, -7),
+        )
+    )
+    front_teeth = ''.join(
+        f'<polygon points="{x - 8},{y} {x + 8},{y} {x + lean},{y - 32}" '
+        f'fill="{CHITIN_LIGHT}" stroke="{CHITIN_DARK}" stroke-width="2" />'
+        for x, y, lean in ((46, 116, 6), (76, 124, 0), (106, 116, -6))
+    )
+    body = f"""
+    {corner_brackets(w, h, PHOSPHOR_BRIGHT, 0.9)}
+
+    <!-- Far jaw, lying open behind the trigger plate -->
+    {teeth}
+    <path d="M24 92 A52 34 0 0 1 128 92" fill="none"
+          stroke="url(#jawGrad)" stroke-width="9" stroke-linecap="round" />
+
+    <!-- Glowing trigger plate -->
+    <ellipse cx="76" cy="92" rx="25" ry="12"
+             fill="url(#plateGrad)" stroke="{PHOSPHOR_CORE}" stroke-width="2.5" />
+
+    <!-- Near jaw and its larger teeth -->
+    {front_teeth}
+    <path d="M24 92 A52 34 0 0 0 128 92" fill="none"
+          stroke="url(#jawGrad)" stroke-width="11" stroke-linecap="round" />
+
+    <!-- Hinge springs -->
+    <circle cx="24" cy="92" r="9" fill="{ALLOY_DARK}" stroke="{ALLOY_LIGHT}" stroke-width="3.5" />
+    <circle cx="128" cy="92" r="9" fill="{ALLOY_DARK}" stroke="{ALLOY_LIGHT}" stroke-width="3.5" />
+    """
+    return svg_wrap(w, h, defs, body)
+
+
+def methane_trip_mine() -> str:
+    w = h = SIZE
+    defs = f"""
+    <linearGradient id="shellGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="{ALLOY_MID}" />
+      <stop offset="45%" stop-color="{ALLOY_LIGHT}" />
+      <stop offset="100%" stop-color="{ALLOY_DARK}" />
+    </linearGradient>
+    <linearGradient id="chargeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="{METHANE_DARK}" />
+      <stop offset="35%" stop-color="{METHANE_BRIGHT}" />
+      <stop offset="55%" stop-color="{METHANE_CORE}" />
+      <stop offset="100%" stop-color="{METHANE_MID}" />
+    </linearGradient>
+    """
+    body = f"""
+    {corner_brackets(w, h, METHANE_BRIGHT, 0.9)}
+
+    <!-- Trip cords strung from the igniter down to the floor pegs -->
+    <path d="M76 56 Q44 74 23 94 M76 56 Q108 74 129 94"
+          fill="none" stroke="{CORD_LIGHT}" stroke-width="4.5" stroke-linecap="round" />
+    <polygon points="17,90 29,90 26,124 20,124" fill="{ALLOY_LIGHT}"
+             stroke="{ALLOY_DARK}" stroke-width="2" />
+    <polygon points="123,90 135,90 132,124 126,124" fill="{ALLOY_LIGHT}"
+             stroke="{ALLOY_DARK}" stroke-width="2" />
+
+    <!-- Squat charge: lid, glowing resin band, and skirt -->
+    <polygon points="54,70 98,70 112,86 40,86"
+             fill="url(#shellGrad)" stroke="{ALLOY_LIGHT}" stroke-width="3" />
+    <rect x="42" y="86" width="68" height="17"
+          fill="url(#chargeGrad)" stroke="{METHANE_CORE}" stroke-width="2.5" />
+    <polygon points="40,103 112,103 120,124 32,124"
+             fill="url(#shellGrad)" stroke="{ALLOY_LIGHT}" stroke-width="3" />
+
+    <!-- Igniter collar and live ember -->
+    <rect x="66" y="56" width="20" height="14" rx="3"
+          fill="{ALLOY_MID}" stroke="{ALLOY_LIGHT}" stroke-width="3" />
+    <polygon points="76,26 82,38 94,42 82,47 76,58 70,47 58,42 70,38"
+             fill="{METHANE_CORE}" stroke="{METHANE_BRIGHT}" stroke-width="2.5" />
+    """
+    return svg_wrap(w, h, defs, body)
+
+
 ICONS = [
     ('consumable_healing_potion.png', SIZE, SIZE, healing_potion),
     ('consumable_methane_bomb.png', SIZE, SIZE, methane_bomb),
     ('consumable_frost_bomb.png', SIZE, SIZE, frost_bomb),
+    ('consumable_jaw_trap.png', SIZE, SIZE, jaw_trap),
+    ('consumable_methane_trip_mine.png', SIZE, SIZE, methane_trip_mine),
 ]
 
 

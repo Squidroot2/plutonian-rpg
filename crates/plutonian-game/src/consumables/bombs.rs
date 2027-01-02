@@ -2,7 +2,7 @@
 //! shared combat hit pipeline, dim-light burst cues, and transient cleanup.
 
 use avian3d::prelude::{Collider, ColliderOf, ShapeCastConfig, SpatialQuery, SpatialQueryFilter};
-use bevy::prelude::*;
+use bevy::{ecs::system::SystemParam, prelude::*};
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
@@ -15,6 +15,8 @@ use crate::{
     player::Player,
     world::{AreaId, AreaTerrain, SessionEntity},
 };
+
+use super::TransientConsumable;
 
 /// Authored burst scene for Methane Bomb detonations.
 pub const METHANE_BOMB_BURST_MODEL: &str = "models/methane_bomb_burst.glb";
@@ -99,6 +101,7 @@ impl BombVisuals {
 /// An arcing thrown bomb currently in flight. Strictly transient: owned by its
 /// Area, cleared on death and sleep, and never persisted in saves.
 #[derive(Component, Clone, Copy, Debug)]
+#[require(TransientConsumable)]
 pub struct ThrownBomb {
     pub thrower: Entity,
     pub item: ItemKind,
@@ -128,8 +131,9 @@ pub struct BombDetonated {
     pub on_hit_status: Option<ContentId>,
 }
 
-/// An expanding detonation burst cue at the bomb's impact site.
+/// An expanding burst cue where a bomb or trip mine went off.
 #[derive(Component)]
+#[require(TransientConsumable)]
 pub struct BombBurst {
     elapsed_s: f32,
     radius_m: f32,
@@ -157,15 +161,9 @@ fn bomb_light_color(item: ItemKind) -> Color {
     }
 }
 
-/// Triggered by a committed rest (`apply_sleep_effects`) to clear transient
-/// in-flight bombs and bursts without affecting refused or failed rests.
-#[derive(Event, Clone, Copy, Debug)]
-pub(crate) struct ClearTransientBombs;
-
 pub(super) fn register(app: &mut App) {
     app.add_observer(resolve_bomb_detonation)
         .add_observer(spawn_bomb_burst)
-        .add_observer(clear_all_bombs)
         .add_systems(
             Update,
             advance_bombs
@@ -176,12 +174,7 @@ pub(super) fn register(app: &mut App) {
         )
         .add_systems(
             Update,
-            (
-                advance_bomb_bursts.run_if(in_state(GameState::Playing)),
-                clear_bombs_on_death
-                    .after(CombatSystems::Resolve)
-                    .run_if(in_state(GameState::Playing)),
-            ),
+            advance_bomb_bursts.run_if(in_state(GameState::Playing)),
         );
 }
 
@@ -312,77 +305,112 @@ fn advance_bombs(
     }
 }
 
+/// Finds the living bodies a blast or trigger volume reaches.
+#[derive(SystemParam)]
+pub(super) struct BlastTargets<'w, 's> {
+    spatial: SpatialQuery<'w, 's>,
+    bodies: Query<
+        'w,
+        's,
+        (&'static Collider, &'static Transform),
+        (Or<(With<Health>, With<TrainingTarget>)>, Without<Dead>),
+    >,
+    terrain: Query<'w, 's, (), With<AreaTerrain>>,
+    owners: Query<'w, 's, &'static ColliderOf>,
+}
+
+impl BlastTargets<'_, '_> {
+    /// Every living body within `radius_m` of `center` that terrain does not cover,
+    /// each with its nearest point. `normal` faces away from the surface under `center`.
+    pub(super) fn within(
+        &self,
+        center: Vec3,
+        normal: Vec3,
+        radius_m: f32,
+    ) -> Vec<(Entity, Contact)> {
+        let cover_origin = center + normal * COVER_ORIGIN_OFFSET_M;
+        let reached = self.spatial.shape_intersections(
+            &Collider::sphere(radius_m),
+            center,
+            Quat::IDENTITY,
+            &SpatialQueryFilter::default(),
+        );
+        let mut visited = BTreeSet::new();
+        let mut contacts = Vec::new();
+        for hit_entity in reached {
+            let target = self.owners.get(hit_entity).map_or(hit_entity, |of| of.body);
+            if !visited.insert(target) {
+                continue;
+            }
+            let Ok((collider, pose)) = self.bodies.get(target) else {
+                continue;
+            };
+            let (position, _) =
+                collider.project_point(pose.translation, pose.rotation, cover_origin, true);
+            if self.covered(cover_origin, position) {
+                continue;
+            }
+            contacts.push((
+                target,
+                Contact {
+                    position,
+                    normal: (cover_origin - position).try_normalize().unwrap_or(Vec3::Y),
+                },
+            ));
+        }
+        contacts
+    }
+
+    fn covered(&self, origin: Vec3, point: Vec3) -> bool {
+        let delta = point - origin;
+        Dir3::new(delta).is_ok_and(|direction| {
+            self.spatial
+                .cast_ray_predicate(
+                    origin,
+                    direction,
+                    (delta.length() - COVER_MARGIN_M).max(0.0),
+                    true,
+                    &SpatialQueryFilter::default(),
+                    &|entity| {
+                        self.terrain
+                            .contains(self.owners.get(entity).map_or(entity, |of| of.body))
+                    },
+                )
+                .is_some()
+        })
+    }
+}
+
 /// Resolve AoE blast damage and attached consumable statuses against every
 /// living target within the detonation radius, with modest self-damage when
 /// the thrower stands inside a point-blank blast.
 fn resolve_bomb_detonation(
     detonation: On<BombDetonated>,
-    spatial: SpatialQuery,
-    targets: Query<
-        (&Collider, &Transform),
-        (Or<(With<Health>, With<TrainingTarget>)>, Without<Dead>),
-    >,
-    terrain: Query<(), With<AreaTerrain>>,
-    owners: Query<&ColliderOf>,
+    targets: BlastTargets,
     mut hits: MessageWriter<Hit>,
     mut consumable_hits: MessageWriter<ConsumableHit>,
 ) {
-    let cover_origin = detonation.position + detonation.normal * COVER_ORIGIN_OFFSET_M;
-    let covered = |point: Vec3| {
-        let delta = point - cover_origin;
-        Dir3::new(delta).is_ok_and(|direction| {
-            spatial
-                .cast_ray_predicate(
-                    cover_origin,
-                    direction,
-                    (delta.length() - COVER_MARGIN_M).max(0.0),
-                    true,
-                    &SpatialQueryFilter::default(),
-                    &|entity| terrain.contains(owners.get(entity).map_or(entity, |of| of.body)),
-                )
-                .is_some()
-        })
-    };
-
-    let reached = spatial.shape_intersections(
-        &Collider::sphere(detonation.blast_radius_m),
+    for (target, contact) in targets.within(
         detonation.position,
-        Quat::IDENTITY,
-        &SpatialQueryFilter::default(),
-    );
-    let mut visited = BTreeSet::new();
-    for hit_entity in reached {
-        let target = owners.get(hit_entity).map_or(hit_entity, |of| of.body);
-        if !visited.insert(target) {
-            continue;
-        }
-        let Ok((collider, pose)) = targets.get(target) else {
-            continue;
+        detonation.normal,
+        detonation.blast_radius_m,
+    ) {
+        let own_blast = target == detonation.thrower;
+        let hit = Hit {
+            source: detonation.thrower,
+            target,
+            damage: if own_blast {
+                detonation.self_damage
+            } else {
+                detonation.damage
+            },
+            contact: Some(contact),
         };
-        let (position, _) =
-            collider.project_point(pose.translation, pose.rotation, cover_origin, true);
-        if covered(position) {
-            continue;
-        }
-        let contact = Some(Contact {
-            position,
-            normal: (cover_origin - position).try_normalize().unwrap_or(Vec3::Y),
-        });
-        if target == detonation.thrower {
-            hits.write(Hit {
-                source: detonation.thrower,
-                target,
-                damage: detonation.self_damage,
-                contact,
-            });
+        if own_blast {
+            hits.write(hit);
         } else {
             consumable_hits.write(ConsumableHit {
-                hit: Hit {
-                    source: detonation.thrower,
-                    target,
-                    damage: detonation.damage,
-                    contact,
-                },
+                hit,
                 item: detonation.item,
             });
         }
@@ -394,34 +422,50 @@ fn spawn_bomb_burst(
     visuals: Option<Res<BombVisuals>>,
     mut commands: Commands,
 ) {
+    spawn_burst(
+        &mut commands,
+        visuals.as_deref(),
+        detonation.item,
+        detonation.area,
+        detonation.position,
+        detonation.blast_radius_m,
+    );
+}
+
+/// Show `bomb`'s burst expanding from `position` out to `radius_m`.
+pub(super) fn spawn_burst(
+    commands: &mut Commands,
+    visuals: Option<&BombVisuals>,
+    bomb: ItemKind,
+    area: AreaId,
+    position: Vec3,
+    radius_m: f32,
+) {
     let mut burst = commands.spawn((
         SessionEntity,
-        Name::new("Bomb detonation burst"),
+        Name::new("Consumable blast burst"),
         BombBurst {
             elapsed_s: 0.0,
-            radius_m: detonation.blast_radius_m,
+            radius_m,
         },
         PointLight {
-            color: bomb_light_color(detonation.item),
+            color: bomb_light_color(bomb),
             intensity: BURST_LIGHT_LUMENS,
-            range: detonation.blast_radius_m * BURST_LIGHT_RANGE_FACTOR,
+            range: radius_m * BURST_LIGHT_RANGE_FACTOR,
             ..default()
         },
-        Transform::from_translation(detonation.position),
+        Transform::from_translation(position),
         Visibility::default(),
     ));
-    if let Some(scene) = visuals
-        .as_ref()
-        .and_then(|scenes| scenes.burst(detonation.item))
-    {
+    if let Some(scene) = visuals.and_then(|scenes| scenes.burst(bomb)) {
         burst.with_child((
             BombBurstModel,
             WorldAssetRoot(scene.clone()),
-            Transform::from_scale(burst_scale(0.0, detonation.blast_radius_m)),
+            Transform::from_scale(burst_scale(0.0, radius_m)),
         ));
     }
     let burst = burst.id();
-    crate::world::own_in_area(&mut commands, burst, detonation.area);
+    crate::world::own_in_area(commands, burst, area);
 }
 
 fn advance_bomb_bursts(
@@ -456,40 +500,6 @@ fn burst_scale(progress: f32, radius_m: f32) -> Vec3 {
         1.0 - ((progress - BURST_RISE_FRACTION) / (1.0 - BURST_RISE_FRACTION)).powi(2)
     };
     Vec3::new(reach, radius_m * height, reach)
-}
-
-fn clear_bombs_on_death(
-    defeated: Query<(), (With<Player>, Added<Dead>)>,
-    bombs: Query<(Entity, &ThrownBomb)>,
-    bursts: Query<Entity, With<BombBurst>>,
-    mut cycles: Query<&mut super::DrinkCycle, (With<Player>, Added<Dead>)>,
-    mut commands: Commands,
-) {
-    for mut cycle in &mut cycles {
-        cycle.cancel();
-    }
-    if defeated.is_empty() {
-        return;
-    }
-    for (entity, bomb) in &bombs {
-        if defeated.contains(bomb.thrower) {
-            commands.entity(entity).despawn();
-        }
-    }
-    for entity in &bursts {
-        commands.entity(entity).despawn();
-    }
-}
-
-fn clear_all_bombs(
-    _: On<ClearTransientBombs>,
-    bombs: Query<Entity, With<ThrownBomb>>,
-    bursts: Query<Entity, With<BombBurst>>,
-    mut commands: Commands,
-) {
-    for entity in bombs.iter().chain(bursts.iter()) {
-        commands.entity(entity).despawn();
-    }
 }
 
 #[cfg(test)]
