@@ -1,11 +1,13 @@
 use super::{
-    OutputDir, SETTLE_FRAMES, capture_to, place_player,
+    OutputDir, SETTLE_FRAMES, basin_world_point, capture_to, place_player,
     runner::{DriverSystems, track},
 };
 use crate::{
     GameState,
     camera::Orbit,
-    content::{ContentId, ItemKind, Items, Recipe, RecipeStack, RecipeStation, Recipes, Skills},
+    content::{
+        Areas, ContentId, ItemKind, Items, Recipe, RecipeStack, RecipeStation, Recipes, Skills,
+    },
     crafting::{CraftAmount, KnownRecipes, effective_ingredient_quantity},
     desktop_automation::click,
     interaction::{InteractionTarget, Nearby},
@@ -88,6 +90,7 @@ struct Drive<'w, 's> {
     items: Option<Res<'w, Items>>,
     recipes: Option<ResMut<'w, Recipes>>,
     skills: Option<Res<'w, Skills>>,
+    areas: Res<'w, Areas>,
     spatial: SpatialQuery<'w, 's>,
     player: Query<
         'w,
@@ -178,7 +181,8 @@ fn place(drive: &mut Drive, visit: Visit) {
         .player
         .single_mut()
         .expect("a player in the surface world");
-    let (probe, kind) = visit.destination();
+    let (local_probe, kind) = visit.destination();
+    let probe = basin_world_point(&drive.areas, local_probe);
     let target = drive
         .stations
         .iter()
