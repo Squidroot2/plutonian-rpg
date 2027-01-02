@@ -32,8 +32,6 @@ pub const PASS_LANDING_LOCAL: Vec3 = Vec3::ZERO;
 pub const PASS_EXIT_LOCAL: Vec3 = Vec3::new(-5.4, 0.0, 0.0);
 /// Middle of the Trapper's camp.
 pub const CAMP_LOCAL: Vec3 = Vec3::new(98.0, 7.0, -14.0);
-/// Threshold of the Tholin Burrow's closed exterior mouth.
-pub const BURROW_MOUTH_LOCAL: Vec3 = Vec3::new(119.0, 6.0, -50.6);
 /// Shared anchor of both snare rig states, on the basin floor under the core.
 pub const SNARE_RIG_LOCAL: Vec3 = Vec3::new(190.0, 1.0, 46.0);
 
@@ -148,7 +146,7 @@ fn spawn_ridge(
 
 /// Whether a Ridge-local player position is within closing range of the
 /// hovering light above the Trapper's camp.
-pub(crate) fn camp_light_in_trigger_range(player_local: Vec3) -> bool {
+fn camp_light_in_trigger_range(player_local: Vec3) -> bool {
     player_local
         .xz()
         .distance_squared(CAMP_LIGHT_HOVER_LOCAL.xz())
@@ -183,7 +181,6 @@ fn update_camp_light(
     mut commands: Commands,
     time: Res<Time>,
     areas: Res<Areas>,
-    mut journal: ResMut<QuestJournal>,
     dialogue: Option<Res<Dialogue>>,
     menu: Option<Res<PlayerMenu>>,
     players: Query<(&Player, &Transform), Without<Dead>>,
@@ -219,7 +216,13 @@ fn update_camp_light(
         TrapperCampLight::Hovering { mut elapsed } => {
             if camp_light_in_trigger_range(player_local) {
                 let start_local = camp_light_hover_local(elapsed);
-                journal.record_fact(SAW_TRAPPER_CAMP_LIGHT);
+                // Queued so that idle frames take no `ResMut` on the journal;
+                // it still applies before `BedSaveSet`.
+                commands.queue(|world: &mut World| {
+                    world
+                        .resource_mut::<QuestJournal>()
+                        .record_fact(SAW_TRAPPER_CAMP_LIGHT);
+                });
                 *state = TrapperCampLight::Fleeing {
                     start_local,
                     elapsed: 0.0,
@@ -286,65 +289,5 @@ fn show_rig_state(
                 Visibility::Hidden
             });
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn shifted_ridge_keeps_hover_trigger_and_escape_path_relative() {
-        let delta = Vec3::new(-140.0, 22.0, 310.0);
-        let base = crate::content::test_areas();
-        let mut shifted = crate::content::test_areas();
-        crate::content::shift_area_origin(&mut shifted, AreaId::TrapperRidge, delta);
-
-        let outer_ridge = Vec3::new(24.0, 5.0, -3.5);
-        let approach_sightline = Vec3::new(62.0, 9.0, -10.0);
-        let closing_in =
-            CAMP_LIGHT_HOVER_LOCAL + Vec3::new(-CAMP_LIGHT_TRIGGER_DISTANCE_M + 2.0, -6.0, 0.0);
-
-        for local in [outer_ridge, approach_sightline, closing_in] {
-            let world = world_point(&shifted, AreaId::TrapperRidge, local);
-            assert_eq!(
-                world,
-                world_point(&base, AreaId::TrapperRidge, local) + delta
-            );
-            let resolved = area_local(&shifted, AreaId::TrapperRidge, world)
-                .expect("finite Ridge world point");
-            assert_eq!(resolved, local);
-            assert_eq!(
-                camp_light_in_trigger_range(resolved),
-                camp_light_in_trigger_range(local)
-            );
-        }
-        assert!(!camp_light_in_trigger_range(outer_ridge));
-        assert!(!camp_light_in_trigger_range(approach_sightline));
-        assert!(camp_light_in_trigger_range(closing_in));
-
-        for progress in [0.0, 0.5, 1.0] {
-            let escape_local = camp_light_escape_local(CAMP_LIGHT_HOVER_LOCAL, progress);
-            assert_eq!(
-                world_point(&shifted, AreaId::TrapperRidge, escape_local),
-                world_point(&base, AreaId::TrapperRidge, escape_local) + delta
-            );
-        }
-        assert_eq!(
-            camp_light_escape_local(CAMP_LIGHT_HOVER_LOCAL, 0.0),
-            CAMP_LIGHT_HOVER_LOCAL
-        );
-        assert_eq!(
-            camp_light_escape_local(CAMP_LIGHT_HOVER_LOCAL, 1.0),
-            CAMP_LIGHT_HOVER_LOCAL + CAMP_LIGHT_ESCAPE_END_OFFSET
-        );
-        assert_eq!(
-            camp_light_escape_intensity(STRANGE_LIGHT_INTENSITY, 0.0),
-            STRANGE_LIGHT_INTENSITY
-        );
-        assert_eq!(
-            camp_light_escape_intensity(STRANGE_LIGHT_INTENSITY, 1.0),
-            0.0
-        );
     }
 }

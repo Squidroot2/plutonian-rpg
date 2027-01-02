@@ -2,14 +2,15 @@
 //! another, and the map sheet of the last.
 
 use super::{
-    OutputDir, SETTLE_FRAMES, capture_to, clara_abbey, methane_mine, place_player,
+    FRAME_STEP, OutputDir, SETTLE_FRAMES, capture_to, clara_abbey, methane_mine, place_player,
     runner::{DriverSystems, track},
-    trapper_ridge,
+    tholin_burrow, trapper_ridge,
 };
 use crate::{
     camera::Orbit,
     content::Areas,
     dungeon::{PortalMouth, UseDungeonTarget},
+    enemy::{MeleePhase, MeleePursuit},
     experience::ExperienceNotice,
     player::{Dodge, Player},
     player_menu::{MenuTab, PlayerMenu},
@@ -21,6 +22,10 @@ use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
 use bevy::{
     app::AppExit, ecs::system::SystemParam, prelude::*, render::view::screenshot::Screenshot,
 };
+use std::time::Duration;
+
+/// How much of a windup is left when a [`Shot::telegraph`] view is taken.
+const TELEGRAPH_REMAINING_S: f32 = 0.15;
 
 /// One staged view: probe and look target are local to the Area catalog.
 pub(super) struct Shot {
@@ -33,8 +38,10 @@ pub(super) struct Shot {
     pub(super) rig: SnareRig,
     /// Hide the player, for views they would stand in the way of.
     pub(super) player_hidden: bool,
-    /// Virtual frames to settle before capturing.
-    pub(super) settle: u8,
+    /// Least virtual time to settle for, where [`SETTLE_FRAMES`] is not enough.
+    pub(super) settle_s: f32,
+    /// Wait for a creature the view wakes to rear up for its bite.
+    pub(super) telegraph: bool,
 }
 
 impl Shot {
@@ -46,7 +53,8 @@ impl Shot {
         distance: 0.0,
         rig: SnareRig::Intact,
         player_hidden: false,
-        settle: SETTLE_FRAMES,
+        settle_s: 0.0,
+        telegraph: false,
     };
 }
 
@@ -114,6 +122,11 @@ pub(super) fn install_methane_mine(app: &mut App) {
     install(app, &methane_mine::TOUR);
 }
 
+/// Installs the Tholin Burrow tour and its typed progress.
+pub(super) fn install_tholin_burrow(app: &mut App) {
+    install(app, &tholin_burrow::TOUR);
+}
+
 fn install(app: &mut App, tour: &'static Tour) {
     track(app, Step::WaitPlaying);
     app.insert_resource(SelectedTour(tour));
@@ -134,6 +147,7 @@ struct OutdoorAreaDrive<'w, 's> {
     captures: Query<'w, 's, (), With<Screenshot>>,
     targets: Query<'w, 's, (Entity, &'static PortalMouth)>,
     rigs: Query<'w, 's, &'static mut SnareRig>,
+    pursuits: Query<'w, 's, &'static MeleePursuit>,
     out_dir: Res<'w, OutputDir>,
     player: Single<
         'w,
@@ -161,6 +175,9 @@ fn drive(mut drive: OutdoorAreaDrive) {
     let captured = |entity| drive.captures.get(entity).is_err();
     // Discovery notices would cover the view they announce.
     let clear = drive.banners.is_empty() && drive.notice.text.is_none();
+    let rearing = drive.pursuits.iter().any(|pursuit| {
+        matches!(pursuit.phase, MeleePhase::Windup(remaining) if remaining <= TELEGRAPH_REMAINING_S)
+    });
     let next = match step {
         Step::WaitTransfer { stop } if drive.player.1.area == tour.stop(stop).0 => {
             advance(&mut drive, tour, stop, 0)
@@ -174,11 +191,15 @@ fn drive(mut drive: OutdoorAreaDrive) {
             index,
             remaining: remaining - 1,
         },
-        Step::Settle { stop, index, .. } if clear => Step::WaitCapture {
-            stop,
-            index,
-            entity: shoot(&mut drive, tour.stop(stop).1[index].file),
-        },
+        Step::Settle { stop, index, .. }
+            if clear && (rearing || !tour.stop(stop).1[index].telegraph) =>
+        {
+            Step::WaitCapture {
+                stop,
+                index,
+                entity: shoot(&mut drive, tour.stop(stop).1[index].file),
+            }
+        }
         Step::WaitCapture {
             stop,
             index,
@@ -207,7 +228,7 @@ fn advance(drive: &mut OutdoorAreaDrive, tour: &Tour, stop: usize, index: usize)
         return Step::Settle {
             stop,
             index,
-            remaining: shot.settle,
+            remaining: settle_frames(shot.settle_s),
         };
     }
     let Some(next) = tour.legs.get(stop) else {
@@ -221,6 +242,17 @@ fn advance(drive: &mut OutdoorAreaDrive, tour: &Tour, stop: usize, index: usize)
         .expect("the resident Area has the mouth of the next leg");
     drive.commands.trigger(UseDungeonTarget(mouth));
     Step::WaitTransfer { stop: stop + 1 }
+}
+
+/// Frames a view settles: enough to cover `settle_s`, and never fewer than
+/// [`SETTLE_FRAMES`].
+fn settle_frames(settle_s: f32) -> u8 {
+    let frames = Duration::from_secs_f32(settle_s)
+        .as_millis()
+        .div_ceil(FRAME_STEP.as_millis());
+    u8::try_from(frames)
+        .expect("a view settles within 255 frames")
+        .max(SETTLE_FRAMES)
 }
 
 fn place(drive: &mut OutdoorAreaDrive, area: AreaId, shot: &Shot) {

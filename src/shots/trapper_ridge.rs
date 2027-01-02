@@ -1,6 +1,14 @@
 use super::outdoor_area::{Leg, Shot, Tour};
-use crate::{trapper_ridge::SnareRig, world::AreaId};
+use crate::{
+    trapper_ridge::{CAMP_LIGHT_ESCAPE_DURATION_S, SnareRig},
+    world::AreaId,
+};
 use bevy::prelude::*;
+
+/// Settle time that catches the startled light partway along its escape.
+const LIGHT_MID_FLIGHT_S: f32 = CAMP_LIGHT_ESCAPE_DURATION_S * 0.4;
+/// Settle time that outlasts the whole escape.
+const LIGHT_GONE_S: f32 = CAMP_LIGHT_ESCAPE_DURATION_S;
 
 pub(super) const TOUR: Tour = Tour {
     surface: &SURFACE_SHOTS,
@@ -65,7 +73,7 @@ const RIDGE_SHOTS: [Shot; 20] = [
         pitch: 0.03,
         distance: 5.0,
         player_hidden: true,
-        settle: 28,
+        settle_s: LIGHT_MID_FLIGHT_S,
         ..Shot::DEFAULT
     },
     Shot {
@@ -75,7 +83,7 @@ const RIDGE_SHOTS: [Shot; 20] = [
         pitch: 0.03,
         distance: 5.0,
         player_hidden: true,
-        settle: 50,
+        settle_s: LIGHT_GONE_S,
         ..Shot::DEFAULT
     },
     Shot {

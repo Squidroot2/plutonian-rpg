@@ -11,6 +11,7 @@ mod compass;
 mod console;
 mod content;
 mod crossing;
+mod doorway;
 mod headless;
 mod inn_cellar;
 mod interaction;
@@ -26,6 +27,7 @@ mod relay;
 #[cfg(feature = "schedule-shuffle")]
 mod schedule_shuffle;
 mod sleep_allocation;
+mod tholin_burrow;
 mod thrown_bombs;
 mod transfer;
 mod trapper_ridge;
