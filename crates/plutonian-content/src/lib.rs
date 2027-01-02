@@ -84,7 +84,7 @@ pub use constraints::{
 };
 pub use defense_groups::{
     AlarmLifetime, BASIN_PATROL_GROUP, DEFENSE_GROUPS, DefenseGroup, Faction, HUNTING_CAMP_GROUP,
-    OUTPOST_GROUP, alarm_lifetime,
+    METHANE_MINE_GROUP, OUTPOST_GROUP, alarm_lifetime,
 };
 pub use diagnostic::{CatalogDiagnostic, DiagnosticSeverity};
 pub use dialogue::{
