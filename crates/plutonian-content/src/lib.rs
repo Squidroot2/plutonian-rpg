@@ -100,7 +100,9 @@ pub use enemies::{
     CLAN_CASTER_POWERS, ClanCasterConfig, ClanHunterConfig, Enemies, EnemyArchetype, EnemyBehavior,
     EnemyDefinition, FrostPuffConfig,
 };
-pub use facts::{FactCatalog, FactId, MINE_LIBERATED, SPOKE_TO_AUDITOR, TALKED_TO_NEMI};
+pub use facts::{
+    FactCatalog, FactId, MINE_LIBERATED, MINE_REVOLT_STARTED, SPOKE_TO_AUDITOR, TALKED_TO_NEMI,
+};
 pub use guard_post::GuardPost;
 pub use id::ContentId;
 pub use items::{

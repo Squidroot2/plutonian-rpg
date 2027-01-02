@@ -62,9 +62,8 @@ so that neither can see into the other.
 
 ![The side shaft, the old drift, the flanking passage, and the mine's map sheet](images/methane-mine-side-way.jpg)
 
-The land, miners, garrison, and Clan Overseer are in place.
-Still to come are the revolt and liberation ([#1114](https://github.com/Squidroot2/plutonian-rpg/issues/1114))
-and the quest and the Overseer's notes ([#1115](https://github.com/Squidroot2/plutonian-rpg/issues/1115)).
+The land, miners, garrison, Clan Overseer, revolt, and liberation are in place.
+Still to come are the quest and the Overseer's notes ([#1115](https://github.com/Squidroot2/plutonian-rpg/issues/1115)).
 
 ### Wildlife-free space and lighting
 

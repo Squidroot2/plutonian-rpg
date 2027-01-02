@@ -47,7 +47,12 @@ pub fn snapshot_crowd(
     spatial: SpatialQuery,
     enemies: Query<(Entity, &Transform, &Collider), (With<Enemy>, Without<Dead>)>,
     allies: Query<
-        (Entity, &Transform, &Collider),
+        (
+            Entity,
+            &Transform,
+            &Collider,
+            Option<&super::GroundMovement>,
+        ),
         (
             With<crate::allied::AlliedFighter>,
             Without<Enemy>,
@@ -63,7 +68,11 @@ pub fn snapshot_crowd(
         target = Some(transform.translation);
     }
     let has_allies = !allies.is_empty();
-    for (entity, transform, collider) in enemies.iter().chain(allies.iter()) {
+    let actors = enemies
+        .iter()
+        .map(|(entity, transform, collider)| (entity, transform, collider, None))
+        .chain(allies.iter());
+    for (entity, transform, collider, movement) in actors {
         // Local X is lateral for every pursuer. Turning must not change passing clearance.
         let bounds = collider.aabb(Vec3::ZERO, Quat::IDENTITY, 0.0);
         let position = transform.translation;
@@ -78,7 +87,11 @@ pub fn snapshot_crowd(
         );
         crowd.sight.excluded_entities.insert(entity);
         if has_allies {
-            let ground = super::ground_under(&spatial, &crowd.sight, position);
+            let probe = crate::allied::body_center(
+                position,
+                movement.map_or(crate::player::PLAYER_GROUND_OFFSET, |m| m.ground_offset),
+            );
+            let ground = super::ground_under(&spatial, &crowd.sight, probe);
             crowd.actor_grounds.insert(entity, ground);
         }
     }

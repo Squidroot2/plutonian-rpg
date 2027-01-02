@@ -44,6 +44,13 @@ const HOME_STOP_DISTANCE_M: f32 = 0.2;
 /// ping-ponging between nearly equidistant foes.
 const THREAT_DISTANCE_FACTOR: f32 = 0.75;
 
+/// Body-center position of an allied fighter, lifting feet-origin actors
+/// (`ground_offset == 0.0`, such as stationed NPCs) to torso height so sight
+/// rays, melee sweeps, and enemy spells target the capsule rather than the floor.
+pub(crate) fn body_center(position: Vec3, ground_offset: f32) -> Vec3 {
+    position + Vec3::Y * (PLAYER_GROUND_OFFSET - ground_offset)
+}
+
 /// A sighted combatant candidate with its floor position for navmesh queries.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct TargetCandidate {
@@ -335,6 +342,7 @@ fn plan_allied_fighters(
             limits.ground_speed(bag.carried_weight_hg(equipment, &items), ally.speed_mps);
         action.strike.ready = None;
         let position = pose.translation;
+        let body_pos = body_center(position, movement.ground_offset);
         let hostile_to_player = group.is_some_and(|g| hostility.is_hostile(*g))
             || player.is_some_and(|(p, _)| action.last_attacker == Some(p));
         let returning = action.phase == AlliedPhase::Returning;
@@ -344,7 +352,7 @@ fn plan_allied_fighters(
                 let sighting = enemy::sight_target(
                     &spatial,
                     &crowd.sight,
-                    position,
+                    body_pos,
                     Some(player_pose.translation),
                     ally.home.translation,
                     ally.sight_m,
@@ -369,13 +377,13 @@ fn plan_allied_fighters(
                 let sighting = enemy::sight_target(
                     &spatial,
                     &crowd.sight,
-                    position,
+                    body_pos,
                     Some(enemy_pose.translation),
                     ally.home.translation,
                     ally.sight_m,
                     ally.leash_m,
                 );
-                if sighting.can_reacquire(returning) {
+                if sighting.sees_target || (attacker && sighting.has_sight) {
                     sighted.push(TargetCandidate {
                         entity: enemy_entity,
                         position: enemy_pose.translation,
@@ -418,7 +426,7 @@ fn plan_allied_fighters(
             &spatial,
             entity,
             chosen.entity,
-            position,
+            body_pos,
             chosen.position,
         ) {
             pose.rotation = facing;
@@ -452,6 +460,7 @@ fn strike_allied_fighters(
         (
             Entity,
             &Transform,
+            &GroundMovement,
             &Equipment,
             &MeleeDamageMultiplier,
             Option<&AttributeRanks>,
@@ -462,7 +471,7 @@ fn strike_allied_fighters(
     >,
     mut hits: MessageWriter<Hit>,
 ) {
-    for (entity, pose, equipment, melee, ranks, mut action, mut attack) in &mut allies {
+    for (entity, pose, movement, equipment, melee, ranks, mut action, mut attack) in &mut allies {
         let target = action
             .target
             .filter(|t| !dialogue.is_open() && action.engaged() && living.contains(*t));
@@ -471,6 +480,8 @@ fn strike_allied_fighters(
             action.strike.ready = None;
             continue;
         };
+        let body_pose =
+            pose.with_translation(body_center(pose.translation, movement.ground_offset));
         advance_strike(
             &mut attack,
             &mut action.strike,
@@ -481,7 +492,7 @@ fn strike_allied_fighters(
             &items,
             &spatial,
             entity,
-            pose,
+            &body_pose,
             target,
             &mut hits,
         );

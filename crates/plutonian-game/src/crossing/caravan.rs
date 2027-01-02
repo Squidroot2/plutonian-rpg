@@ -342,11 +342,18 @@ pub(crate) fn spawn_npc_placements(
     for entry in matching {
         let hollis_settled =
             entry.npc == NpcId::Hollis && journal.has_fact(crate::clara_abbey::HOLLIS_FREED);
+        let miner_post = journal
+            .has_fact(crate::content::MINE_LIBERATED)
+            .then(|| crate::methane_mine::liberated_post(&areas, entry.npc))
+            .flatten();
+        let settled = hollis_settled || miner_post.is_some();
         let (post, facing) = if hollis_settled {
             (
                 crate::clara_abbey::hollis_abbey_post(&areas),
                 crate::clara_abbey::HOLLIS_ABBEY_FACING,
             )
+        } else if let Some((post, facing, _)) = miner_post {
+            (post, facing)
         } else {
             (
                 entry
@@ -372,7 +379,7 @@ pub(crate) fn spawn_npc_placements(
             entry.area,
             entry.interaction_height_m,
         ));
-        if hollis_settled {
+        if settled {
             commands.entity(entity).insert(village::HomeboundSettled);
         }
     }

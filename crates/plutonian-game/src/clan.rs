@@ -603,7 +603,7 @@ fn tracked_target_sighting(
     player: Option<(Entity, &Transform)>,
     player_sighting: enemy::TargetSighting,
     allies: &Query<
-        (Entity, &Transform, &AlliedFighter),
+        (Entity, &Transform, &AlliedFighter, Option<&GroundMovement>),
         (Without<Player>, Without<Enemy>, Without<Dead>),
     >,
 ) -> enemy::TargetSighting {
@@ -613,12 +613,16 @@ fn tracked_target_sighting(
     if player.is_some_and(|(player_entity, _)| player_entity == target) {
         return player_sighting;
     }
-    if let Ok((_, ally_pose, _)) = allies.get(target) {
+    if let Ok((_, ally_pose, _, ally_movement)) = allies.get(target) {
+        let ally_pos = crate::allied::body_center(
+            ally_pose.translation,
+            ally_movement.map_or(PLAYER_GROUND_OFFSET, |m| m.ground_offset),
+        );
         enemy::sight_target(
             spatial,
             &crowd.sight,
             position,
-            Some(ally_pose.translation),
+            Some(ally_pos),
             home,
             sight_m,
             leash_m,
@@ -650,7 +654,7 @@ fn gather_clan_targets(
     shared_target_ground: Option<Vec3>,
     player_sighting: enemy::TargetSighting,
     allies: &Query<
-        (Entity, &Transform, &AlliedFighter),
+        (Entity, &Transform, &AlliedFighter, Option<&GroundMovement>),
         (Without<Player>, Without<Enemy>, Without<Dead>),
     >,
     sighted: &mut Vec<TargetCandidate>,
@@ -669,21 +673,25 @@ fn gather_clan_targets(
     let ally_provoked = last_attacker.is_some_and(|attacker| {
         allies
             .get(attacker)
-            .is_ok_and(|(_, _, a)| a.faction != group.faction)
+            .is_ok_and(|(_, _, a, _)| a.faction != group.faction)
     });
     if group_hostile || group.engage_on_sight || ally_provoked {
-        for (ally_entity, ally_pose, ally) in allies {
+        for (ally_entity, ally_pose, ally, ally_movement) in allies {
             if ally.faction == group.faction {
                 continue;
             }
             if !group_hostile && !group.engage_on_sight && last_attacker != Some(ally_entity) {
                 continue;
             }
+            let ally_pos = crate::allied::body_center(
+                ally_pose.translation,
+                ally_movement.map_or(PLAYER_GROUND_OFFSET, |m| m.ground_offset),
+            );
             let sighting = enemy::sight_target(
                 spatial,
                 &crowd.sight,
                 position,
-                Some(ally_pose.translation),
+                Some(ally_pos),
                 home,
                 sight_m,
                 leash_m,
@@ -691,9 +699,9 @@ fn gather_clan_targets(
             if sighting.can_reacquire(returning) {
                 sighted.push(TargetCandidate {
                     entity: ally_entity,
-                    position: ally_pose.translation,
+                    position: ally_pos,
                     ground: crowd.actor_ground(ally_entity, || {
-                        enemy::ground_under(spatial, &crowd.sight, ally_pose.translation)
+                        enemy::ground_under(spatial, &crowd.sight, ally_pos)
                     }),
                 });
             }
@@ -716,7 +724,7 @@ fn plan_hunters(
     layout: Option<Res<WorldLayout>>,
     players: Query<(Entity, &Transform), (With<Player>, Without<Dead>)>,
     allies: Query<
-        (Entity, &Transform, &AlliedFighter),
+        (Entity, &Transform, &AlliedFighter, Option<&GroundMovement>),
         (Without<Player>, Without<Enemy>, Without<Dead>),
     >,
     mut hunters: Query<
@@ -1177,7 +1185,7 @@ fn plan_casters(
     layout: Option<Res<WorldLayout>>,
     players: Query<(Entity, &Transform), (With<Player>, Without<Dead>)>,
     allies: Query<
-        (Entity, &Transform, &AlliedFighter),
+        (Entity, &Transform, &AlliedFighter, Option<&GroundMovement>),
         (Without<Player>, Without<Enemy>, Without<Dead>),
     >,
     mut casters: Query<

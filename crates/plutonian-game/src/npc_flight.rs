@@ -275,7 +275,10 @@ impl Plugin for NpcFlightPlugin {
 pub(crate) fn flee_on_player_hit(
     mut hits: MessageReader<ConfirmedHit>,
     players: Query<(), With<Player>>,
-    mut actors: Query<(&mut FleeState, &Transform, Has<Dead>)>,
+    mut actors: Query<
+        (&mut FleeState, &Transform, Has<Dead>),
+        Without<crate::allied::AlliedFighter>,
+    >,
 ) {
     for hit in hits.read() {
         if !players.contains(hit.source) {
@@ -291,7 +294,9 @@ pub(crate) fn flee_on_player_hit(
     }
 }
 
-pub(crate) fn sync_speaker(mut speakers: Query<(&FleeState, &mut Speaker)>) {
+pub(crate) fn sync_speaker(
+    mut speakers: Query<(&FleeState, &mut Speaker), Without<crate::allied::AlliedFighter>>,
+) {
     for (flee, mut speaker) in &mut speakers {
         let availability = if flee.refuses() {
             Availability::Refuses
@@ -331,7 +336,11 @@ pub(crate) fn move_fleeing_actors(
             &Equipment,
             Option<&ActorStatuses>,
         ),
-        (Without<Dead>, Without<Player>),
+        (
+            Without<Dead>,
+            Without<Player>,
+            Without<crate::allied::AlliedFighter>,
+        ),
     >,
     spatial: SpatialQuery,
     mover: MoveAndSlide,

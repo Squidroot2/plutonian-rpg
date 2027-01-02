@@ -29,7 +29,7 @@ pub use plutonian_content::{
     ClanCasterConfig, ClanHunterConfig, ContentId, DiagnosticSeverity, Enemies, EnemyArchetype,
     EnemyBehavior, EnemyDefinition, FrostPuffConfig, Landmark, LandmarkKind, LightingProfileId,
     LocationDefinition, LocationId, LocationKind, Locations, METHANE_MINE_BED, MINE_LIBERATED,
-    ModifierPolicy, MouthGate, MouthGateKind, MouthObstruction, MouthVisual,
+    MINE_REVOLT_STARTED, ModifierPolicy, MouthGate, MouthGateKind, MouthObstruction, MouthVisual,
     PointLightProfileDefinition, PowerDefinition, PowerTargeting, Powers, RELAY_ENTRANCE,
     REQUIRED_STORY_BINDINGS, ReadableNoticeDefinition, RegionBounds, RegionDefinition,
     RequiredStoryBinding, ResolvedBed, ResolvedTransition, RouteIdentity, STARTING_TENT_BED,

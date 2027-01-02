@@ -38,6 +38,7 @@ pub mod inventory;
 pub mod lantern;
 pub mod level;
 pub mod loading;
+pub mod methane_mine;
 pub mod music;
 pub mod navigation;
 pub mod nemi;

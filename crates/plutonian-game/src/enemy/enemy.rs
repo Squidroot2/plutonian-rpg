@@ -265,7 +265,7 @@ impl MeleePhase {
 #[derive(Component)]
 pub struct GroundMovement {
     pub speed: f32,
-    pub(super) ground_offset: f32,
+    pub(crate) ground_offset: f32,
     turn_speed: f32,
     pub(crate) destination: Option<Vec3>,
     /// Home, set by a planner on each tick its actor is walking back to it.

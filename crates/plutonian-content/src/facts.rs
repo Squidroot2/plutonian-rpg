@@ -21,6 +21,8 @@ pub const SPOKE_TO_AUDITOR: FactId = FactId::new("spoke_to_auditor");
 
 /// The Clan no longer holds the methane mine, which opens its bunkhouse bed.
 pub const MINE_LIBERATED: FactId = FactId::new("mine_liberated");
+/// Foreman Doren rallied the enslaved mining crew to fight alongside the player.
+pub const MINE_REVOLT_STARTED: FactId = FactId::new("mine_revolt_started");
 
 /// Require the dialogue-milestone facts the bespoke Rust readers
 /// depend on. Authored references can stay internally consistent
@@ -42,6 +44,12 @@ pub(crate) fn validate_milestone_facts(facts: &FactCatalog) -> Result<(), String
     facts.require(MINE_LIBERATED).map_err(|error| {
         format!(
             "{}: {error} required by the methane mine's bunkhouse bed",
+            FactCatalog::PATH
+        )
+    })?;
+    facts.require(MINE_REVOLT_STARTED).map_err(|error| {
+        format!(
+            "{}: {error} required by the methane mine slave revolt",
             FactCatalog::PATH
         )
     })?;

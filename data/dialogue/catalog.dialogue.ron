@@ -3,5 +3,6 @@
 Modules([
     "campaign.dialogue.ron",
     "caravan.dialogue.ron",
+    "methane_mine.dialogue.ron",
     "waystone_road.dialogue.ron",
 ])

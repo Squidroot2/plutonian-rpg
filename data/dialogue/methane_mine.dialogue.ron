@@ -1,0 +1,191 @@
+// Methane mine dialogue: Foreman Doren and the frontier mining crew.
+// Foreman Doren's profile lives here (including later hideout additions in #1123).
+(
+    profiles: [
+        (
+            id: "doren",
+            name: "Foreman Doren",
+            topics: [
+                (
+                    id: "hold_quiet",
+                    label: "Are you hurt?",
+                    opening: "Keep your voice down. Their watch sits just past the bend.",
+                    when: [Predicate(Not(HasFact("mine_liberated")))],
+                    reply: Outcomes([
+                        (
+                            id: "hold_quiet_miner",
+                            when: [Background(miner)],
+                            text: "Upright, mostly — and I know those calluses. You have worked a methane seam before, haven't you? They took ours at spearpoint and drove us double shifts between cold walls. Keep low while the cavern's full.",
+                        ),
+                        (
+                            id: "hold_quiet_plain",
+                            text: "We are upright, mostly. They took our seam and put spears behind every shift. Stay low while the cavern's full.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "scout_garrison",
+                    label: "What can you tell me about the Clan's positions?",
+                    when: [Predicate(Not(HasFact("mine_liberated")))],
+                    reply: Text("Six of them in all. Two Hunters hold the haulage adit mouth to the west. Down on the extraction floor, two more Hunters patrol around the ore carts with a junior Caster backing them. Their Overseer watches the whole floor from the raised east work ledge — heavier Uumma than the rest, and hard to rush head-on. This bent passage drops you onto the south side of the floor behind their sightlines. We will stay tucked clear of crossfire while you work."),
+                ),
+                (
+                    id: "spark_revolt",
+                    label: "Take up your picks — with me flanking them, this is your one chance to break free.",
+                    min_charm: Some(22),
+                    when: [
+                        Predicate(Not(HasFact("mine_liberated"))),
+                        Predicate(Not(HasFact("mine_revolt_started"))),
+                    ],
+                    reply: Outcomes([
+                        (
+                            id: "revolt_started",
+                            effects: [RecordFact("mine_revolt_started")],
+                            text: "Look at the crew — we will not get a second opening like this. If we wait for their next relief sled, we die in this drift anyway.\n\nCrew! Picks up! Follow into the extraction floor and keep the Hunters off our backs!",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "after_revolt",
+                    label: "How is the crew holding up?",
+                    opening: "Our seam again. Took blood and iron, and we stood for it ourselves.",
+                    when: [
+                        Predicate(HasFact("mine_liberated")),
+                        Predicate(HasFact("mine_revolt_started")),
+                    ],
+                    reply: Outcomes([
+                        (
+                            id: "after_revolt_miner",
+                            when: [Background(miner)],
+                            text: "You gave us the nerve to swing back, and you fought like someone who knows what a seam is worth. We are taking stock and patching our gear. The bunkhouse cot off the north wall is yours whenever you need shelter.",
+                        ),
+                        (
+                            id: "after_revolt_plain",
+                            text: "Shaken, bruised, and free on our own feet. We would not have broken their hold without you calling the charge. The bunkhouse cot off the north wall is open to you whenever you need rest.",
+                        ),
+                    ]),
+                ),
+                (
+                    id: "after_solo_rescue",
+                    label: "The Clan is gone.",
+                    opening: "The cavern went quiet, and we stepped out to find their banners down.",
+                    when: [
+                        Predicate(HasFact("mine_liberated")),
+                        Predicate(Not(HasFact("mine_revolt_started"))),
+                    ],
+                    reply: Outcomes([
+                        (
+                            id: "after_solo_rescue_miner",
+                            when: [Background(miner)],
+                            text: "You cleared the whole floor on your own and kept us out of the crossfire. Takes a steady hand in a tight drift to pull that off. The bunkhouse cot off the north wall is yours whenever you need shelter.",
+                        ),
+                        (
+                            id: "after_solo_rescue_plain",
+                            text: "We stayed low in the holding gallery while you cut through their garrison alone. You gave us back our workings without asking us to bleed for them. The bunkhouse cot off the north wall is yours whenever you need rest.",
+                        ),
+                    ]),
+                ),
+            ],
+        ),
+        (
+            id: "tessa",
+            name: "Tessa",
+            topics: [
+                (
+                    id: "holding_on",
+                    label: "How are you holding up?",
+                    opening: "You came through the old drift? Good — nobody checks it.",
+                    when: [Predicate(Not(HasFact("mine_liberated")))],
+                    reply: Text("Tired to the bone. Talk to Doren if you're looking to do something about the Clan."),
+                ),
+                (
+                    id: "after_revolt",
+                    label: "Are you alright?",
+                    opening: "Still catching my breath, but the floor is ours again.",
+                    when: [
+                        Predicate(HasFact("mine_liberated")),
+                        Predicate(HasFact("mine_revolt_started")),
+                    ],
+                    reply: Text("My arms ache from swinging that pick, yet I am glad we did not sit in the dark waiting to be rescued. Good fighting beside you."),
+                ),
+                (
+                    id: "after_solo_rescue",
+                    label: "Are you alright?",
+                    opening: "Hard to believe the shouting actually stopped.",
+                    when: [
+                        Predicate(HasFact("mine_liberated")),
+                        Predicate(Not(HasFact("mine_revolt_started"))),
+                    ],
+                    reply: Text("We heard every spell and clash echo down the passage and held our breath. Thank you for clearing them out without dragging us into the spears."),
+                ),
+            ],
+        ),
+        (
+            id: "kerr",
+            name: "Kerr",
+            topics: [
+                (
+                    id: "waiting_it_out",
+                    label: "How many guards are inside?",
+                    opening: "Lower your tone. Sound carries down that passage.",
+                    when: [Predicate(Not(HasFact("mine_liberated")))],
+                    reply: Text("Two by the main adit, more on the extraction floor, and the Overseer watching from the ledge. Doren keeps count."),
+                ),
+                (
+                    id: "after_revolt",
+                    label: "How do the workings look?",
+                    opening: "A mess of ice chips and dropped spears — better than Clan boots.",
+                    when: [
+                        Predicate(HasFact("mine_liberated")),
+                        Predicate(HasFact("mine_revolt_started")),
+                    ],
+                    reply: Text("Never thought I'd charge a Clan Caster with a mining pick, but we broke their line together. We can patch the carts once our hands stop shaking."),
+                ),
+                (
+                    id: "after_solo_rescue",
+                    label: "How do the workings look?",
+                    opening: "Quiet for the first time since they marched in.",
+                    when: [
+                        Predicate(HasFact("mine_liberated")),
+                        Predicate(Not(HasFact("mine_revolt_started"))),
+                    ],
+                    reply: Text("You took down every guard I counted, Overseer and all, while we stayed clear in the drift. We owe you the seam."),
+                ),
+            ],
+        ),
+        (
+            id: "senna",
+            name: "Senna",
+            topics: [
+                (
+                    id: "the_drift",
+                    label: "Why are they keeping you here?",
+                    opening: "Don't linger by the open gate.",
+                    when: [Predicate(Not(HasFact("mine_liberated")))],
+                    reply: Text("Between shifts they herd us back here where there's only one way out. Doren speaks for the crew."),
+                ),
+                (
+                    id: "after_revolt",
+                    label: "Is the bunkhouse intact?",
+                    opening: "No locks on the gate anymore.",
+                    when: [
+                        Predicate(HasFact("mine_liberated")),
+                        Predicate(HasFact("mine_revolt_started")),
+                    ],
+                    reply: Text("We marched out of that holding gallery with picks raised and took our own mine back. The bunkhouse cot is clear whenever you need a night's rest."),
+                ),
+                (
+                    id: "after_solo_rescue",
+                    label: "Is the bunkhouse intact?",
+                    opening: "It feels strange walking out onto the floor without a guard behind me.",
+                    when: [
+                        Predicate(HasFact("mine_liberated")),
+                        Predicate(Not(HasFact("mine_revolt_started"))),
+                    ],
+                    reply: Text("We stayed tucked back in the gallery until the fighting died down. Thank you for freeing us — the bunkhouse cot is open if you need sleep."),
+                ),
+            ],
+        ),
+    ],
+    notices: [],
+)

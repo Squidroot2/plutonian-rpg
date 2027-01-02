@@ -9,11 +9,16 @@ use super::{
     *,
 };
 use crate::{
+    allied::{AlliedAction, AlliedFighter},
+    attributes::{AttributeId, AttributeRanks},
     camera::Orbit,
     clan::METHANE_MINE_GROUP,
-    combat::{Dead, Health},
-    content::{Areas, ContentId, METHANE_MINE_BED, MINE_LIBERATED, NpcId},
-    dialogue::{Dialogue, NoticeId},
+    combat::{Dead, Health, Hit},
+    content::{
+        Areas, BackgroundId, ContentId, METHANE_MINE_BED, MINE_LIBERATED, MINE_REVOLT_STARTED,
+        NpcId,
+    },
+    dialogue::{Choice, Dialogue, DialogueCatalog, DialogueClick, NoticeId, Page, Screen},
     enemy::{EncounterClass, Enemy},
     equipment::{Equipment, EquipmentSlot},
     experience::DiscoveredLocations,
@@ -21,9 +26,11 @@ use crate::{
     hostility::{DefenseGroup, Hostility},
     interaction::CorpseLoot,
     inventory::{ItemKind, Pickup},
+    methane_mine::{DOREN, KERR, MINERS, SENNA, TESSA},
     navigation::AgentSize,
     player::PLAYER_GROUND_OFFSET,
     save::{RESPAWN_DAYS, RespawnClock, SaveSlot, checkpoint_origin},
+    weapon::WeaponStance,
     world::AreaMember,
 };
 use bevy::ecs::system::RunSystemOnce;
@@ -301,11 +308,12 @@ fn the_bunkhouse_cot_opens_once_the_mine_is_liberated_and_keeps_a_checkpoint() {
     );
     assert_bed_refused(&mut app, METHANE_MINE_BED, NoticeId::MethaneMineBedOccupied);
 
-    // TODO(#1114): defeat the garrison here once it stands in the mine.
-    app.world_mut()
-        .resource_mut::<QuestJournal>()
-        .record_declared_fact(&crate::quest::test_facts(), MINE_LIBERATED)
-        .expect("shipped fact");
+    defeat_garrison(&mut app);
+    assert!(
+        app.world()
+            .resource::<QuestJournal>()
+            .has_fact(MINE_LIBERATED)
+    );
     let arrival = checkpoint_origin(app.world().resource::<Areas>(), METHANE_MINE_BED)
         .expect("the cot is a checkpoint")
         .arrival;
@@ -583,6 +591,546 @@ fn garrison_and_miners_spawn_quietly_and_persist_through_transfer_sleep_and_relo
             .expect("saved checkpoint")
             .checkpoint_bed(),
         METHANE_MINE_BED
+    );
+
+    let directory = app
+        .world()
+        .resource::<SaveSlot>()
+        .directory()
+        .expect("test save directory")
+        .to_owned();
+    std::fs::remove_dir_all(directory).expect("remove test saves");
+}
+
+const GARRISON_IDS: [&str; 6] = [
+    "mine_watch_hunter_north",
+    "mine_watch_hunter_south",
+    "mine_overseer",
+    "mine_cavern_caster",
+    "mine_cavern_hunter_north",
+    "mine_cavern_hunter_south",
+];
+
+fn kill_actor(app: &mut App, target: Entity) {
+    let player = app.world().player_entity();
+    app.world_mut().write_message(Hit {
+        source: player,
+        target,
+        damage: 10_000,
+        contact: None,
+    });
+    step_until(app, 20, |world| world.get::<Dead>(target).is_some());
+}
+
+fn defeat_garrison(app: &mut App) {
+    for id in GARRISON_IDS {
+        let entity = camp_member(app.world_mut(), id);
+        if app.world().get::<Dead>(entity).is_none() {
+            kill_actor(app, entity);
+        }
+    }
+    step_until(app, 20, |world| {
+        world.resource::<QuestJournal>().has_fact(MINE_LIBERATED)
+    });
+}
+
+fn open_miner_dialogue(app: &mut App, id: NpcId) {
+    let entity = find_npc(app.world_mut(), id);
+    let pose = *app.world().get::<Transform>(entity).expect("miner pose");
+    let approach = pose.translation + Vec3::new(-1.0, PLAYER_GROUND_OFFSET, 0.0);
+    place_player(app, approach);
+    let toward = pose.translation - approach;
+    let mut orbit = app.world_mut().resource_mut::<Orbit>();
+    orbit.yaw = (-toward.x).atan2(-toward.z);
+    orbit.pitch = 0.0;
+    app.update();
+    tap_key(app, KeyCode::KeyE, "e");
+    step_until(app, 10, |world| world.resource::<Dialogue>().is_open());
+}
+
+fn click_topic(app: &mut App, topic_id: &str) {
+    let revision = app.world().resource::<Dialogue>().revision();
+    app.world_mut().resource_mut::<DialogueClick>().0 =
+        Some((revision, Choice::Topic(topic_id.to_owned())));
+    app.update();
+}
+
+fn collect_open_topics(app: &mut App) -> Vec<String> {
+    let mut topics = Vec::new();
+    for _ in 0..16 {
+        let Some(current) = app
+            .world()
+            .resource::<Dialogue>()
+            .selected_topic()
+            .map(str::to_owned)
+        else {
+            break;
+        };
+        if topics.contains(&current) {
+            break;
+        }
+        topics.push(current);
+        tap_key(app, KeyCode::ArrowDown, "");
+        app.update();
+    }
+    topics
+}
+
+fn close_dialogue(app: &mut App) {
+    tap_key(app, KeyCode::Escape, "");
+    step_until(app, 10, |world| !world.resource::<Dialogue>().is_open());
+}
+
+fn reply_text(app: &App) -> Option<String> {
+    match app.world().resource::<Dialogue>().screen() {
+        Some(Screen::Conversation {
+            page: Page::Reply(text),
+            ..
+        }) => Some(text.clone()),
+        _ => None,
+    }
+}
+
+fn revolt_min_charm(app: &App) -> u8 {
+    app.world()
+        .resource::<DialogueCatalog>()
+        .profile(DOREN)
+        .expect("foreman dialogue profile")
+        .topic("spark_revolt")
+        .expect("revolt topic")
+        .min_charm
+        .expect("revolt topic requires Charm")
+}
+
+fn spark_revolt_with_charm(app: &mut App, charm: u8) {
+    let updated = app
+        .world()
+        .actor_data::<AttributeRanks>()
+        .clone()
+        .with_rank(AttributeId::Charm, charm);
+    *app.world_mut().actor_data_mut::<AttributeRanks>() = updated;
+
+    open_miner_dialogue(app, DOREN);
+    click_topic(app, "spark_revolt");
+    assert!(
+        app.world()
+            .resource::<QuestJournal>()
+            .has_fact(MINE_REVOLT_STARTED)
+    );
+    close_dialogue(app);
+
+    step_until(app, 10, |world| {
+        MINERS.iter().all(|&id| {
+            let entity = world
+                .query::<(Entity, &NpcId)>()
+                .iter(world)
+                .find_map(|(e, &other)| (other == id).then_some(e))
+                .expect("miner present");
+            world.get::<AlliedFighter>(entity).is_some()
+                && world.get::<WeaponStance>(entity) == Some(&WeaponStance::Drawn)
+        })
+    });
+}
+
+#[test]
+fn high_charm_slave_revolt_advances_miners_fights_clan_and_liberates_mine() {
+    let mut app = playing_game();
+    CLARA.enter(&mut app);
+    cross(
+        &mut app,
+        AreaId::ClaraAbbey,
+        SHAFT.outside,
+        AreaId::MethaneMine,
+    );
+
+    let min_charm = revolt_min_charm(&app);
+    let starting_charm = app
+        .world()
+        .actor_data::<AttributeRanks>()
+        .rank(AttributeId::Charm);
+    assert!(
+        starting_charm < min_charm,
+        "starting Charm {starting_charm} must be below revolt threshold {min_charm}"
+    );
+
+    // Low Charm cannot trigger the revolt, still gets scouting intel, and
+    // sees distinct Miner-background flavor without mechanical shortcuts.
+    open_miner_dialogue(&mut app, DOREN);
+    click_topic(&mut app, "spark_revolt");
+    assert!(
+        !app.world()
+            .resource::<QuestJournal>()
+            .has_fact(MINE_REVOLT_STARTED),
+        "low Charm must not spark the revolt"
+    );
+    for id in MINERS {
+        let entity = find_npc(app.world_mut(), id);
+        assert!(app.world().get::<AlliedFighter>(entity).is_none());
+    }
+
+    click_topic(&mut app, "scout_garrison");
+    assert!(
+        reply_text(&app).is_some(),
+        "non-Charm builds receive scouting intel from Foreman Doren"
+    );
+    close_dialogue(&mut app);
+
+    open_miner_dialogue(&mut app, DOREN);
+    click_topic(&mut app, "hold_quiet");
+    let plain_reply = reply_text(&app).expect("plain reply");
+    close_dialogue(&mut app);
+
+    let player = app.world().player_entity();
+    app.world_mut()
+        .entity_mut(player)
+        .insert(BackgroundId::Miner);
+    open_miner_dialogue(&mut app, DOREN);
+    click_topic(&mut app, "hold_quiet");
+    let miner_reply = reply_text(&app).expect("miner background reply");
+    assert_ne!(
+        plain_reply, miner_reply,
+        "Miner background gets distinct flavor acknowledgment"
+    );
+    close_dialogue(&mut app);
+
+    // Raise Charm to threshold, spark the revolt, and verify miners raise picks.
+    spark_revolt_with_charm(&mut app, min_charm);
+
+    let gallery_world = area_point(app.world(), AreaId::MethaneMine, GALLERY);
+    let extraction_world = area_point(app.world(), AreaId::MethaneMine, EXTRACTION_FLOOR);
+    let cavern_clan_initial: Vec<(Entity, f64)> = [
+        "mine_cavern_hunter_south",
+        "mine_cavern_hunter_north",
+        "mine_cavern_caster",
+        "mine_overseer",
+    ]
+    .into_iter()
+    .map(|id| {
+        let entity = camp_member(app.world_mut(), id);
+        let hp = app.world().get::<Health>(entity).expect("hp").current();
+        (entity, hp)
+    })
+    .collect();
+
+    // Miners advance from the holding gallery onto the extraction floor and
+    // engage Clan enemies in combat.
+    let mut advanced = false;
+    let mut engaged_clan = false;
+    let mut clan_damaged = false;
+    step_until(&mut app, 2_000, |world| {
+        for &id in &MINERS {
+            let entity = world
+                .query::<(Entity, &NpcId)>()
+                .iter(world)
+                .find_map(|(e, &other)| (other == id).then_some(e))
+                .expect("miner present");
+            let pos = world.get::<Transform>(entity).expect("pose").translation;
+            if pos.xz().distance(extraction_world.xz()) < pos.xz().distance(gallery_world.xz()) {
+                advanced = true;
+            }
+            if world
+                .get::<AlliedAction>(entity)
+                .is_some_and(AlliedAction::engaged)
+            {
+                engaged_clan = true;
+            }
+        }
+        for &(entity, initial) in &cavern_clan_initial {
+            if world.get::<Health>(entity).expect("hp").current() < initial {
+                clan_damaged = true;
+            }
+        }
+        advanced && engaged_clan && clan_damaged
+    });
+
+    // Defeat the remaining Clan garrison and Overseer: liberation records,
+    // surviving miners stand down, dialogue reflects revolt, and the cot opens.
+    defeat_garrison(&mut app);
+    step_until(&mut app, 20, |world| {
+        MINERS.iter().all(|&id| {
+            let entity = world
+                .query::<(Entity, &NpcId)>()
+                .iter(world)
+                .find_map(|(e, &other)| (other == id).then_some(e))
+                .expect("miner present");
+            world.get::<AlliedFighter>(entity).is_none()
+                && (world.get::<Dead>(entity).is_some()
+                    || world.get::<WeaponStance>(entity) == Some(&WeaponStance::Holstered))
+        })
+    });
+
+    let arrival = checkpoint_origin(app.world().resource::<Areas>(), METHANE_MINE_BED)
+        .expect("bunkhouse checkpoint")
+        .arrival;
+    sleep_through_menu(
+        &mut app,
+        arrival,
+        METHANE_MINE_BED.as_str(),
+        SleepMenuChoice::Sleep,
+    );
+
+    // Pick any surviving miner (preferring Doren) and confirm revolt dialogue.
+    let survivor = MINERS
+        .into_iter()
+        .find(|&id| {
+            let entity = find_npc(app.world_mut(), id);
+            app.world().get::<Dead>(entity).is_none()
+        })
+        .expect("at least one miner survives the opening exchange");
+    open_miner_dialogue(&mut app, survivor);
+    let topics = collect_open_topics(&mut app);
+    assert!(
+        topics.contains(&"after_revolt".to_owned()),
+        "{survivor} topics: {topics:?}"
+    );
+    assert!(!topics.contains(&"after_solo_rescue".to_owned()));
+    assert!(!topics.contains(&"spark_revolt".to_owned()));
+    close_dialogue(&mut app);
+}
+
+#[test]
+fn solo_assault_keeps_miners_clear_emerges_liberated_and_unlocks_bunkhouse() {
+    let mut app = playing_game();
+    CLARA.enter(&mut app);
+    cross(
+        &mut app,
+        AreaId::ClaraAbbey,
+        ADIT.outside,
+        AreaId::MethaneMine,
+    );
+    assert_bed_refused(&mut app, METHANE_MINE_BED, NoticeId::MethaneMineBedOccupied);
+
+    let initial_posts: Vec<(NpcId, Vec3)> = MINERS
+        .into_iter()
+        .map(|id| {
+            let entity = find_npc(app.world_mut(), id);
+            let pos = app
+                .world()
+                .get::<Transform>(entity)
+                .expect("pose")
+                .translation;
+            (id, pos)
+        })
+        .collect();
+
+    // Defeat all but one Clan member and verify miners stay clear of combat
+    // and the mine is not prematurely liberated.
+    for id in &GARRISON_IDS[..GARRISON_IDS.len() - 1] {
+        let entity = camp_member(app.world_mut(), id);
+        kill_actor(&mut app, entity);
+    }
+    for _ in 0..30 {
+        app.update();
+    }
+    assert!(
+        !app.world()
+            .resource::<QuestJournal>()
+            .has_fact(MINE_LIBERATED),
+        "mine must stay occupied while any garrison member lives"
+    );
+    for &(id, start) in &initial_posts {
+        let entity = find_npc(app.world_mut(), id);
+        assert!(app.world().get::<AlliedFighter>(entity).is_none());
+        assert!(app.world().get::<Dead>(entity).is_none());
+        let pos = app
+            .world()
+            .get::<Transform>(entity)
+            .expect("pose")
+            .translation;
+        assert!(
+            pos.xz().distance(start.xz()) < 1.0,
+            "{id} stayed clear in holding gallery during solo assault"
+        );
+    }
+
+    // Defeat the final Clan member -> mine liberates without revolt.
+    let last = camp_member(app.world_mut(), GARRISON_IDS[GARRISON_IDS.len() - 1]);
+    kill_actor(&mut app, last);
+    step_until(&mut app, 20, |world| {
+        world.resource::<QuestJournal>().has_fact(MINE_LIBERATED)
+    });
+    assert!(
+        !app.world()
+            .resource::<QuestJournal>()
+            .has_fact(MINE_REVOLT_STARTED)
+    );
+
+    // Bunkhouse cot unlocks; sleeping settles the liberated crew onto the floor.
+    let arrival = checkpoint_origin(app.world().resource::<Areas>(), METHANE_MINE_BED)
+        .expect("bunkhouse checkpoint")
+        .arrival;
+    sleep_through_menu(
+        &mut app,
+        arrival,
+        METHANE_MINE_BED.as_str(),
+        SleepMenuChoice::Sleep,
+    );
+
+    let instance = instance_of(app.world_mut(), AreaId::MethaneMine);
+    for &(id, start) in &initial_posts {
+        let entity = find_npc(app.world_mut(), id);
+        let pos = app
+            .world()
+            .get::<Transform>(entity)
+            .expect("pose")
+            .translation;
+        assert!(
+            pos.xz().distance(start.xz()) > 10.0,
+            "{id} emerged from the holding gallery to reclaim the mine"
+        );
+        let feet = ground(app.world_mut(), instance, pos + Vec3::Y);
+        assert!(
+            feet.distance(pos) < LANDING_TOLERANCE_M,
+            "{id} liberated post stands on floor"
+        );
+        let blocked = obstructions(app.world_mut(), entity, feet);
+        assert!(blocked.is_empty(), "{id} liberated post inside {blocked:?}");
+    }
+
+    // Dialogue reflects solo rescue rather than revolt.
+    open_miner_dialogue(&mut app, DOREN);
+    let topics = collect_open_topics(&mut app);
+    assert!(topics.contains(&"after_solo_rescue".to_owned()));
+    assert!(!topics.contains(&"after_revolt".to_owned()));
+    close_dialogue(&mut app);
+
+    open_miner_dialogue(&mut app, TESSA);
+    let tessa_topics = collect_open_topics(&mut app);
+    assert!(tessa_topics.contains(&"after_solo_rescue".to_owned()));
+    assert!(!tessa_topics.contains(&"after_revolt".to_owned()));
+    close_dialogue(&mut app);
+}
+
+#[test]
+fn revolt_miner_deaths_persist_across_transfer_sleep_and_reload_while_bed_unlocks() {
+    let mut app = playing_game();
+    CLARA.enter(&mut app);
+    cross(
+        &mut app,
+        AreaId::ClaraAbbey,
+        SHAFT.outside,
+        AreaId::MethaneMine,
+    );
+
+    let min_charm = revolt_min_charm(&app);
+    spark_revolt_with_charm(&mut app, min_charm);
+
+    // Kill two miners mid-revolt, leave the mine, and re-enter: dead miners
+    // stay dead and living miners resume their allied revolt role without
+    // duplicating actors.
+    for fallen in [TESSA, KERR] {
+        let entity = find_npc(app.world_mut(), fallen);
+        kill_actor(&mut app, entity);
+    }
+    cross(
+        &mut app,
+        AreaId::MethaneMine,
+        SHAFT.inside,
+        AreaId::ClaraAbbey,
+    );
+    cross(
+        &mut app,
+        AreaId::ClaraAbbey,
+        SHAFT.outside,
+        AreaId::MethaneMine,
+    );
+    for fallen in [TESSA, KERR] {
+        let entity = find_npc(app.world_mut(), fallen);
+        assert!(app.world().get::<Dead>(entity).is_some());
+        assert!(app.world().get::<AlliedFighter>(entity).is_none());
+    }
+    step_until(&mut app, 10, |world| {
+        [DOREN, SENNA].iter().all(|&id| {
+            let entity = world
+                .query::<(Entity, &NpcId)>()
+                .iter(world)
+                .find_map(|(e, &other)| (other == id).then_some(e))
+                .expect("living miner present");
+            world.get::<Dead>(entity).is_none() && world.get::<AlliedFighter>(entity).is_some()
+        })
+    });
+
+    // Kill the remaining two miners, then defeat the Clan garrison: the mine
+    // still liberates and unlocks the bunkhouse cot with all miners dead.
+    for fallen in [DOREN, SENNA] {
+        let entity = find_npc(app.world_mut(), fallen);
+        if app.world().get::<Dead>(entity).is_none() {
+            kill_actor(&mut app, entity);
+        }
+    }
+    defeat_garrison(&mut app);
+
+    let arrival = checkpoint_origin(app.world().resource::<Areas>(), METHANE_MINE_BED)
+        .expect("bunkhouse checkpoint")
+        .arrival;
+
+    // Sleep without saving: all miner deaths persist.
+    sleep_through_menu(
+        &mut app,
+        arrival,
+        METHANE_MINE_BED.as_str(),
+        SleepMenuChoice::Sleep,
+    );
+    for id in MINERS {
+        let entity = find_npc(app.world_mut(), id);
+        assert!(
+            app.world().get::<Dead>(entity).is_some(),
+            "{id} stays dead after sleep"
+        );
+    }
+
+    // Transfer out and back: all miner deaths still persist.
+    cross(
+        &mut app,
+        AreaId::MethaneMine,
+        SHAFT.inside,
+        AreaId::ClaraAbbey,
+    );
+    cross(
+        &mut app,
+        AreaId::ClaraAbbey,
+        SHAFT.outside,
+        AreaId::MethaneMine,
+    );
+    for id in MINERS {
+        let entity = find_npc(app.world_mut(), id);
+        assert!(
+            app.world().get::<Dead>(entity).is_some(),
+            "{id} stays dead after transfer"
+        );
+    }
+
+    // Save at the bunkhouse cot and reload: deaths, liberation, and bed unlock persist.
+    sleep_through_menu(
+        &mut app,
+        arrival,
+        METHANE_MINE_BED.as_str(),
+        SleepMenuChoice::SleepAndSave,
+    );
+    reload(&mut app);
+    assert_resident(app.world_mut(), AreaId::MethaneMine);
+    assert!(
+        app.world()
+            .resource::<QuestJournal>()
+            .has_fact(MINE_LIBERATED)
+    );
+    assert!(
+        app.world()
+            .resource::<QuestJournal>()
+            .has_fact(MINE_REVOLT_STARTED)
+    );
+    for id in MINERS {
+        let entity = find_npc(app.world_mut(), id);
+        assert!(
+            app.world().get::<Dead>(entity).is_some(),
+            "{id} stays dead after reload"
+        );
+    }
+    sleep_through_menu(
+        &mut app,
+        arrival,
+        METHANE_MINE_BED.as_str(),
+        SleepMenuChoice::Sleep,
     );
 
     let directory = app

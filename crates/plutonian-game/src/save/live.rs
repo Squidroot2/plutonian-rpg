@@ -692,6 +692,26 @@ fn restore_npcs(world: &mut World, state: &LiveAreaState, mode: LiveRestoreMode)
     }
 }
 
+/// Area, world position, and facing for an NPC whose story milestone has
+/// settled it onto a new post (Hollis at Clara Abbey, or a liberated miner on
+/// the methane mine extraction floor).
+fn settled_post_for(world: &World, id: NpcId) -> Option<(AreaId, Vec3, Vec3)> {
+    let areas = world.get_resource::<crate::content::Areas>()?;
+    let journal = world.get_resource::<QuestJournal>()?;
+    if id == NpcId::Hollis && journal.has_fact(crate::clara_abbey::HOLLIS_FREED) {
+        return Some((
+            AreaId::ClaraAbbey,
+            crate::clara_abbey::hollis_abbey_post(areas),
+            crate::clara_abbey::HOLLIS_ABBEY_FACING,
+        ));
+    }
+    if crate::methane_mine::is_miner(id) && journal.has_fact(crate::content::MINE_LIBERATED) {
+        let (post, facing, _) = crate::methane_mine::liberated_post(areas, id)?;
+        return Some((AreaId::MethaneMine, post, facing));
+    }
+    None
+}
+
 fn restore_npc_entity(
     world: &mut World,
     entity: Entity,
@@ -701,12 +721,11 @@ fn restore_npc_entity(
     mode: LiveRestoreMode,
 ) {
     let dead = record.actor.dead();
-    let hollis_freed = id == NpcId::Hollis
-        && world
-            .get_resource::<QuestJournal>()
-            .is_some_and(|journal| journal.has_fact(crate::clara_abbey::HOLLIS_FREED));
-    let settle_hollis =
-        hollis_freed && !dead && mode == LiveRestoreMode::Reentry && record.flee.is_calm();
+    let settled_post = settled_post_for(world, id);
+    let settle_now = settled_post.is_some()
+        && !dead
+        && mode == LiveRestoreMode::Reentry
+        && record.flee.is_calm();
     let mut restore = npc_restore(
         &record.actor,
         id,
@@ -715,21 +734,17 @@ fn restore_npc_entity(
         regenerates,
         mode,
     );
-    if settle_hollis {
+    if settle_now {
         restore.pose = None;
     }
     apply_actor_restore(world, entity, restore);
-    if settle_hollis {
-        if let Some(areas) = world.get_resource::<crate::content::Areas>() {
-            let post = crate::clara_abbey::hollis_abbey_post(areas);
-            if let Some(mut transform) = world.get_mut::<Transform>(entity) {
-                transform.translation = post;
-                transform.rotation =
-                    crate::terrain::ground_heading(crate::clara_abbey::HOLLIS_ABBEY_FACING);
-            }
-            if let Some(mut flee) = world.get_mut::<FleeState>(entity) {
-                flee.set_residence(post);
-            }
+    if settle_now && let Some((_, post, facing)) = settled_post {
+        if let Some(mut transform) = world.get_mut::<Transform>(entity) {
+            transform.translation = post;
+            transform.rotation = crate::terrain::ground_heading(facing);
+        }
+        if let Some(mut flee) = world.get_mut::<FleeState>(entity) {
+            flee.set_residence(post);
         }
         world
             .entity_mut(entity)
@@ -812,27 +827,20 @@ fn restore_npc_entity(
             .entity_mut(entity)
             .insert((restored, crate::crossing::village::travel()));
     }
-    if id == NpcId::Hollis {
+    if id == NpcId::Hollis || crate::methane_mine::is_miner(id) {
         if dead {
             world
                 .entity_mut(entity)
                 .remove::<crate::crossing::village::HomeboundSettled>();
-        } else if !settle_hollis
+        } else if !settle_now
             && let Some(homebound) = &record.homebound
-            && let Some(post) = world
-                .get_resource::<crate::content::Areas>()
-                .map(crate::clara_abbey::hollis_abbey_post)
+            && let Some((area, post, facing)) = settled_post
         {
             world
                 .entity_mut(entity)
                 .remove::<crate::crossing::village::HomeboundSettled>()
                 .insert((
-                    Homebound::restore_at(
-                        AreaId::ClaraAbbey,
-                        post,
-                        crate::clara_abbey::HOLLIS_ABBEY_FACING,
-                        homebound,
-                    ),
+                    Homebound::restore_at(area, post, facing, homebound),
                     crate::crossing::village::travel(),
                 ));
         }
