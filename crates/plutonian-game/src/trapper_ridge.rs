@@ -19,8 +19,6 @@ pub const PASS_LANDING_LOCAL: Vec3 = Vec3::ZERO;
 pub const PASS_EXIT_LOCAL: Vec3 = Vec3::new(-5.4, 0.0, 0.0);
 /// Middle of the Trapper's camp.
 pub const CAMP_LOCAL: Vec3 = Vec3::new(98.0, 7.0, -14.0);
-/// Threshold of the Tholin Burrow's closed exterior mouth.
-pub const BURROW_MOUTH_LOCAL: Vec3 = Vec3::new(119.0, 6.0, -50.6);
 /// Shared anchor of both snare rig states, on the basin floor under the core.
 pub const SNARE_RIG_LOCAL: Vec3 = Vec3::new(190.0, 1.0, 46.0);
 

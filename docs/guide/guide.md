@@ -94,8 +94,10 @@ East of the inn, a lantern mast marks sled tracks into a cutting under a fallen 
 Beyond it, climb toward the lamps of the Trapper's camp,
 where the cot and crafting station are open to anyone
 and methane ice and scrap grow back a few days after you gather them.
-From the camp, a spur runs north to a warm burrow mouth that is choked shut for now,
-and the Clan's sled tracks and pylons lead southeast to the light snare in its walled basin.
+From the camp, a spur runs north to the warm mouth of the Tholin Burrow.
+Centiworms lie in wait round its corners,
+but tholin resin and frost crystal grow back there, and the Centiworms return too, after a few quiet days.
+The Clan's sled tracks and pylons lead southeast to the light snare in its walled basin.
 
 Ilo's lost belt lantern lies dark on the floor of the deep Sawjaw roost east of the road.
 Once you pick it up, open **Inventory**, select it, and choose **Restore** with a battery in your pack to power it permanently;

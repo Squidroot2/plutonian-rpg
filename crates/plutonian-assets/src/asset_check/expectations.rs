@@ -3,7 +3,7 @@
 use plutonian_asset_contracts::crossing::FLATS_MODEL;
 use plutonian_asset_contracts::models::{
     CLARA_ABBEY_MODEL, CLARA_PASS_MODEL, INN_CELLAR_MODEL, METHANE_MINE_MODEL, OUTPOST_MODEL,
-    RELAY_MODEL, SOUTH_BASIN_MODEL, TRAPPER_PASS_MODEL, TRAPPER_RIDGE_MODEL,
+    RELAY_MODEL, SOUTH_BASIN_MODEL, THOLIN_BURROW_MODEL, TRAPPER_PASS_MODEL, TRAPPER_RIDGE_MODEL,
     WORM_NEST_INTERIOR_MODEL,
 };
 use plutonian_content::ItemKind;
@@ -261,6 +261,19 @@ pub(super) const AREAS: &[AreaRequirements] = &[
             "Mine solid Holding gallery",
             "Mine solid Side shaft",
             "Mine solid Shaft mouth",
+        ],
+        homes: &[],
+    },
+    AreaRequirements {
+        visual: THOLIN_BURROW_MODEL,
+        bodies: &[
+            "Burrow solid Rock floor",
+            "Burrow solid Rock roof",
+            "Burrow solid Rock walls",
+            "Burrow solid Mouth stones",
+            "Burrow solid Chamber column",
+            "Burrow solid Vent craters",
+            "Burrow solid Crystal footings",
         ],
         homes: &[],
     },

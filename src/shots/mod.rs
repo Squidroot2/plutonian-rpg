@@ -25,6 +25,7 @@ mod sleep_allocation;
 mod staging;
 mod startup;
 mod swatches;
+mod tholin_burrow;
 mod trapper_ridge;
 mod worm_nest;
 pub use runner::run;

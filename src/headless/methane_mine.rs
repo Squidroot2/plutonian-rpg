@@ -4,6 +4,7 @@
 use super::{
     clara_abbey::{CLARA, camp_member, obstructions},
     crossing::assert_bed_refused,
+    doorway::{Doorway, cross, landing, sprint_to_mouth},
     navigation::{ground, instance_of, route},
     outdoor_pass::*,
     *,
@@ -13,11 +14,11 @@ use crate::{
     clan::METHANE_MINE_GROUP,
     combat::{Dead, Health},
     content::{Areas, ContentId, METHANE_MINE_BED, MINE_LIBERATED, NpcId},
-    dialogue::{Dialogue, NoticeId},
+    dialogue::NoticeId,
     enemy::{EncounterClass, Enemy},
     equipment::{Equipment, EquipmentSlot},
     experience::DiscoveredLocations,
-    headless_harness::{SleepMenuChoice, place_player, sleep_through_menu, walkable_floor_below},
+    headless_harness::{SleepMenuChoice, place_player, sleep_through_menu},
     hostility::{DefenseGroup, Hostility},
     interaction::CorpseLoot,
     inventory::{ItemKind, Pickup},
@@ -29,13 +30,6 @@ use crate::{
 use bevy::ecs::system::RunSystemOnce;
 
 const MINE: ContentId = ContentId::new("methane_mine");
-
-/// One doorway: its mouth out on the shelf and its mouth in the workings.
-#[derive(Clone, Copy)]
-struct Doorway {
-    outside: &'static str,
-    inside: &'static str,
-}
 
 const ADIT: Doorway = Doorway {
     outside: "methane_mine_adit_entrance",
@@ -53,81 +47,12 @@ const EXTRACTION_FLOOR: Vec3 = Vec3::new(52.0, -4.0, 10.0);
 const WORK_LEDGE: Vec3 = Vec3::new(72.0, -2.6, 7.0);
 const BUNKHOUSE: Vec3 = Vec3::new(54.8, -4.0, -19.5);
 
-/// Stand just inside reach of `portal`, on the side its arrivals come out.
-fn stand_at(world: &World, area: AreaId, portal: &str) -> Vec3 {
-    let areas = world.resource::<Areas>();
-    let (end, anchor) = areas
-        .transition_ends_in(area)
-        .find(|(end, _)| end.portal.as_str() == portal)
-        .expect("the doorway is authored");
-    let toward_room = match end.area {
-        AreaId::MethaneMine => Vec3::X,
-        _ => Vec3::NEG_X,
-    };
-    Vec3::from_array(anchor) + toward_room * 1.4
-}
-
-/// Where taking `portal` out of `area` sets the player down, and facing where.
-fn landing(world: &World, area: AreaId, portal: &str) -> (Vec3, f32) {
-    let route = world
-        .resource::<Areas>()
-        .transition_from(area, portal)
-        .expect("the doorway is authored");
-    (Vec3::from_array(route.landing_world), route.yaw)
-}
-
-fn take(app: &mut App, area: AreaId, portal: &'static str) {
-    let stand = stand_at(app.world(), area, portal);
-    take_pass(app, stand, portal);
-}
-
-/// Take `portal` and check the player lands on the floor under its probe.
-fn cross(app: &mut App, from: AreaId, portal: &'static str, to: AreaId) {
-    let (probe, yaw) = landing(app.world(), from, portal);
-    take(app, from, portal);
-    wait_for_transfer(app, to);
-    let floor = walkable_floor_below(app, probe, portal);
-    assert_landed(app, to, floor, yaw);
-}
-
-/// Take `portal` with its landing blocked and check the player stays put,
-/// is told why, and can still walk away.
-fn cross_blocked(app: &mut App, from: AreaId, portal: &'static str, to: AreaId) {
-    let (probe, _) = landing(app.world(), from, portal);
-    take(app, from, portal);
-    let departure = app.world().actor_data::<Transform>().translation;
-    block_next_landing(app, to, probe.with_y(probe.y - 2.6));
-    wait_for_transfer(app, from);
-    let returned = app.world().actor_data::<Transform>().translation;
-    assert!(
-        returned.distance(departure) < LANDING_TOLERANCE_M,
-        "{portal}"
-    );
-    assert_notice(app, NoticeId::PassageObstructed);
-    tap_key(app, KeyCode::KeyE, "e");
-    assert!(!app.world().resource::<Dialogue>().is_open());
-}
-
 #[test]
 fn each_doorway_carries_the_player_both_ways_and_rolls_back_an_obstructed_landing() {
     let mut app = playing_game();
     CLARA.enter(&mut app);
-    for Doorway { outside, inside } in [ADIT, SHAFT] {
-        cross_blocked(&mut app, AreaId::ClaraAbbey, outside, AreaId::MethaneMine);
-        cross(&mut app, AreaId::ClaraAbbey, outside, AreaId::MethaneMine);
-
-        // A fall sets the player back down at the doorway they came in by.
-        let entered = app.world().actor_data::<Transform>().translation;
-        app.world_mut().actor_data_mut::<Transform>().translation.y -= 60.0;
-        step_until(&mut app, 200, |world| {
-            let position = world.actor_data::<Transform>().translation;
-            world.actor_data::<Player>().grounded
-                && !world.resource::<crate::world::transfer::Transfer>().busy()
-                && position.distance(entered) < LANDING_TOLERANCE_M
-        });
-
-        cross_blocked(&mut app, AreaId::MethaneMine, inside, AreaId::ClaraAbbey);
-        cross(&mut app, AreaId::MethaneMine, inside, AreaId::ClaraAbbey);
+    for doorway in [ADIT, SHAFT] {
+        doorway.assert_crossings_and_rollback(&mut app, AreaId::ClaraAbbey, AreaId::MethaneMine);
     }
 }
 
@@ -136,12 +61,6 @@ fn discovered(app: &App) -> bool {
         .actor_data::<DiscoveredLocations>()
         .0
         .contains(&MINE)
-}
-
-/// Sprint to the mouth at `portal` in the resident Area.
-fn sprint_to_mouth(app: &mut App, area: AreaId, portal: &str) {
-    let stand = stand_at(app.world(), area, portal);
-    sprint_route(app, stand + Vec3::Y * 2.0);
 }
 
 #[test]
