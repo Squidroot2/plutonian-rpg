@@ -170,6 +170,39 @@
             ],
         ),
         (
+            id: "methane_mine",
+            hud_label: "THE METHANE MINE",
+            kind: Interior,
+            entrance_area: Some("clara_abbey"),
+            // Level with the Abbey shelf on the plan, and below everything built there.
+            origin: (214.0, -30.0, 757.0),
+            scenes: [
+                (visual: "models/methane_mine.glb", collision: "models/methane_mine_collision.glb"),
+            ],
+            lighting: surface_cavern,
+            map_sheet: true,
+            // Shut by `mine_liberated` until the Clan is driven out.
+            beds: [
+                (id: "methane_mine_bed", name: "Bunkhouse cot", anchor_local: (59.4, -3.36, -23.6), arrival_offset: (-1.25, 0.6, 0.4)),
+            ],
+            // The work lamps carry their own lights; these fill the rooms between them.
+            point_lights: [
+                (profile: "mine_work_amber", position_local: (10.0, 2.6, -1.0), lumens: 70000.0, range_m: 18.0, name: Some("Mine haulage fill")),
+                (profile: "mine_work_amber", position_local: (29.0, 0.0, -0.5), lumens: 90000.0, range_m: 18.0, name: Some("Mine lower haulage fill")),
+                (profile: "mine_work_amber", position_local: (46.0, 3.0, 7.0), lumens: 420000.0, range_m: 28.0, name: Some("Mine cavern west fill")),
+                (profile: "mine_work_amber", position_local: (58.0, 4.0, -3.0), lumens: 420000.0, range_m: 28.0, name: Some("Mine cavern north fill")),
+                (profile: "mine_seam_teal", position_local: (67.0, 3.5, 16.0), lumens: 420000.0, range_m: 28.0, name: Some("Mine seam fill")),
+                (profile: "mine_seam_teal", position_local: (54.0, 3.0, 22.0), lumens: 320000.0, range_m: 26.0, name: Some("Mine cavern south fill")),
+                (profile: "mine_work_amber", position_local: (55.0, -0.8, -20.5), lumens: 150000.0, range_m: 16.0, name: Some("Mine bunkhouse fill")),
+                (profile: "mine_drift_cold", position_local: (-7.5, 4.4, 53.8), lumens: 42000.0, range_m: 14.0, name: Some("Mine shaft mouth")),
+                (profile: "mine_drift_cold", position_local: (5.0, 0.8, 52.3), lumens: 42000.0, range_m: 14.0, name: Some("Mine old drift")),
+                (profile: "mine_drift_cold", position_local: (18.0, 0.0, 51.0), lumens: 260000.0, range_m: 18.0, name: Some("Mine holding gallery fill")),
+                (profile: "mine_work_amber", position_local: (29.0, -0.2, 51.0), lumens: 120000.0, range_m: 16.0, name: Some("Mine gallery lamp fill")),
+                (profile: "mine_drift_cold", position_local: (46.0, -1.2, 50.0), lumens: 48000.0, range_m: 14.0, name: Some("Mine passage head")),
+                (profile: "mine_drift_cold", position_local: (55.8, -2.0, 40.0), lumens: 60000.0, range_m: 16.0, name: Some("Mine flanking passage")),
+            ],
+        ),
+        (
             id: "trapper_ridge",
             hud_label: "THE TRAPPER'S RIDGE",
             kind: Outdoor,
@@ -200,6 +233,9 @@
         (id: "cellar_shaft", srgb: (1.0, 0.57, 0.28), radius_m: 0.45, contact_shadows: false),
         (id: "cellar_cold", srgb: (0.36, 0.64, 0.94), radius_m: 0.45, contact_shadows: false),
         (id: "cellar_deep", srgb: (0.30, 0.54, 0.84), radius_m: 0.45, contact_shadows: false),
+        (id: "mine_work_amber", srgb: (1.0, 0.74, 0.48), radius_m: 0.45, contact_shadows: false),
+        (id: "mine_seam_teal", srgb: (0.34, 0.86, 0.80), radius_m: 0.45, contact_shadows: false),
+        (id: "mine_drift_cold", srgb: (0.44, 0.64, 0.92), radius_m: 0.45, contact_shadows: false),
         (id: "nivalis_surface_warm", srgb: (1.0, 0.63, 0.33), radius_m: 0.0, contact_shadows: false),
         (id: "nivalis_surface_cyan", srgb: (0.15, 0.8, 1.0), radius_m: 0.0, contact_shadows: false),
         (id: "nivalis_lantern_amber", srgb: (1.0, 0.57, 0.28), radius_m: 0.0, contact_shadows: false),
@@ -344,6 +380,69 @@
                         name: "Clara pass return",
                         label: "Return to the Flats",
                         obstruction: ClaraPass,
+                        visual: Scene,
+                    ),
+                ),
+            ],
+        ),
+        (
+            id: "methane_mine_adit",
+            ends: [
+                (
+                    area: "clara_abbey",
+                    portal: "methane_mine_adit_entrance",
+                    landing_local: (3.6, 2.6, 0.0),
+                    yaw: -1.5707964,
+                    mouth: (
+                        anchor_local: (322.4, 2.0, 212.0),
+                        name: "Methane mine adit",
+                        label: "Enter the methane mine",
+                        obstruction: Passage,
+                        visual: Scene,
+                    ),
+                ),
+                (
+                    area: "methane_mine",
+                    portal: "methane_mine_adit_exit",
+                    landing_local: (317.6, 5.0, 212.0),
+                    yaw: 1.5707964,
+                    mouth: (
+                        anchor_local: (0.0, 0.0, 0.0),
+                        name: "Methane mine adit return",
+                        label: "Return to the ice shelf",
+                        obstruction: Passage,
+                        visual: Scene,
+                    ),
+                ),
+            ],
+        ),
+        (
+            id: "methane_mine_side_shaft",
+            ends: [
+                (
+                    area: "clara_abbey",
+                    portal: "methane_mine_shaft_entrance",
+                    landing_local: (-8.6, 4.8, 53.9),
+                    yaw: -1.5707964,
+                    mouth: (
+                        // Clear of the low lintel, which the 3 m ground probe would land on.
+                        anchor_local: (311.5, 6.5, 268.0),
+                        name: "Methane mine side shaft",
+                        label: "Slip into the old shaft",
+                        obstruction: Passage,
+                        visual: Scene,
+                    ),
+                ),
+                (
+                    area: "methane_mine",
+                    portal: "methane_mine_shaft_exit",
+                    landing_local: (308.4, 9.4, 268.0),
+                    yaw: 1.5707964,
+                    mouth: (
+                        anchor_local: (-11.6, 2.5, 54.0),
+                        name: "Methane mine side shaft return",
+                        label: "Climb out to the gully",
+                        obstruction: Passage,
                         visual: Scene,
                     ),
                 ),

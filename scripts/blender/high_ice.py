@@ -88,6 +88,22 @@ class Batch:
         made = bmesh.ops.create_cube(self.mesh, size=1, matrix=matrix)
         self._paint(made['verts'], mat)
 
+    def shard(self, start, end, width, top, mat, *, sides=6):
+        """A faceted cone from `start` to `end`, narrowing to `top` of its width."""
+        a, b = (Vector((x, -z, y)) for x, y, z in (start, end))
+        run = b - a
+        turn = run.to_track_quat('Z', 'Y').to_matrix().to_4x4()
+        made = bmesh.ops.create_cone(
+            self.mesh,
+            cap_ends=True,
+            segments=sides,
+            radius1=width / 2,
+            radius2=width / 2 * top,
+            depth=run.length,
+            matrix=Matrix.Translation((a + b) / 2) @ turn,
+        )
+        self._paint(made['verts'], mat)
+
     def finish(self):
         data = bpy.data.meshes.new(self.name)
         self.mesh.to_mesh(data)
@@ -151,20 +167,25 @@ def sample_rim(rim, straight, rng):
 class Outline:
     def __init__(self, points):
         self.points = points
-        self.edges = list(zip(points, [*points[1:], points[0]]))
+        # Plain floats: these loops run for every scattered point, and vector access is slow.
+        self.edges = [
+            (a.x, a.y, b.x - a.x, b.y - a.y) for a, b in zip(points, [*points[1:], points[0]])
+        ]
 
     def distance(self, x, z):
         best = math.inf
-        for a, b in self.edges:
-            dx, dz = b.x - a.x, b.y - a.y
-            t = min(max(((x - a.x) * dx + (z - a.y) * dz) / (dx * dx + dz * dz), 0), 1)
-            best = min(best, (x - a.x - dx * t) ** 2 + (z - a.y - dz * t) ** 2)
+        for ax, az, dx, dz in self.edges:
+            px, pz = x - ax, z - az
+            t = (px * dx + pz * dz) / (dx * dx + dz * dz)
+            t = 0 if t < 0 else min(t, 1)
+            gap = (px - dx * t) ** 2 + (pz - dz * t) ** 2
+            best = min(best, gap)
         return math.sqrt(best)
 
     def contains(self, x, z):
         inside = False
-        for a, b in self.edges:
-            if (a.y > z) != (b.y > z) and x < (b.x - a.x) * (z - a.y) / (b.y - a.y) + a.x:
+        for ax, az, dx, dz in self.edges:
+            if (az > z) != (az + dz > z) and x < dx * (z - az) / dz + ax:
                 inside = not inside
         return inside
 
@@ -318,8 +339,11 @@ class IceField:
             bpy.context.scene.collection.objects.link(bpy.data.objects.new(name, data))
 
 
-def distant_peaks(mats, name, seed, centre, reaches):
-    """Ring a field with far mountains; `reaches` is their (nearest, farthest) distance."""
+def distant_peaks(mats, name, seed, centre, reaches, keep=lambda _x, _z: True):
+    """Ring a field with far mountains; `reaches` is their (nearest, farthest) distance.
+
+    `keep` drops peaks by (x, z) without disturbing the rest, so rings can join.
+    """
     rng = random.Random(seed)
     peaks = Batch(name, [mats['shadow ice'], mats['ice']])
     for index in range(16):
@@ -332,14 +356,10 @@ def distant_peaks(mats, name, seed, centre, reaches):
             centre[1] + reach * math.sin(angle),
         )
         size = (rng.uniform(50, 85), height, rng.uniform(45, 75))
-        peaks.taper(
-            at,
-            size,
-            rng.uniform(0.05, 0.25),
-            rng.choice(peaks.materials),
-            sides=6,
-            tilt=(rng.uniform(-0.12, 0.12), rng.uniform(-0.12, 0.12), rng.uniform(0, 3)),
-        )
+        top, mat = rng.uniform(0.05, 0.25), rng.choice(peaks.materials)
+        tilt = (rng.uniform(-0.12, 0.12), rng.uniform(-0.12, 0.12), rng.uniform(0, 3))
+        if keep(at[0], at[2]):
+            peaks.taper(at, size, top, mat, sides=6, tilt=tilt)
     peaks.finish()
 
 

@@ -12,6 +12,7 @@ mod dialogue;
 mod documentation;
 mod inn_cellar;
 mod map;
+mod methane_mine;
 mod orbit;
 mod outdoor_area;
 mod power_cavern;

@@ -29,10 +29,7 @@ use crate::{
     powers::{CastCycle, KnownPowers},
     quest::{QuestAction, QuestJournal},
     ranged::{Aiming, RangedCycle},
-    save::{
-        ActiveBed, Bed, CROSSING_INN_BED, CheckpointBed, RespawnClock, SaveNotice,
-        bed_area_from_parts,
-    },
+    save::{ActiveBed, Bed, CheckpointBed, RespawnClock, SaveNotice, bed_area_from_parts},
     skills::{HasSkill, SkillRanks},
     storage::{ChestId, WeaponRack},
     trading::{ActiveMerchant, Merchant, ShopUnlocks},
@@ -753,12 +750,8 @@ fn interact_with_bed(
     dialogue: &mut Dialogue,
     bed_requests: &mut MessageWriter<BedRequest>,
 ) {
-    // The inn guest room refuses both choices until the infestation hand-in
-    // completes; recheck the live journal so a stale prompt cannot override it.
-    let refusal = checkpoint
-        .is_some_and(|bed| bed.0 == CROSSING_INN_BED)
-        .then(|| dialogue::inn_bed_refusal(catalog, quest))
-        .flatten();
+    // Recheck the live journal so a stale prompt cannot override a refusal.
+    let refusal = checkpoint.and_then(|bed| dialogue::bed_refusal(bed.0, Some(catalog), quest));
     if let Some(notice) = refusal {
         dialogue.show_notice(catalog, notice);
     } else {

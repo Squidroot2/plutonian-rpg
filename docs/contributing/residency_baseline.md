@@ -122,6 +122,9 @@ Triangles are the drawn and collision terrain scenes only.
 
 The Trapper's Ridge had no actors when measured, so repeat this once its garrison exists (#1140).
 
+The Clara Abbey row predates the methane mine approach (#1112),
+which grew its terrain to 65,526 triangles; repeat its other counts once the mine's garrison exists (#1113).
+
 ## Time to play
 
 | copies | cache | scenario | launch to playable (s) | new game load (ms) | checkpoint load (ms) | navigation on disk (MB) |

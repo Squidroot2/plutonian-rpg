@@ -6,7 +6,7 @@ use super::*;
 use crate::{
     attributes::{AllocationError, AttributeAllocationDraft},
     content::Areas,
-    dialogue::DialogueCatalog,
+    dialogue::{DialogueCatalog, bed_refusal},
     player::PlayerName,
 };
 use bevy::ecs::system::SystemParam;
@@ -106,7 +106,7 @@ pub fn check_bed_eligibility(
     if mode == RestMode::SleepAndSave && checkpoint_bed.is_none() {
         return None;
     }
-    if checkpoint_bed.is_some_and(|id| inn_bed_refuses_sleep(id, journal, dialogue)) {
+    if checkpoint_bed.is_some_and(|id| bed_refusal(id, dialogue, journal).is_some()) {
         return None;
     }
     Some(EligibleBed {

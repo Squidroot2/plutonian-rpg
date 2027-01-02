@@ -345,15 +345,15 @@ pub(super) fn block_next_landing(app: &mut App, area: AreaId, landing: Vec3) -> 
 pub(super) fn sprint_route(app: &mut App, goal: Vec3) {
     let world = app.world_mut();
     let area = world.actor_data::<Player>().area;
-    let floor_y = world
-        .resource::<crate::content::Areas>()
-        .expect(area)
-        .origin[1];
     let instance = instance_of(world, area);
     let from = world.actor_data::<Transform>().translation;
     let start = ground(world, instance, from);
     let goal = ground(world, instance, goal);
     let walk = route(world, area, AgentSize::Humanoid, start, goal);
+    let floor_y = walk
+        .iter()
+        .map(|corner| corner.y)
+        .fold(f32::INFINITY, f32::min);
     for state in [ButtonState::Pressed, ButtonState::Released] {
         queue_key(app, KeyCode::KeyW, "w", state);
         queue_key(app, KeyCode::ShiftLeft, "", state);
@@ -432,7 +432,7 @@ pub(super) fn sheet_names(app: &mut App) -> Vec<String> {
 
 /// Open the map and read the sheet on show, the sheets listed,
 /// and the neighbors marked on the sheet.
-fn read_map(app: &mut App) -> (AreaId, Vec<AreaId>, Vec<AreaId>) {
+pub(super) fn read_map(app: &mut App) -> (AreaId, Vec<AreaId>, Vec<AreaId>) {
     let (sheet, shown) = open_map(app);
     let world = app.world_mut();
     let list = world

@@ -1,12 +1,14 @@
-use super::outdoor_area::{Shot, Tour};
+use super::outdoor_area::{Leg, Shot, Tour};
 use crate::{trapper_ridge::SnareRig, world::AreaId};
 use bevy::prelude::*;
 
 pub(super) const TOUR: Tour = Tour {
-    area: AreaId::TrapperRidge,
-    entrance: "trapper_pass_entrance",
     surface: &SURFACE_SHOTS,
-    shots: &RIDGE_SHOTS,
+    legs: &[Leg {
+        entrance: "trapper_pass_entrance",
+        area: AreaId::TrapperRidge,
+        shots: &RIDGE_SHOTS,
+    }],
     map_file: "ridge-map.png",
 };
 

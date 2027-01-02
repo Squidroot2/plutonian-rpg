@@ -8,6 +8,7 @@ Local Bevy coordinates (x, y, z) map to Blender (x, -z, y). The player walks sou
   3. Clara Abbey on a level terrace (z = 136..188, y = 15).
   4. The Fellow's trail, east and down from the forecourt to the outer shelf.
   5. The Clan hunting camp on that shelf (around x = 50, z = 238, y = 7.5).
+  6. The long way east across the outer shelf to the Methane Mine (see `mine_approach.py`).
 
 `build_pass` makes the separate Surface landmark behind the Crossing Inn, so the
 Listening Flats source stays untouched.
@@ -18,6 +19,8 @@ import random
 from itertools import pairwise
 
 import bpy
+import methane_mine
+import mine_approach
 from asset_helpers import material
 from high_ice import Batch, IceField, beside, distant_peaks, fixture, nearest_on, smoothstep
 
@@ -76,6 +79,7 @@ RIM = [
     (62, 250),
     (68, 237),
     (66.5, 218),
+    *mine_approach.RIM,
     (69.5, 192.5),
     (63.5, 165),
     (43.5, 144.5),
@@ -91,7 +95,7 @@ RIM = [
     (4.2, 0),
     (3.2, -7),
 ]
-MASONRY = {(-23.7, 156), (-23.7, 187.7), (23.7, 187.7)}
+MASONRY = {(-23.7, 156), (-23.7, 187.7), (23.7, 187.7), *mine_approach.HEADWALLS}
 # Broad ice masses behind the rim: (x, z, spread, height).
 MASSIFS = [
     (-24, 2, 16, 17),
@@ -100,11 +104,15 @@ MASSIFS = [
     (-34, 214, 24, 21),
     (12, 222, 20, 25),
     (82, 160, 16, 11),
+    *mine_approach.MASSIFS,
 ]
 
 
+FAR_PEAKS_MEET_X = 125.0
+
+
 def palette():
-    return {
+    return methane_mine.palette() | {
         'ice': material('High ice', (0.050, 0.078, 0.118), metal=0.18, roughness=0.48),
         'shadow ice': material('Old shadow ice', (0.030, 0.043, 0.072), roughness=0.62),
         'frost': material('High frost', (0.170, 0.225, 0.290), roughness=0.86),
@@ -118,8 +126,6 @@ def palette():
         'pane': material('Abbey amber pane', (0.76, 0.37, 0.12), emission=1.5),
         'chime': material('Chime crystal', (0.46, 0.80, 0.78), emission=0.55, roughness=0.25),
         'chip': material('Field chip', (0.34, 0.78, 0.80), emission=1.3),
-        'hide': material('Clan hide', (0.060, 0.048, 0.060), roughness=0.90),
-        'spar': material('Clan spar', (0.090, 0.092, 0.112), metal=0.45, roughness=0.42),
         'lens': material('Cold lens', (0.210, 0.190, 0.340), metal=0.10, roughness=0.18),
         'shard': material('Focus shard', (0.46, 0.38, 0.92), emission=1.2),
         'hollow': material('Pass hollow', (0.004, 0.006, 0.011), roughness=1.0),
@@ -127,7 +133,11 @@ def palette():
 
 
 def trail_distance(x, z):
-    return min(nearest_on(RIDGE_TRAIL, x, z)[0], nearest_on(FELLOW_TRAIL, x, z)[0])
+    return min(
+        nearest_on(RIDGE_TRAIL, x, z)[0],
+        nearest_on(FELLOW_TRAIL, x, z)[0],
+        mine_approach.trail_distance(x, z),
+    )
 
 
 def ground(x, z):
@@ -145,7 +155,8 @@ def ground(x, z):
     landing = math.hypot(max(abs(x) - 5, 0), max(z - 8, 0))
     height -= height * (1 - smoothstep(0, 9, landing))
     camp = max(math.hypot(x - CAMP[0], z - CAMP[1]) - CAMP_RADIUS, 0)
-    return height + (CAMP_Y - height) * (1 - smoothstep(0, 9, camp))
+    height += (CAMP_Y - height) * (1 - smoothstep(0, 9, camp))
+    return mine_approach.join(x, height, mine_approach.shelf_height(x, z))
 
 
 def surface(x, z, mat):
@@ -160,7 +171,7 @@ def terrain(mats):
         rim=RIM,
         straight=MASONRY,
         massifs=MASSIFS,
-        bounds=(-90, 130, -75, 325),
+        bounds=(-90, 395, -75, 345),
         seed=1087,
         ground=ground,
         trail_distance=trail_distance,
@@ -729,7 +740,13 @@ def build():
     """Build the Area and return the names its collision companion keeps."""
     mats = palette()
     terrain(mats)
-    distant_peaks(mats, 'Abbey far peaks', 81, (20, 120), (190, 250))
+    # Two rings that meet across the outer shelf: one about the abbey, one about the mine.
+    distant_peaks(
+        mats, 'Abbey far peaks', 81, (20, 120), (190, 250), keep=lambda x, _: x < FAR_PEAKS_MEET_X
+    )
+    distant_peaks(
+        mats, 'Mine far peaks', 82, (230, 215), (190, 250), keep=lambda x, _: x > FAR_PEAKS_MEET_X
+    )
     pass_mouth(mats, SOLID_PREFIX, (0, 0, -6.0), 1)
     trail_markers(mats)
     abbey_shell(mats)
@@ -737,6 +754,7 @@ def build():
     furnishings(mats)
     fellow_trail(mats)
     hunting_camp(mats)
+    mine_approach.build(mats, ground)
     return solids()
 
 

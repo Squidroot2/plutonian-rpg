@@ -48,6 +48,25 @@ The mine exterior offers two distinct ways inside:
   It drops quietly into the miners' holding gallery behind Clan lines
   without immediately alerting the main cavern.
 
+Both ways in lead to one connected set of workings, and either one discovers the mine.
+The adit's tunnel runs down to the extraction floor,
+where pillars, ore carts and crates give cover below a raised work ledge.
+The bunkhouse opens off the cavern's north side.
+The old drift drops into the holding gallery,
+and a bent flanking passage links the gallery to the cavern's south side
+so that neither can see into the other.
+
+![The far shelf, the work lamps, the main adit, and the gully to the side shaft](images/methane-mine-approach.jpg)
+
+![The haulage tunnel, the extraction floor, the holding gallery, and the bunkhouse](images/methane-mine-workings.jpg)
+
+![The side shaft, the old drift, the flanking passage, and the mine's map sheet](images/methane-mine-side-way.jpg)
+
+The land itself is in place.
+Still to come are the miners and garrison ([#1113](https://github.com/Squidroot2/plutonian-rpg/issues/1113)),
+the revolt and liberation ([#1114](https://github.com/Squidroot2/plutonian-rpg/issues/1114)),
+and the quest and the Overseer's notes ([#1115](https://github.com/Squidroot2/plutonian-rpg/issues/1115)).
+
 ### Wildlife-free space and lighting
 
 Unlike Hushcap Caverns, the [Worm Nest](worm-nest.md), the Sawjaw cave ([waystone-road.md](waystone-road.md)),
@@ -155,6 +174,7 @@ surviving miners reclaim the mine on their own terms:
   once the Clan threat is cleared,
   matching how occupied shelters such as the Crossing Inn guest bed wait until danger is resolved
   and remaining usable thereafter even if miners later die.
+  Until then it refuses both **Sleep** and **Sleep and Save**, and says why.
 - **Living aftermath:**
   surviving miners react to how they were freed (revolt versus solo rescue)
   and settle back into the liberated workings.

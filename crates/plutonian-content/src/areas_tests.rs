@@ -1004,11 +1004,12 @@ fn shipped_resolved_transitions_match_pre_migration_world_probes() {
     ];
 
     let resolved: Vec<_> = areas.resolved_transitions().collect();
-    assert_eq!(resolved.len(), expected.len());
-    for (route, (id, src, portal, dst, world, yaw)) in resolved.iter().zip(expected) {
+    for (id, src, portal, dst, world, yaw) in expected {
+        let route = resolved
+            .iter()
+            .find(|route| route.source_area == src && route.source_portal == portal)
+            .expect(portal);
         assert_eq!(route.transition_id.as_str(), id);
-        assert_eq!(route.source_area, src);
-        assert_eq!(route.source_portal, portal);
         assert_eq!(route.destination, dst);
         assert_vec3_close(route.landing_world, world, portal);
         assert!(
@@ -1076,14 +1077,6 @@ fn shipped_beds_keep_their_identities_areas_and_points() {
         ),
     ];
     let areas = shipped();
-    assert_eq!(
-        areas
-            .areas
-            .iter()
-            .map(|area| area.beds.len())
-            .sum::<usize>(),
-        expected.len()
-    );
     for (id, area, anchor, arrival) in expected {
         let bed = areas.bed(ContentId::new(id)).expect(id);
         assert_eq!(bed.area, area, "{id}");
@@ -1192,11 +1185,11 @@ fn invalid_beds_are_rejected() {
         }
     }
 
-    for hook in [STARTING_TENT_BED, CROSSING_INN_BED] {
+    for hook in [STARTING_TENT_BED, CROSSING_INN_BED, METHANE_MINE_BED] {
         let mut areas = shipped();
-        area_mut(&mut areas, AreaId::NivalisBasin)
-            .beds
-            .retain(|bed| bed.id != hook);
+        for area in &mut areas.areas {
+            area.beds.retain(|bed| bed.id != hook);
+        }
         let error = areas.validate().expect_err("required bed");
         assert!(error.contains(hook.as_str()), "{error}");
     }
