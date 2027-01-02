@@ -1,0 +1,49 @@
+#![enable(implicit_some)]
+
+(
+    model: "frost_puff_eye",
+    pickup_model: "frost_puff_eye",
+    shots: {
+        "pickup": (mount: Ground),
+        "front": (
+            mount: Actor,
+            camera: (eye: (0.0, 0.34, 2.96), look_at: (0.0, 0.09, 3.60), fov_degrees: 28.0),
+            pose: (clip: "Idle", frame: 0),
+            companions: [(
+                model: "frost_puff_eye",
+                offset: (0.0, 0.0, 3.60),
+                yaw_degrees: 180.0,
+            )],
+        ),
+        "three-quarter": (
+            mount: Actor,
+            camera: (eye: (0.36, 0.36, 3.04), look_at: (0.0, 0.09, 3.60), fov_degrees: 28.0),
+            pose: (clip: "Idle", frame: 0),
+            companions: [(
+                model: "frost_puff_eye",
+                offset: (0.0, 0.0, 3.60),
+                yaw_degrees: 180.0,
+            )],
+        ),
+        "side": (
+            mount: Actor,
+            camera: (eye: (0.58, 0.30, 3.55), look_at: (0.0, 0.09, 3.60), fov_degrees: 28.0),
+            pose: (clip: "Idle", frame: 0),
+            companions: [(
+                model: "frost_puff_eye",
+                offset: (0.0, 0.0, 3.60),
+                yaw_degrees: 180.0,
+            )],
+        ),
+        "back": (
+            mount: Actor,
+            camera: (eye: (-0.28, 0.34, 4.18), look_at: (0.0, 0.09, 3.60), fov_degrees: 28.0),
+            pose: (clip: "Idle", frame: 0),
+            companions: [(
+                model: "frost_puff_eye",
+                offset: (0.0, 0.0, 3.60),
+                yaw_degrees: 180.0,
+            )],
+        ),
+    },
+)

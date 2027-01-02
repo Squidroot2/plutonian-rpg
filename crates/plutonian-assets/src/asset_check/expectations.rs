@@ -319,6 +319,7 @@ pub(super) const LOOSE_PICKUP_CENTER_TOLERANCES: &[(ItemKind, f32)] = &[
     (ItemKind::WormMeat, POSITION_TOLERANCE_M),
     (ItemKind::CentiwormChitin, POSITION_TOLERANCE_M),
     (ItemKind::GulletMembrane, POSITION_TOLERANCE_M),
+    (ItemKind::FrostPuffEye, POSITION_TOLERANCE_M),
     (ItemKind::RoachMeat, POSITION_TOLERANCE_M),
     (ItemKind::Mycelium, 0.08),
     (ItemKind::Tuber, POSITION_TOLERANCE_M),

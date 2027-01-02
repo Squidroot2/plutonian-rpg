@@ -493,7 +493,7 @@ impl EnemyDefinition {
         if self.name.trim().is_empty() {
             return Err("field name: is required".into());
         }
-        if self.xp == 0 {
+        if !self.archetype().is_passive() && self.xp == 0 {
             return Err("field xp: must be positive".into());
         }
         if self.archetype() == EnemyArchetype::Guard {
@@ -695,6 +695,12 @@ mod tests {
             assert!(error.contains("level"), "{error}");
         }
         rejection(|enemy| enemy.xp = 0);
+
+        let frost_puff = test_enemies()
+            .get(EnemyArchetype::FrostPuff.id())
+            .expect("shipped frost puff");
+        assert_eq!(frost_puff.xp(), 0);
+        assert!(test_enemies().validate(test_items()).is_ok());
     }
 
     #[test]
