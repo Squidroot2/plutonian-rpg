@@ -1,7 +1,9 @@
-use super::{OutputDir, SETTLE_FRAMES, ShotStep, capture_to, place_player};
+use super::{
+    OutputDir, SETTLE_FRAMES, capture_to, place_player,
+    runner::{DriverSystems, track},
+};
 use crate::{
     camera::Orbit,
-    campaign_sites,
     charger_roach::{ChargerPhase, ChargerPursuit},
     combat::{Health, Hit},
     content::{Areas, ContentId, ItemKind, Items, world_point},
@@ -31,8 +33,9 @@ use bevy::{
 const BRACE_CAPTURE_REMAINING_S: f32 = 0.45;
 const WINDUP_CAPTURE_REMAINING_S: f32 = 0.20;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Step {
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    WaitPlaying,
     WaitDiscoveryNotice,
     SettleStoreroom(u8),
     WaitStoreroomCapture(Entity),
@@ -52,9 +55,15 @@ pub(super) enum Step {
     WaitVaultCapture(Entity),
 }
 
+/// Installs the Inn Cellar driver and its typed progress.
+pub(super) fn install(app: &mut App) {
+    track(app, Step::WaitPlaying);
+    app.add_systems(PreUpdate, drive.in_set(DriverSystems::PlayingInput));
+}
+
 #[derive(SystemParam)]
-pub(super) struct InnCellarShotDrive<'w, 's> {
-    step: ResMut<'w, ShotStep>,
+struct InnCellarShotDrive<'w, 's> {
+    step: ResMut<'w, Step>,
     keys: ResMut<'w, ButtonInput<KeyCode>>,
     orbit: ResMut<'w, Orbit>,
     spatial: SpatialQuery<'w, 's>,
@@ -88,13 +97,13 @@ pub(super) struct InnCellarShotDrive<'w, 's> {
     exit: MessageWriter<'w, AppExit>,
 }
 
-pub(super) fn drive(mut drive: InnCellarShotDrive) {
+fn drive(mut drive: InnCellarShotDrive) {
     let filter = SpatialQueryFilter::from_excluded_entities(
         std::iter::once(drive.player.0).chain(drive.enemies.iter()),
     );
     match *drive.step {
-        ShotStep::WaitPlaying => start_common_room_wait(&mut drive, &filter),
-        ShotStep::InnCellar(Step::WaitDiscoveryNotice) => {
+        Step::WaitPlaying => start_common_room_wait(&mut drive, &filter),
+        Step::WaitDiscoveryNotice => {
             if drive.banners.is_empty()
                 && drive.notice.text.is_none()
                 && drive.quest_banners.is_empty()
@@ -103,23 +112,21 @@ pub(super) fn drive(mut drive: InnCellarShotDrive) {
                 start_storeroom_shot(&mut drive, &filter);
             }
         }
-        ShotStep::InnCellar(Step::SettleStoreroom(remaining)) if remaining > 0 => {
-            *drive.step = ShotStep::InnCellar(Step::SettleStoreroom(remaining - 1));
+        Step::SettleStoreroom(remaining) if remaining > 0 => {
+            *drive.step = Step::SettleStoreroom(remaining - 1);
         }
-        ShotStep::InnCellar(Step::SettleStoreroom(0)) => {
+        Step::SettleStoreroom(0) => {
             let entity = capture_to(
                 &mut drive.commands,
                 &drive.out_dir.0,
                 "inn-storeroom-roach.png",
             );
-            *drive.step = ShotStep::InnCellar(Step::WaitStoreroomCapture(entity));
+            *drive.step = Step::WaitStoreroomCapture(entity);
         }
-        ShotStep::InnCellar(Step::WaitStoreroomCapture(entity))
-            if drive.captures.get(entity).is_err() =>
-        {
+        Step::WaitStoreroomCapture(entity) if drive.captures.get(entity).is_err() => {
             descend_to_cellar(&mut drive, &filter);
         }
-        ShotStep::InnCellar(Step::WaitDescend)
+        Step::WaitDescend
             if drive.player.1.area == AreaId::InnCellar && drive.player.1.grounded =>
         {
             place_shot(
@@ -132,25 +139,23 @@ pub(super) fn drive(mut drive: InnCellarShotDrive) {
                 3.8,
                 0.32,
             );
-            *drive.step = ShotStep::InnCellar(Step::SettleEntry(SETTLE_FRAMES));
+            *drive.step = Step::SettleEntry(SETTLE_FRAMES);
         }
-        ShotStep::InnCellar(Step::SettleEntry(remaining)) if remaining > 0 => {
-            *drive.step = ShotStep::InnCellar(Step::SettleEntry(remaining - 1));
+        Step::SettleEntry(remaining) if remaining > 0 => {
+            *drive.step = Step::SettleEntry(remaining - 1);
         }
-        ShotStep::InnCellar(Step::SettleEntry(0)) => {
+        Step::SettleEntry(0) => {
             let entity = capture_to(
                 &mut drive.commands,
                 &drive.out_dir.0,
                 "inn-cellar-entry.png",
             );
-            *drive.step = ShotStep::InnCellar(Step::WaitEntryCapture(entity));
+            *drive.step = Step::WaitEntryCapture(entity);
         }
-        ShotStep::InnCellar(Step::WaitEntryCapture(entity))
-            if drive.captures.get(entity).is_err() =>
-        {
+        Step::WaitEntryCapture(entity) if drive.captures.get(entity).is_err() => {
             defeat_encounter(&mut drive, "inn_cellar_entry_west_roach");
             defeat_encounter(&mut drive, "inn_cellar_entry_east_roach");
-            *drive.step = ShotStep::InnCellar(Step::WaitBannerBeforeCharger);
+            *drive.step = Step::WaitBannerBeforeCharger;
         }
         _ => drive_combat_stages(&mut drive, &filter),
     }
@@ -158,7 +163,7 @@ pub(super) fn drive(mut drive: InnCellarShotDrive) {
 
 fn drive_combat_stages(drive: &mut InnCellarShotDrive, filter: &SpatialQueryFilter) {
     match *drive.step {
-        ShotStep::InnCellar(Step::WaitBannerBeforeCharger) => {
+        Step::WaitBannerBeforeCharger => {
             if drive.banners.is_empty()
                 && drive.notice.text.is_none()
                 && drive.quest_banners.is_empty()
@@ -167,36 +172,34 @@ fn drive_combat_stages(drive: &mut InnCellarShotDrive, filter: &SpatialQueryFilt
                 start_charger_stage(drive, filter);
             }
         }
-        ShotStep::InnCellar(Step::WaitChargerBrace(remaining)) => {
+        Step::WaitChargerBrace(remaining) => {
             let bracing = encounter_entity(drive, "inn_cellar_lane_charger")
                 .and_then(|entity| drive.chargers.get(entity).ok())
                 .is_some_and(|pursuit| {
                     matches!(pursuit.phase, ChargerPhase::Brace(rem) if rem <= BRACE_CAPTURE_REMAINING_S)
                 });
             if bracing || remaining == 0 {
-                *drive.step = ShotStep::InnCellar(Step::SettleCharger(2));
+                *drive.step = Step::SettleCharger(2);
             } else {
-                *drive.step = ShotStep::InnCellar(Step::WaitChargerBrace(remaining - 1));
+                *drive.step = Step::WaitChargerBrace(remaining - 1);
             }
         }
-        ShotStep::InnCellar(Step::SettleCharger(remaining)) if remaining > 0 => {
-            *drive.step = ShotStep::InnCellar(Step::SettleCharger(remaining - 1));
+        Step::SettleCharger(remaining) if remaining > 0 => {
+            *drive.step = Step::SettleCharger(remaining - 1);
         }
-        ShotStep::InnCellar(Step::SettleCharger(0)) => {
+        Step::SettleCharger(0) => {
             let entity = capture_to(
                 &mut drive.commands,
                 &drive.out_dir.0,
                 "inn-cellar-charger-lane.png",
             );
-            *drive.step = ShotStep::InnCellar(Step::WaitChargerCapture(entity));
+            *drive.step = Step::WaitChargerCapture(entity);
         }
-        ShotStep::InnCellar(Step::WaitChargerCapture(entity))
-            if drive.captures.get(entity).is_err() =>
-        {
+        Step::WaitChargerCapture(entity) if drive.captures.get(entity).is_err() => {
             defeat_encounter(drive, "inn_cellar_lane_charger");
-            *drive.step = ShotStep::InnCellar(Step::WaitBannerBeforeSpitter);
+            *drive.step = Step::WaitBannerBeforeSpitter;
         }
-        ShotStep::InnCellar(Step::WaitBannerBeforeSpitter) => {
+        Step::WaitBannerBeforeSpitter => {
             if drive.banners.is_empty()
                 && drive.notice.text.is_none()
                 && drive.quest_banners.is_empty()
@@ -205,7 +208,7 @@ fn drive_combat_stages(drive: &mut InnCellarShotDrive, filter: &SpatialQueryFilt
                 start_spitter_stage(drive, filter);
             }
         }
-        ShotStep::InnCellar(Step::WaitSpitterWindup(remaining)) => {
+        Step::WaitSpitterWindup(remaining) => {
             let winding = encounter_entity(drive, "inn_cellar_fin_east_spitter")
                 .and_then(|entity| drive.spitters.get(entity).ok())
                 .is_some_and(|pursuit| {
@@ -215,30 +218,28 @@ fn drive_combat_stages(drive: &mut InnCellarShotDrive, filter: &SpatialQueryFilt
                     )
                 });
             if winding || remaining == 0 {
-                *drive.step = ShotStep::InnCellar(Step::SettleSpitter(1));
+                *drive.step = Step::SettleSpitter(1);
             } else {
-                *drive.step = ShotStep::InnCellar(Step::WaitSpitterWindup(remaining - 1));
+                *drive.step = Step::WaitSpitterWindup(remaining - 1);
             }
         }
-        ShotStep::InnCellar(Step::SettleSpitter(remaining)) if remaining > 0 => {
-            *drive.step = ShotStep::InnCellar(Step::SettleSpitter(remaining - 1));
+        Step::SettleSpitter(remaining) if remaining > 0 => {
+            *drive.step = Step::SettleSpitter(remaining - 1);
         }
-        ShotStep::InnCellar(Step::SettleSpitter(0)) => {
+        Step::SettleSpitter(0) => {
             let entity = capture_to(
                 &mut drive.commands,
                 &drive.out_dir.0,
                 "inn-cellar-fin-spitters.png",
             );
-            *drive.step = ShotStep::InnCellar(Step::WaitSpitterCapture(entity));
+            *drive.step = Step::WaitSpitterCapture(entity);
         }
-        ShotStep::InnCellar(Step::WaitSpitterCapture(entity))
-            if drive.captures.get(entity).is_err() =>
-        {
+        Step::WaitSpitterCapture(entity) if drive.captures.get(entity).is_err() => {
             defeat_encounter(drive, "inn_cellar_fin_east_spitter");
             defeat_encounter(drive, "inn_cellar_fin_west_spitter");
-            *drive.step = ShotStep::InnCellar(Step::WaitBannerBeforeVault);
+            *drive.step = Step::WaitBannerBeforeVault;
         }
-        ShotStep::InnCellar(Step::WaitBannerBeforeVault) => {
+        Step::WaitBannerBeforeVault => {
             if drive.banners.is_empty()
                 && drive.notice.text.is_none()
                 && drive.quest_banners.is_empty()
@@ -247,20 +248,18 @@ fn drive_combat_stages(drive: &mut InnCellarShotDrive, filter: &SpatialQueryFilt
                 start_vault_stage(drive, filter);
             }
         }
-        ShotStep::InnCellar(Step::SettleVault(remaining)) if remaining > 0 => {
-            *drive.step = ShotStep::InnCellar(Step::SettleVault(remaining - 1));
+        Step::SettleVault(remaining) if remaining > 0 => {
+            *drive.step = Step::SettleVault(remaining - 1);
         }
-        ShotStep::InnCellar(Step::SettleVault(0)) => {
+        Step::SettleVault(0) => {
             let entity = capture_to(
                 &mut drive.commands,
                 &drive.out_dir.0,
                 "inn-cellar-vault-mixed.png",
             );
-            *drive.step = ShotStep::InnCellar(Step::WaitVaultCapture(entity));
+            *drive.step = Step::WaitVaultCapture(entity);
         }
-        ShotStep::InnCellar(Step::WaitVaultCapture(entity))
-            if drive.captures.get(entity).is_err() =>
-        {
+        Step::WaitVaultCapture(entity) if drive.captures.get(entity).is_err() => {
             drive.exit.write(AppExit::Success);
         }
         _ => {}
@@ -289,7 +288,7 @@ fn start_common_room_wait(drive: &mut InnCellarShotDrive, filter: &SpatialQueryF
         3.2,
         0.0,
     );
-    *drive.step = ShotStep::InnCellar(Step::WaitDiscoveryNotice);
+    *drive.step = Step::WaitDiscoveryNotice;
 }
 
 fn start_storeroom_shot(drive: &mut InnCellarShotDrive, filter: &SpatialQueryFilter) {
@@ -308,7 +307,7 @@ fn start_storeroom_shot(drive: &mut InnCellarShotDrive, filter: &SpatialQueryFil
         3.6,
         0.0,
     );
-    *drive.step = ShotStep::InnCellar(Step::SettleStoreroom(SETTLE_FRAMES));
+    *drive.step = Step::SettleStoreroom(SETTLE_FRAMES);
 }
 
 /// Resolve a Basin-local camera probe and aim point to world space once.
@@ -322,8 +321,8 @@ fn basin_points(drive: &InnCellarShotDrive, probe: Vec3, look_at: Vec3) -> (Vec3
 fn descend_to_cellar(drive: &mut InnCellarShotDrive, filter: &SpatialQueryFilter) {
     // The resolved return landing is the downward probe origin itself:
     // `place_shot` grounds the player on the floor below it.
-    let probe = campaign_sites::inn_cellar_return_probe(&drive.areas);
-    let hatch = campaign_sites::inn_cellar_hatch_anchor(&drive.areas);
+    let probe = crate::crossing::inn_cellar_return_probe(&drive.areas);
+    let hatch = crate::crossing::inn_cellar_hatch_anchor(&drive.areas);
     place_shot(
         drive,
         filter,
@@ -340,7 +339,7 @@ fn descend_to_cellar(drive: &mut InnCellarShotDrive, filter: &SpatialQueryFilter
         .find_map(|(entity, mouth)| (mouth.key.as_str() == "inn_cellar_entrance").then_some(entity))
         .expect("the crossing storeroom has its cellar hatch");
     drive.commands.trigger(UseDungeonTarget(entrance));
-    *drive.step = ShotStep::InnCellar(Step::WaitDescend);
+    *drive.step = Step::WaitDescend;
 }
 
 fn start_charger_stage(drive: &mut InnCellarShotDrive, filter: &SpatialQueryFilter) {
@@ -354,7 +353,7 @@ fn start_charger_stage(drive: &mut InnCellarShotDrive, filter: &SpatialQueryFilt
         4.0,
         0.38,
     );
-    *drive.step = ShotStep::InnCellar(Step::WaitChargerBrace(120));
+    *drive.step = Step::WaitChargerBrace(120);
 }
 
 fn start_spitter_stage(drive: &mut InnCellarShotDrive, filter: &SpatialQueryFilter) {
@@ -368,7 +367,7 @@ fn start_spitter_stage(drive: &mut InnCellarShotDrive, filter: &SpatialQueryFilt
         3.8,
         0.24,
     );
-    *drive.step = ShotStep::InnCellar(Step::WaitSpitterWindup(150));
+    *drive.step = Step::WaitSpitterWindup(150);
 }
 
 fn start_vault_stage(drive: &mut InnCellarShotDrive, filter: &SpatialQueryFilter) {
@@ -382,7 +381,7 @@ fn start_vault_stage(drive: &mut InnCellarShotDrive, filter: &SpatialQueryFilter
         4.1,
         0.11,
     );
-    *drive.step = ShotStep::InnCellar(Step::SettleVault(6));
+    *drive.step = Step::SettleVault(6);
 }
 
 fn encounter_entity(drive: &InnCellarShotDrive, id: &str) -> Option<Entity> {

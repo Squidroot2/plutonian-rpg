@@ -12,8 +12,8 @@ use super::{
 use bevy::prelude::*;
 use std::path::PathBuf;
 
-/// Which screenshot suite is running; drivers that share an installer
-/// (roster, outdoor area) read it to pick their tour.
+/// Which screenshot suite is running, for watchdog diagnostics.
+/// Drivers bind their own inputs at installation instead of reading it.
 #[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ShotSuite {
     #[default]
@@ -46,7 +46,7 @@ pub(super) struct Descriptor {
     /// The exact argument that selects the suite; `None` for the default.
     pub(super) flag: Option<&'static str>,
     pub(super) description: &'static str,
-    /// The suite's identity, which the roster and outdoor drivers also read.
+    /// The suite's identity.
     pub(super) key: ShotSuite,
     /// Adds the suite's own driver; only the selected suite's is called.
     pub(super) install: fn(&mut App),
@@ -112,19 +112,6 @@ impl Descriptor {
         self.launch = launch;
         self
     }
-}
-
-fn install_outdoor_area(app: &mut App) {
-    legacy::track(app);
-    app.add_systems(
-        PreUpdate,
-        outdoor_area::drive.in_set(DriverSystems::PlayingInput),
-    );
-}
-
-fn install_roster(app: &mut App) {
-    legacy::track(app);
-    app.add_systems(PreUpdate, roster::drive.in_set(DriverSystems::PlayingInput));
 }
 
 fn install_creation_only(app: &mut App) {
@@ -200,67 +187,55 @@ pub(super) static NAMED: &[Descriptor] = &[
     named(
         "--worm-nest",
         ShotSuite::WormNest,
-        |app| {
-            legacy::track(app);
-            app.add_systems(PreUpdate, worm_nest::drive.in_set(DriverSystems::PlayingInput));
-        },
+        worm_nest::install,
         "Capture the Worm Nest surface entrance and staged interior rooms.",
     ),
     named(
         "--inn-cellar",
         ShotSuite::InnCellar,
-        |app| {
-            legacy::track(app);
-            app.add_systems(PreUpdate, inn_cellar::drive.in_set(DriverSystems::PlayingInput));
-        },
+        inn_cellar::install,
         "Capture the Crossing Inn storeroom and staged cellar infestation sequence.",
     ),
     named(
         "--clara-abbey",
         ShotSuite::ClaraAbbey,
-        install_outdoor_area,
+        outdoor_area::install_clara_abbey,
         "Capture the pass, ridge, abbey rooms, Fellow's trail, hunting camp, and map panel.",
     ),
     named(
         "--trapper-ridge",
         ShotSuite::TrapperRidge,
-        install_outdoor_area,
+        outdoor_area::install_trapper_ridge,
         "Capture the inn crossroads, approach ridge, Trapper's camp, burrow mouth, haul trail, both snare rig states, and map panel.",
     ),
     named(
         "--relay",
         ShotSuite::Relay,
-        |app| {
-            legacy::track(app);
-            app.add_systems(PreUpdate, relay::drive.in_set(DriverSystems::PlayingInput));
-        },
+        relay::install,
         "Capture the Old Relay vestibule, maintenance wing, and archive.",
     ),
     named(
         "--power-cavern",
         ShotSuite::PowerCavern,
-        |app| {
-            legacy::track(app);
-            app.add_systems(PreUpdate, power_cavern::drive.in_set(DriverSystems::PlayingInput));
-        },
+        power_cavern::install,
         "Capture the power-core cavern entrance and plinth under game lighting.",
     ),
     named(
         "--roster",
         ShotSuite::Roster,
-        install_roster,
+        roster::install_residents,
         "Capture every named Plutonian for the recognition review: named lineups, then shuffled label-free views with their answers in roster-key.csv.",
     ),
     named(
         "--outfits",
         ShotSuite::Outfits,
-        install_roster,
+        roster::install_outfits,
         "Compare Clan and settlement outfits on every build in both lighting conditions.",
     ),
     named(
         "--swatches",
         ShotSuite::Swatches,
-        install_roster,
+        roster::install_swatches,
         "Capture every player colour choice, one surface per lineup, front and rear in lit and dark conditions.",
     ),
     named(

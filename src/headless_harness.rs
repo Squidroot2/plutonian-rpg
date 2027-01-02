@@ -277,24 +277,12 @@ pub(crate) fn place_player(app: &mut App, point: Vec3) {
     app.update();
 }
 
-/// The inn cellar hatch anchor in world space, resolved live from the
-/// `inn_cellar_entrance` mouth in Nivalis Basin.
-#[cfg(test)]
-pub(crate) fn inn_cellar_hatch_anchor(areas: &crate::content::Areas) -> Vec3 {
-    crate::campaign_sites::inn_cellar_hatch_anchor(areas)
-}
-
-/// The downward probe origin for the return from the inn cellar to
-/// Nivalis Basin, resolved live from the cellar exit route. The probe
-/// starts above the storeroom floor; it is not itself a floor position.
-pub(crate) fn inn_cellar_return_probe(areas: &crate::content::Areas) -> Vec3 {
-    crate::campaign_sites::inn_cellar_return_probe(areas)
-}
-
-/// The walkable storeroom floor below [`inn_cellar_return_probe`]:
+/// The walkable storeroom floor below
+/// [`crate::crossing::inn_cellar_return_probe`]:
 /// the ground the probe lands on, before any player or camera offset.
 pub(crate) fn inn_cellar_return_floor(app: &mut App) -> Vec3 {
-    let probe = inn_cellar_return_probe(app.world().resource::<crate::content::Areas>());
+    let probe =
+        crate::crossing::inn_cellar_return_probe(app.world().resource::<crate::content::Areas>());
     walkable_floor_below(app, probe, "inn return")
 }
 

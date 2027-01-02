@@ -46,17 +46,6 @@ pub(crate) fn worm_nest_return_probe(areas: &Areas) -> Vec3 {
     return_probe(areas, AreaId::WormNest, "worm_nest_exit")
 }
 
-/// World-space mouth anchor of `inn_cellar_entrance` in Nivalis Basin.
-#[cfg(any(test, feature = "smoke"))]
-pub(crate) fn inn_cellar_hatch_anchor(areas: &Areas) -> Vec3 {
-    basin_mouth(areas, "inn_cellar_entrance")
-}
-
-/// Downward probe origin on Nivalis Basin for returning from `inn_cellar_exit`.
-pub(crate) fn inn_cellar_return_probe(areas: &Areas) -> Vec3 {
-    return_probe(areas, AreaId::InnCellar, "inn_cellar_exit")
-}
-
 /// World-space staging point beside the starting tent's cot.
 pub(crate) fn tent_approach(areas: &Areas) -> Vec3 {
     world_point(areas, AreaId::NivalisBasin, TENT_APPROACH_LOCAL)

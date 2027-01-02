@@ -72,6 +72,26 @@ pub fn offstage_post(areas: &Areas) -> Vec3 {
     basin_point(areas, OFFSTAGE_LOCAL)
 }
 
+/// The inn cellar hatch anchor in world space, resolved live from the
+/// `inn_cellar_entrance` mouth in Nivalis Basin.
+pub fn inn_cellar_hatch_anchor(areas: &Areas) -> Vec3 {
+    areas
+        .transition_ends_in(AreaId::NivalisBasin)
+        .find(|(end, _)| end.portal.as_str() == "inn_cellar_entrance")
+        .map(|(_, anchor)| Vec3::from_array(anchor))
+        .unwrap_or_else(|| panic!("the Basin must have an inn_cellar_entrance mouth"))
+}
+
+/// The downward probe origin for the return from the inn cellar to
+/// Nivalis Basin, resolved live from the cellar exit route. The probe
+/// starts above the storeroom floor; it is not itself a floor position.
+pub fn inn_cellar_return_probe(areas: &Areas) -> Vec3 {
+    areas
+        .transition_from(AreaId::InnCellar, "inn_cellar_exit")
+        .map(|route| Vec3::from_array(route.landing_world))
+        .unwrap_or_else(|| panic!("the inn cellar exit must resolve a return route"))
+}
+
 /// The auditor-room door, holding the world position it was built closed at.
 #[derive(Component)]
 pub(crate) struct AuditorDoor {
