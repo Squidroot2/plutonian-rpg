@@ -1,12 +1,13 @@
 use super::{
     COURTYARD_LOOK_TARGET, COURTYARD_SPOT, OutputDir, SETTLE_FRAMES, WORM_NEST_SURFACE_DISTANCE,
-    WORM_NEST_SURFACE_PITCH, WORM_NEST_SURFACE_SPOT, WORM_NEST_SURFACE_TARGET, capture_to, fail,
-    place_player,
+    WORM_NEST_SURFACE_PITCH, capture_to, fail, place_player,
     runner::{DriverSystems, track},
+    worm_nest_surface_target,
 };
 use crate::{
     camera::Orbit,
-    content::ContentId,
+    campaign_sites,
+    content::{Areas, ContentId},
     experience::{DiscoveredLocations, ExperienceNotice},
     interaction::pointer_click,
     player::{Dodge, Player},
@@ -71,6 +72,7 @@ struct Drive<'w, 's> {
     selection: Res<'w, QuestSelection>,
     rows: Query<'w, 's, (Entity, &'static QuestRow)>,
     fps: ResMut<'w, FpsPosition>,
+    areas: Res<'w, Areas>,
     spatial: SpatialQuery<'w, 's>,
     player: Single<
         'w,
@@ -208,8 +210,8 @@ fn refresh_notice(drive: &mut Drive) {
         transform,
         &mut drive.orbit,
         AreaId::NivalisBasin,
-        WORM_NEST_SURFACE_SPOT,
-        WORM_NEST_SURFACE_TARGET,
+        campaign_sites::worm_nest_return_probe(&drive.areas),
+        worm_nest_surface_target(&drive.areas),
         WORM_NEST_SURFACE_PITCH,
         WORM_NEST_SURFACE_DISTANCE,
     );

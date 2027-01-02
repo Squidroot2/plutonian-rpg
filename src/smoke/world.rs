@@ -58,7 +58,6 @@ use std::time::Duration;
 const CONTINUE_RESPONSE_DEADLINE: Duration = Duration::from_millis(500);
 // 16 fixed 20ms steps (320ms) puts the banner past its 280ms enter animation.
 const LEVEL_UP_BANNER_SETTLE_FRAMES: u8 = 16;
-pub(super) const TENT_APPROACH: Vec3 = Vec3::new(9.45, 0.08, -3.55);
 
 const GATHERER: ContentId = ContentId::new("gatherer");
 const SURVEYOR: ContentId = ContentId::new("surveyor");
@@ -479,8 +478,9 @@ fn drive_allocating_closed(ctx: &mut WorldDrive) {
 fn drive_bed_wake_and_after(ctx: &mut WorldDrive) {
     match ctx.phase.clone() {
         WorldCheck::ApproachTentBed if !ctx.menu.is_open() => {
+            let approach = crate::campaign_sites::tent_approach(&ctx.areas);
             let (_, _, transform, _, _) = &mut *ctx.player;
-            transform.translation = TENT_APPROACH;
+            transform.translation = approach;
             *ctx.phase = WorldCheck::OpenTentBedMenu;
         }
         WorldCheck::OpenTentBedMenu => drive_open_tent_bed(ctx),

@@ -7,12 +7,14 @@ use std::path::Path;
 
 use super::{
     campaign::{
-        TENT_COT_APPROACH, close_dialogue, fresh_guard, report_the_archive_hushcap,
-        require_complete, require_occurred, use_hatch,
+        close_dialogue, fresh_guard, report_the_archive_hushcap, require_complete,
+        require_occurred, use_hatch,
     },
     golden_capture::wait_for_combat_clear,
 };
 use crate::{
+    campaign_sites,
+    content::Areas,
     headless_harness::{SleepMenuChoice, place_player, sleep_through_menu},
     player::{Player, PlayerWorldExt},
     quest::{
@@ -56,14 +58,10 @@ fn inspect_the_sealed_hatch(app: &mut App) -> Result<(), String> {
 /// allocation screen defaults to Spend Later).
 fn sleep_at_the_tent(app: &mut App) -> Result<(), String> {
     close_dialogue(app);
-    place_player(app, TENT_COT_APPROACH);
+    let approach = campaign_sites::tent_approach(app.world().resource::<Areas>());
+    place_player(app, approach);
     wait_for_combat_clear(app)?;
-    sleep_through_menu(
-        app,
-        TENT_COT_APPROACH,
-        "tent cot",
-        SleepMenuChoice::SleepAndSave,
-    );
+    sleep_through_menu(app, approach, "tent cot", SleepMenuChoice::SleepAndSave);
     let bed = app
         .world()
         .resource::<RunSave>()

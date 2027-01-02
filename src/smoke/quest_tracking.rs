@@ -9,11 +9,12 @@ use crate::desktop_automation::{ClickPhase, send_click_at, send_ui_click};
 use crate::{
     GameState,
     camera::Orbit,
+    campaign_sites,
     combat::{Dead, Hit},
     combat_feedback::DeathAnimation,
     config::ConfigFile,
+    content::{Areas, world_point},
     dialogue::{Dialogue, Page, Screen},
-    dungeon::HATCH,
     interaction::{InteractionTarget, Nearby, Target},
     nemi::Nemi,
     player::{Dodge, PLAYER_GROUND_OFFSET, Player},
@@ -36,7 +37,7 @@ use crate::{
         sleep_allocation::SleepAllocation,
     },
     weapon::{GRIP_SIDE, WeaponAttack},
-    world::SmokeRun,
+    world::{AreaId, SmokeRun},
 };
 use avian3d::prelude::*;
 use bevy::{
@@ -50,7 +51,7 @@ const HATCH_APPROACH_OFFSET_M: f32 = 1.35;
 const CORE_APPROACH_OFFSET_M: f32 = 1.65;
 const GROUND_PROBE_HEIGHT_M: f32 = 1.4;
 const GROUND_PROBE_RANGE_M: f32 = 6.0;
-const WORM_NEST_PROBE_Y_M: f32 = 4.0;
+/// Overlook and courtyard probes and targets in Nivalis Basin local metres.
 const OVERLOOK_PROBE: Vec3 = Vec3::new(-117.0, 18.0, 70.0);
 const OVERLOOK_PROBE_RANGE_M: f32 = 8.0;
 const COURTYARD_PROBE: Vec3 = Vec3::new(3.8, 4.0, -4.5);
@@ -190,6 +191,7 @@ pub(super) struct PlayingContext<'w, 's> {
     clock: Res<'w, RespawnClock>,
     next: Res<'w, NextState<GameState>>,
     journal: Res<'w, QuestJournal>,
+    areas: Res<'w, Areas>,
     dialogue: Res<'w, Dialogue>,
     nearby: Res<'w, Nearby>,
     menu: Res<'w, PlayerMenu>,
@@ -409,10 +411,11 @@ fn drive_intro_and_untracked(ctx: &mut PlayingContext) {
             *ctx.phase = QuestTrackingCheck::ClickPauseSettings(ClickPhase::Move);
         }
         QuestTrackingCheck::PlaceAtHatch => {
+            let hatch = campaign_sites::relay_hatch_mouth(&ctx.areas);
             place_player_at(
                 ctx,
                 &[],
-                HATCH + Vec3::Z * HATCH_APPROACH_OFFSET_M + Vec3::Y * GROUND_PROBE_HEIGHT_M,
+                hatch + Vec3::Z * HATCH_APPROACH_OFFSET_M + Vec3::Y * GROUND_PROBE_HEIGHT_M,
                 GROUND_PROBE_RANGE_M,
             );
             *ctx.phase = QuestTrackingCheck::InspectHatch;
@@ -434,15 +437,10 @@ fn drive_intro_and_untracked(ctx: &mut PlayingContext) {
             *ctx.phase = QuestTrackingCheck::VisitWormNest;
         }
         QuestTrackingCheck::VisitWormNest if !ctx.dialogue.is_open() => {
-            let ledge = crate::worm_nest::SURFACE_RETURN_LEDGE;
+            let ledge_probe = campaign_sites::worm_nest_return_probe(&ctx.areas);
             // Face south before visiting Overlook so the valley light starts behind the camera.
             ctx.orbit.yaw = std::f32::consts::PI;
-            place_player_at(
-                ctx,
-                &[],
-                Vec3::new(ledge.x, WORM_NEST_PROBE_Y_M, ledge.z),
-                GROUND_PROBE_RANGE_M,
-            );
+            place_player_at(ctx, &[], ledge_probe, GROUND_PROBE_RANGE_M);
             *ctx.phase = QuestTrackingCheck::WaitWormNestActive;
         }
         QuestTrackingCheck::WaitWormNestActive
@@ -451,8 +449,9 @@ fn drive_intro_and_untracked(ctx: &mut PlayingContext) {
             *ctx.phase = QuestTrackingCheck::VisitOverlook;
         }
         QuestTrackingCheck::VisitOverlook => {
+            let probe = world_point(&ctx.areas, AreaId::NivalisBasin, OVERLOOK_PROBE);
             ctx.orbit.yaw = std::f32::consts::PI;
-            place_player_at(ctx, &[], OVERLOOK_PROBE, OVERLOOK_PROBE_RANGE_M);
+            place_player_at(ctx, &[], probe, OVERLOOK_PROBE_RANGE_M);
             *ctx.phase = QuestTrackingCheck::WaitOverlookActive;
         }
         QuestTrackingCheck::WaitOverlookActive
@@ -608,7 +607,7 @@ fn drive_bed_and_diverge(ctx: &mut PlayingContext) {
     let phase = *ctx.phase;
     match phase {
         QuestTrackingCheck::GoToTentBed => {
-            ctx.player.3.translation = world::TENT_APPROACH;
+            ctx.player.3.translation = campaign_sites::tent_approach(&ctx.areas);
             *ctx.phase = QuestTrackingCheck::OpenTentBedMenu;
         }
         QuestTrackingCheck::OpenTentBedMenu | QuestTrackingCheck::SleepMenuSave { .. }
@@ -1245,8 +1244,10 @@ fn place_player_at(
 }
 
 fn place_in_courtyard(ctx: &mut PlayingContext) {
-    place_player_at(ctx, &[], COURTYARD_PROBE, GROUND_PROBE_RANGE_M);
-    let delta = COURTYARD_LOOK_TARGET - ctx.player.3.translation;
+    let probe = world_point(&ctx.areas, AreaId::NivalisBasin, COURTYARD_PROBE);
+    let look_target = world_point(&ctx.areas, AreaId::NivalisBasin, COURTYARD_LOOK_TARGET);
+    place_player_at(ctx, &[], probe, GROUND_PROBE_RANGE_M);
+    let delta = look_target - ctx.player.3.translation;
     let yaw = (-delta.x).atan2(-delta.z);
     ctx.player.3.rotation = Quat::from_rotation_y(yaw);
     ctx.orbit.yaw = yaw;

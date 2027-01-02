@@ -15,11 +15,11 @@ use crate::desktop_automation::{ClickPhase, send_click_at};
 use crate::{
     GameState,
     camera::Orbit,
+    campaign_sites,
     combat::{Dead, Hit, Uumma},
     combat_feedback::DeathAnimation,
-    content::{ContentId, Powers, StatusAttackKind, Statuses},
+    content::{Areas, ContentId, Powers, StatusAttackKind, Statuses, world_point},
     dialogue::Dialogue,
-    dungeon::HATCH,
     equipment::{Handedness, WeaponKind},
     interaction::Nearby,
     nemi::Nemi,
@@ -61,6 +61,7 @@ const CONTINUE_RESPONSE_DEADLINE: Duration = Duration::from_millis(500);
 const HATCH_APPROACH_OFFSET_M: f32 = 1.35;
 const GROUND_PROBE_HEIGHT_M: f32 = 1.4;
 const GROUND_PROBE_RANGE_M: f32 = 6.0;
+/// Courtyard probe and aim point in Nivalis Basin local metres.
 const COURTYARD_PROBE: Vec3 = Vec3::new(3.8, 4.0, -4.5);
 const COURTYARD_LOOK_TARGET: Vec3 = Vec3::new(0.0, 2.5, 5.0);
 const COURTYARD_PITCH_RAD: f32 = 0.14;
@@ -202,6 +203,7 @@ pub(super) struct StatusesContext<'w, 's> {
     dialogue: Res<'w, Dialogue>,
     nearby: Res<'w, Nearby>,
     journal: ResMut<'w, QuestJournal>,
+    areas: Res<'w, Areas>,
     orbit: ResMut<'w, Orbit>,
     spatial: SpatialQuery<'w, 's>,
     player: Single<
@@ -623,7 +625,7 @@ fn drive_sleep_and_reload(ctx: &mut StatusesContext<'_, '_>) {
     let player_entity = ctx.player.0;
     match *ctx.phase {
         StatusesCheck::GoToTentForSleep => {
-            ctx.player.3.translation = world::TENT_APPROACH;
+            ctx.player.3.translation = campaign_sites::tent_approach(&ctx.areas);
             ctx.events.write(staff_grant_event(player_entity, 10));
             ctx.events.write(player_slow_event(player_entity, 11));
             *ctx.phase = StatusesCheck::OpenTentForSleep;
@@ -799,13 +801,14 @@ fn drive_nemi_and_transfer(ctx: &mut StatusesContext<'_, '_>) {
                 ctx.journal.beacon_powered(),
                 "Old Relay hatch must be unlocked before transfer check"
             );
+            let hatch = campaign_sites::relay_hatch_mouth(&ctx.areas);
             let probe = Vec3::new(
-                HATCH.x,
-                GROUND_PROBE_HEIGHT_M,
-                HATCH.z + HATCH_APPROACH_OFFSET_M,
+                hatch.x,
+                hatch.y + GROUND_PROBE_HEIGHT_M,
+                hatch.z + HATCH_APPROACH_OFFSET_M,
             );
             place_player_at(ctx, &[], probe);
-            let to_hatch = HATCH - ctx.player.3.translation;
+            let to_hatch = hatch - ctx.player.3.translation;
             let yaw = (-to_hatch.x).atan2(-to_hatch.z);
             ctx.player.3.rotation = Quat::from_rotation_y(yaw);
             ctx.orbit.yaw = yaw;
@@ -949,8 +952,10 @@ fn place_player_at(ctx: &mut StatusesContext<'_, '_>, extra_excluded: &[Entity],
 }
 
 fn place_in_courtyard(ctx: &mut StatusesContext<'_, '_>) {
-    place_player_at(ctx, &[], COURTYARD_PROBE);
-    let delta = COURTYARD_LOOK_TARGET - ctx.player.3.translation;
+    let probe = world_point(&ctx.areas, AreaId::NivalisBasin, COURTYARD_PROBE);
+    let look_target = world_point(&ctx.areas, AreaId::NivalisBasin, COURTYARD_LOOK_TARGET);
+    place_player_at(ctx, &[], probe);
+    let delta = look_target - ctx.player.3.translation;
     let yaw = (-delta.x).atan2(-delta.z);
     ctx.player.3.rotation = Quat::from_rotation_y(yaw);
     ctx.orbit.yaw = yaw;

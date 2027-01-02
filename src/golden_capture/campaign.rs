@@ -7,10 +7,10 @@ use std::path::Path;
 
 use super::golden_capture::defeat_with_hit;
 use crate::{
-    GameState,
-    content::{BackgroundId, ContentId, Locations, NpcId},
+    GameState, campaign_sites,
+    content::{Areas, BackgroundId, ContentId, Locations, NpcId},
     dialogue::Dialogue,
-    dungeon::{DungeonProgress, DungeonTarget, HATCH, PortalMouth},
+    dungeon::{DungeonProgress, DungeonTarget, PortalMouth},
     experience::DiscoveredLocations,
     headless_harness::{
         encounter, game, load_session, place_player, step_until, tap_key, wait_for_playable_area,
@@ -25,8 +25,8 @@ use crate::{
 };
 use bevy::prelude::*;
 
-/// Where the player stands to use the starting tent's cot.
-pub(super) const TENT_COT_APPROACH: Vec3 = Vec3::new(9.45, 0.08, -3.55);
+/// Offset from the Basin hatch mouth to a spot beside it.
+const HATCH_APPROACH_OFFSET: Vec3 = Vec3::new(0.0, 0.1, 1.35);
 /// Offset from Nemi's post to a spot in conversation range.
 const NEMI_APPROACH_OFFSET: Vec3 = Vec3::new(0.0, 0.905, 1.65);
 /// Upper bound on the menu steps needed to reach any topic.
@@ -133,7 +133,8 @@ fn read_the_relay_log(app: &mut App) -> Result<(), String> {
 /// Stand at the Old Relay hatch and use it,
 /// which only shows a refusal while the hatch is sealed.
 pub(super) fn use_hatch(app: &mut App) {
-    place_player(app, HATCH + Vec3::new(0.0, 0.1, 1.35));
+    let hatch = campaign_sites::relay_hatch_mouth(app.world().resource::<Areas>());
+    place_player(app, hatch + HATCH_APPROACH_OFFSET);
     interact(app);
 }
 

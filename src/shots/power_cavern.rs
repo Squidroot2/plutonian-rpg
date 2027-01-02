@@ -1,4 +1,7 @@
-use super::{OutputDir, SETTLE_FRAMES, ShotStep, capture_to, place_player};
+use super::{
+    OutputDir, SETTLE_FRAMES, capture_to, place_player,
+    runner::{DriverSystems, track},
+};
 use crate::{
     player::{Dodge, Player},
     world::AreaId,
@@ -29,15 +32,23 @@ const SHOTS: [(&str, Vec3, Vec3, f32, f32); 2] = [
     ),
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Step {
+/// Progress through the two power-cavern views.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    WaitPlaying,
     Settle { index: usize, remaining: u8 },
     WaitCapture { index: usize, entity: Entity },
 }
 
+/// Installs the power-cavern driver and its typed progress.
+pub(super) fn install(app: &mut App) {
+    track(app, Step::WaitPlaying);
+    app.add_systems(PreUpdate, drive.in_set(DriverSystems::PlayingInput));
+}
+
 #[derive(SystemParam)]
-pub(super) struct PowerCavernShotDrive<'w, 's> {
-    step: ResMut<'w, ShotStep>,
+struct PowerCavernShotDrive<'w, 's> {
+    step: ResMut<'w, Step>,
     keys: ResMut<'w, ButtonInput<KeyCode>>,
     orbit: ResMut<'w, crate::camera::Orbit>,
     spatial: SpatialQuery<'w, 's>,
@@ -57,40 +68,38 @@ pub(super) struct PowerCavernShotDrive<'w, 's> {
     exit: MessageWriter<'w, AppExit>,
 }
 
-pub(super) fn drive(mut drive: PowerCavernShotDrive) {
+fn drive(mut drive: PowerCavernShotDrive) {
     let filter = SpatialQueryFilter::from_excluded_entities([drive.player.0]);
     match *drive.step {
-        ShotStep::WaitPlaying => {
+        Step::WaitPlaying => {
             drive.keys.release(KeyCode::Enter);
             place_shot(&mut drive, &filter, 0);
-            *drive.step = ShotStep::PowerCavern(Step::Settle {
+            *drive.step = Step::Settle {
                 index: 0,
                 remaining: SETTLE_FRAMES,
-            });
+            };
         }
-        ShotStep::PowerCavern(Step::Settle { index, remaining }) if remaining > 0 => {
-            *drive.step = ShotStep::PowerCavern(Step::Settle {
+        Step::Settle { index, remaining } if remaining > 0 => {
+            *drive.step = Step::Settle {
                 index,
                 remaining: remaining - 1,
-            });
+            };
         }
-        ShotStep::PowerCavern(Step::Settle {
+        Step::Settle {
             index,
             remaining: 0,
-        }) => {
+        } => {
             let entity = capture_to(&mut drive.commands, &drive.out_dir.0, SHOTS[index].0);
-            *drive.step = ShotStep::PowerCavern(Step::WaitCapture { index, entity });
+            *drive.step = Step::WaitCapture { index, entity };
         }
-        ShotStep::PowerCavern(Step::WaitCapture { index, entity })
-            if drive.captures.get(entity).is_err() =>
-        {
+        Step::WaitCapture { index, entity } if drive.captures.get(entity).is_err() => {
             if index + 1 < SHOTS.len() {
                 let next = index + 1;
                 place_shot(&mut drive, &filter, next);
-                *drive.step = ShotStep::PowerCavern(Step::Settle {
+                *drive.step = Step::Settle {
                     index: next,
                     remaining: SETTLE_FRAMES,
-                });
+                };
             } else {
                 drive.exit.write(AppExit::Success);
             }

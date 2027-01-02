@@ -220,7 +220,10 @@ impl Locations {
                 &format!("Location {} field area", location.id),
             )?;
             location.position_world(areas).map_err(|error| {
-                format!("Location {} field position_local: {error}", location.id)
+                format!(
+                    "Location {} field position_local found {:?}: {error}",
+                    location.id, location.position_local
+                )
             })?;
         }
         for landmark in &self.landmarks {
@@ -228,10 +231,12 @@ impl Locations {
                 landmark.area,
                 &format!("Landmark {} field area", landmark.id),
             )?;
-            for (index, point) in landmark.points_world(areas).enumerate() {
+            let translated = landmark.points_world(areas);
+            let authored = landmark.geometry_local.points().iter();
+            for (index, (local, point)) in authored.zip(translated).enumerate() {
                 point.map_err(|error| {
                     format!(
-                        "Landmark {} vertex {index} field geometry_local: {error}",
+                        "Landmark {} vertex {index} field geometry_local found {local:?}: {error}",
                         landmark.id
                     )
                 })?;
@@ -250,10 +255,15 @@ impl Locations {
             if !ids.insert(location.id) {
                 return Err(format!("Duplicate location ID {}", location.id));
             }
+            if !is_finite_array(location.position_local) {
+                return Err(format!(
+                    "Location {} field position_local must be finite, found {:?}",
+                    location.id, location.position_local
+                ));
+            }
             if location.name.trim().is_empty()
                 || !positive(location.radius_m)
                 || location.xp > MAX_DISCOVERY_XP
-                || !is_finite_array(location.position_local)
             {
                 return Err(format!("Invalid location {}", location.id));
             }
@@ -273,8 +283,13 @@ impl Locations {
                     landmark.id
                 ));
             }
-            if points.iter().any(|point| !is_finite_array(*point)) {
-                return Err(format!("Invalid landmark {}", landmark.id));
+            for (index, point) in points.iter().enumerate() {
+                if !is_finite_array(*point) {
+                    return Err(format!(
+                        "Landmark {} vertex {index} field geometry_local must be finite, found {point:?}",
+                        landmark.id
+                    ));
+                }
             }
         }
         validate_regions(&self.regions)
@@ -290,22 +305,39 @@ fn validate_region_translation(areas: &Areas, region: &RegionDefinition) -> Resu
         if let Some(height) = height {
             areas
                 .local_y_to_world(region.area, height)
-                .map_err(|error| format!("Region {} field {field}: {error}", region.id))?;
+                .map_err(|error| {
+                    format!(
+                        "Region {} field {field} found {height:?}: {error}",
+                        region.id
+                    )
+                })?;
         }
     }
-    let points: &[[f32; 2]] = match &region.bounds_local {
-        RegionBounds::Box { min, max } => &[*min, *max],
-        RegionBounds::Polygon(points) => points,
-    };
-    for (index, point) in points.iter().enumerate() {
-        areas
-            .local_xz_to_world(region.area, *point)
-            .map_err(|error| {
-                format!(
-                    "Region {} vertex {index} field bounds_local: {error}",
-                    region.id
-                )
-            })?;
+    match &region.bounds_local {
+        RegionBounds::Box { min, max } => {
+            for (corner, point) in [("min", min), ("max", max)] {
+                areas
+                    .local_xz_to_world(region.area, *point)
+                    .map_err(|error| {
+                        format!(
+                            "Region {} field bounds_local.{corner} found {point:?}: {error}",
+                            region.id
+                        )
+                    })?;
+            }
+        }
+        RegionBounds::Polygon(points) => {
+            for (index, point) in points.iter().enumerate() {
+                areas
+                    .local_xz_to_world(region.area, *point)
+                    .map_err(|error| {
+                        format!(
+                            "Region {} vertex {index} field bounds_local found {point:?}: {error}",
+                            region.id
+                        )
+                    })?;
+            }
+        }
     }
     Ok(())
 }
@@ -316,26 +348,71 @@ fn validate_regions(regions: &[RegionDefinition]) -> Result<(), String> {
         if !ids.insert(region.id) {
             return Err(format!("Duplicate region ID {}", region.id));
         }
-        if region.label.trim().is_empty()
-            || region.min_y_local.is_some_and(|y| !y.is_finite())
-            || region.max_y_local.is_some_and(|y| !y.is_finite())
-            || matches!(
-                (region.min_y_local, region.max_y_local),
-                (Some(min), Some(max)) if min > max
-            )
-        {
-            return Err(format!("Invalid region {}", region.id));
+        for (field, height) in [
+            ("min_y_local", region.min_y_local),
+            ("max_y_local", region.max_y_local),
+        ] {
+            if let Some(y) = height
+                && !y.is_finite()
+            {
+                return Err(format!(
+                    "Region {} field {field} must be finite, found {y:?}",
+                    region.id
+                ));
+            }
         }
-        let valid_bounds = match &region.bounds_local {
+        if region.label.trim().is_empty() {
+            return Err(format!(
+                "Region {} field label must not be blank",
+                region.id
+            ));
+        }
+        if let (Some(min), Some(max)) = (region.min_y_local, region.max_y_local)
+            && min > max
+        {
+            return Err(format!(
+                "Region {} fields min_y_local and max_y_local must be ordered, found {min:?} and {max:?}",
+                region.id
+            ));
+        }
+        match &region.bounds_local {
             RegionBounds::Box { min, max } => {
-                is_finite_array(*min) && is_finite_array(*max) && min[0] < max[0] && min[1] < max[1]
+                if !is_finite_array(*min) {
+                    return Err(format!(
+                        "Region {} field bounds_local.min must be finite, found {min:?}",
+                        region.id
+                    ));
+                }
+                if !is_finite_array(*max) {
+                    return Err(format!(
+                        "Region {} field bounds_local.max must be finite, found {max:?}",
+                        region.id
+                    ));
+                }
+                if !(min[0] < max[0] && min[1] < max[1]) {
+                    return Err(format!(
+                        "Region {} fields bounds_local.min and bounds_local.max must be ordered, found {min:?} and {max:?}",
+                        region.id
+                    ));
+                }
             }
             RegionBounds::Polygon(points) => {
-                points.len() >= 3 && points.iter().all(|point| is_finite_array(*point))
+                if points.len() < 3 {
+                    return Err(format!(
+                        "Region {} field bounds_local must name at least three vertices, found {}",
+                        region.id,
+                        points.len()
+                    ));
+                }
+                for (index, point) in points.iter().enumerate() {
+                    if !is_finite_array(*point) {
+                        return Err(format!(
+                            "Region {} vertex {index} field bounds_local must be finite, found {point:?}",
+                            region.id
+                        ));
+                    }
+                }
             }
-        };
-        if !valid_bounds {
-            return Err(format!("Invalid bounds for region {}", region.id));
         }
     }
     Ok(())
@@ -446,6 +523,54 @@ mod tests {
                 true,
                 &["trapper_ridge_escarpment", "vertex 1"],
             ),
+            (
+                "non-finite location position standalone",
+                Box::new(|catalog| catalog.locations[0].position_local[1] = f32::NAN),
+                false,
+                &["nivalis", "position_local"],
+            ),
+            (
+                "non-finite landmark second vertex standalone",
+                Box::new(|catalog| {
+                    let landmark = catalog
+                        .landmarks
+                        .iter_mut()
+                        .find(|landmark| landmark.id == ContentId::new("shelf_escarpment"))
+                        .expect("shipped shelf landmark");
+                    let LandmarkKind::Escarpment(points) = &mut landmark.geometry_local else {
+                        panic!("shipped shelf landmark is an escarpment");
+                    };
+                    points[1][0] = f32::NAN;
+                }),
+                false,
+                &["shelf_escarpment", "geometry_local", "vertex 1", "NaN"],
+            ),
+            (
+                "non-finite region min height standalone",
+                Box::new(|catalog| catalog.regions[0].min_y_local = Some(f32::NAN)),
+                false,
+                &["hushcap_caverns", "min_y_local", "NaN"],
+            ),
+            (
+                "non-finite region box max standalone",
+                Box::new(|catalog| {
+                    catalog.regions[0].bounds_local = RegionBounds::Box {
+                        min: [0.0, 0.0],
+                        max: [f32::INFINITY, 1.0],
+                    };
+                }),
+                false,
+                &["hushcap_caverns", "bounds_local.max"],
+            ),
+            (
+                "non-finite region polygon third vertex standalone",
+                Box::new(|catalog| {
+                    catalog.regions[0].bounds_local =
+                        RegionBounds::Polygon(vec![[0.0, 0.0], [1.0, 0.0], [f32::INFINITY, 1.0]]);
+                }),
+                false,
+                &["hushcap_caverns", "vertex 2", "bounds_local"],
+            ),
         ];
 
         for (label, mutate, check_area_refs, expected) in cases {
@@ -460,6 +585,63 @@ mod tests {
             for expected in expected {
                 assert!(error.contains(expected), "{label}: {error}");
             }
+        }
+    }
+
+    #[test]
+    fn translation_overflow_names_the_field_and_vertex() {
+        let mut areas = shipped_areas();
+        let clara = areas
+            .areas
+            .iter_mut()
+            .find(|area| area.id == AreaId::ClaraAbbey)
+            .expect("shipped Clara Abbey area");
+        clara.origin[0] = 3.2e38;
+        let base = shipped_locations();
+        let mut landmark = base
+            .landmarks
+            .iter()
+            .find(|landmark| landmark.id == ContentId::new("clara_abbey_escarpment"))
+            .expect("shipped Clara landmark")
+            .clone();
+        let LandmarkKind::Escarpment(points) = &mut landmark.geometry_local else {
+            panic!("shipped Clara landmark is an escarpment");
+        };
+        points[0][0] = 3.2e38;
+        // Finite local and origin values whose sum overflows in translation.
+        let catalog = Locations {
+            locations: Vec::new(),
+            landmarks: vec![landmark],
+            regions: Vec::new(),
+        };
+        let error = catalog
+            .validate_area_references(&areas)
+            .expect_err("overflowing landmark vertex must be rejected");
+        for needle in ["clara_abbey_escarpment", "geometry_local", "vertex 0"] {
+            assert!(error.contains(needle), "{needle}: {error}");
+        }
+
+        let region = RegionDefinition {
+            id: ContentId::new("overflow_region"),
+            label: "OVERFLOW".to_owned(),
+            area: AreaId::ClaraAbbey,
+            min_y_local: None,
+            max_y_local: None,
+            bounds_local: RegionBounds::Box {
+                min: [3.2e38, 0.0],
+                max: [3.2e38, 1.0],
+            },
+        };
+        let catalog = Locations {
+            locations: Vec::new(),
+            landmarks: Vec::new(),
+            regions: vec![region],
+        };
+        let error = catalog
+            .validate_area_references(&areas)
+            .expect_err("overflowing region corner must be rejected");
+        for needle in ["overflow_region", "bounds_local.min"] {
+            assert!(error.contains(needle), "{needle}: {error}");
         }
     }
 
