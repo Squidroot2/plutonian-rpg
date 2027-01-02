@@ -11,7 +11,7 @@ use super::{
 use crate::{
     camera::Orbit,
     content::{Areas, ContentId, EnemyArchetype, test_placements},
-    enemy::{MeleePhase, MeleePursuit},
+    enemy::{Enemy, MeleePhase, MeleePursuit},
     experience::DiscoveredLocations,
     headless_harness::{SleepMenuChoice, gather_pickup, place_player, take_corpse_item},
     navigation::AgentSize,
@@ -29,6 +29,8 @@ const MOUTH: Doorway = Doorway {
     outside: "tholin_burrow_entrance",
     inside: "tholin_burrow_exit",
 };
+/// How far in front of a Centiworm a player stands to rouse it.
+const AHEAD_M: f32 = 2.4;
 const OUTCROP_ITEMS: [ItemKind; 2] = [ItemKind::TholinResin, ItemKind::FrostCrystal];
 
 /// Shipped encounters in the burrow, with their world homes.
@@ -68,6 +70,33 @@ fn phase(app: &App, worm: Entity) -> MeleePhase {
         .phase
 }
 
+/// Whether no rock stands between `eye` and the body of `target`. Enemies are
+/// Area members too, so they are left out or each would hide itself.
+fn in_view(world: &mut World, eye: Vec3, target: Entity) -> bool {
+    let sight = world.get::<Transform>(target).expect("pose").translation - eye;
+    world
+        .run_system_once(
+            move |spatial: SpatialQuery, rock: Query<(), (With<AreaMember>, Without<Enemy>)>| {
+                spatial
+                    .cast_ray_predicate(
+                        eye,
+                        Dir3::new(sight).expect("apart"),
+                        sight.length(),
+                        true,
+                        &SpatialQueryFilter::default(),
+                        &|entity| rock.contains(entity),
+                    )
+                    .is_none()
+            },
+        )
+        .expect("the probe runs")
+}
+
+fn found(app: &App) -> bool {
+    let known = &app.world().actor_data::<DiscoveredLocations>().0;
+    known.contains(&BURROW_PLACE)
+}
+
 fn enter(app: &mut App) {
     cross(app, AreaId::TrapperRidge, MOUTH.outside, BURROW);
 }
@@ -96,10 +125,6 @@ fn the_camp_spur_finds_the_burrow_once_and_charts_its_sheet_on_entry() {
         .expect("shipped location")
         .clone();
     assert!(place.xp > 0);
-    let discovered = |app: &App| {
-        let known = &app.world().actor_data::<DiscoveredLocations>().0;
-        known.contains(&BURROW_PLACE)
-    };
     let camp = area_point(
         app.world(),
         AreaId::TrapperRidge,
@@ -107,9 +132,9 @@ fn the_camp_spur_finds_the_burrow_once_and_charts_its_sheet_on_entry() {
     );
     place_player(&mut app, camp);
     let start_xp = super::inn_cellar::earned_xp(app.world());
-    assert!(!discovered(&app));
+    assert!(!found(&app));
     sprint_to_mouth(&mut app, AreaId::TrapperRidge, MOUTH.outside);
-    assert!(discovered(&app));
+    assert!(found(&app));
     let once = start_xp + u64::from(place.xp);
     assert_eq!(super::inn_cellar::earned_xp(app.world()), once);
     assert!(sheet_names(&mut app).contains(&place.name));
@@ -154,22 +179,13 @@ fn the_colony_waits_out_of_sight_and_both_body_sizes_reach_every_outcrop() {
         .collect();
     let world = app.world_mut();
     for (id, entity) in &worms {
-        let sight = world.get::<Transform>(*entity).expect("pose").translation - arrival;
-        let seen = world
-            .run_system_once(move |spatial: SpatialQuery, rock: Query<&AreaMember>| {
-                spatial
-                    .cast_ray_predicate(
-                        arrival,
-                        Dir3::new(sight).expect("apart"),
-                        sight.length(),
-                        true,
-                        &SpatialQueryFilter::default(),
-                        &|entity| rock.contains(entity),
-                    )
-                    .is_none()
-            })
-            .expect("the probe runs");
-        assert!(!seen, "{id} is in view of the landing");
+        let pose = *world.get::<Transform>(*entity).expect("pose");
+        let ahead = pose.translation + pose.rotation * Vec3::Z * AHEAD_M;
+        assert!(in_view(world, ahead, *entity), "{id} faces rock");
+        assert!(
+            !in_view(world, arrival, *entity),
+            "{id} is in view of the landing"
+        );
     }
 
     let instance = instance_of(world, BURROW);
@@ -215,7 +231,7 @@ fn centiworms_ambush_drop_chitin_and_return_with_the_outcrops_after_quiet_days()
         let target = worm(&mut app, *id);
         assert_eq!(phase(&app, target), MeleePhase::Waiting, "{id}");
         let facing = *app.world().get::<Transform>(target).expect("pose");
-        let ahead = facing.rotation * Vec3::Z * 2.4;
+        let ahead = facing.rotation * Vec3::Z * AHEAD_M;
         place_player(
             &mut app,
             *home + ahead + Vec3::Y * (PLAYER_GROUND_OFFSET + 0.2),
@@ -254,6 +270,14 @@ fn centiworms_ambush_drop_chitin_and_return_with_the_outcrops_after_quiet_days()
             })
             .count()
     };
+    // The first night is loaded back from its checkpoint, and the rest are lived through.
+    RIDGE.sleep(&mut app, SleepMenuChoice::SleepAndSave);
+    reload(&mut app);
+    let clock = app.world().resource::<RespawnClock>();
+    assert!(clock.day() < cleared_day + RESPAWN_DAYS);
+    assert_eq!(clock.last_kill(BURROW), Some(cleared_day));
+    assert!(found(&app));
+    assert!(read_map(&mut app).1.contains(&BURROW));
     while app.world().resource::<RespawnClock>().day() < cleared_day + RESPAWN_DAYS {
         enter(&mut app);
         assert_eq!((living(&mut app), standing(&mut app)), (0, 0));
