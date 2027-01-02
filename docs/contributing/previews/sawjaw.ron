@@ -1,6 +1,7 @@
 #![enable(implicit_some)]
 (
     model: "sawjaw",
+    concept: "art/concepts/sawjaw.png",
     shots: {
         "roost": (
             mount: Creature,
