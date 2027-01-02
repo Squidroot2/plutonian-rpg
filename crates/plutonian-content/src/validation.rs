@@ -282,6 +282,7 @@ struct StatusStage<'a> {
     statuses: &'a Statuses,
     powers: &'a Powers,
     items: &'a Items,
+    enemies: &'a Enemies,
 }
 
 impl StatusStage<'_> {
@@ -290,11 +291,13 @@ impl StatusStage<'_> {
             statuses,
             powers,
             items,
+            enemies,
         } = self;
         owned_by::<Statuses>(statuses.validate(powers))?;
         owned_by::<Powers>(powers.validate_statuses(statuses))?;
         owned_by::<Statuses>(powers.validate_required_grants(statuses))?;
-        owned_by::<Items>(items.validate_statuses(statuses))
+        owned_by::<Items>(items.validate_statuses(statuses))?;
+        owned_by::<Enemies>(enemies.validate_caster_statuses(powers, statuses))
     }
 }
 
@@ -419,6 +422,7 @@ pub fn validate_catalogs(catalogs: ValidationCatalogs<'_>) -> Result<(), Catalog
         statuses,
         powers,
         items,
+        enemies,
     }
     .validate()
 }
@@ -516,6 +520,7 @@ pub(crate) fn validate_selected(
                 statuses: catalogs.statuses.as_ref().expect(SELECTED),
                 powers,
                 items,
+                enemies,
             }
             .validate()?,
             Stage::Story => StoryCatalogs {

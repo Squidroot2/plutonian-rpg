@@ -20,10 +20,9 @@ use crate::{
         CombatSystems, ConfirmedHit, Dead, Health, Hit, HitReaction, RemoveColliderOnDeath, Uumma,
     },
     content::{
-        ActorCapability, ActorKind, AppearanceChoices, Areas, CLAN_CASTER_POWERS, ClanCasterConfig,
-        ClanHunterConfig, ContentId, Enemies, EnemyArchetype, EnemyDefinition, Items,
-        PlacedEncounter, Placements, PlutonianAppearance, Powers, SurfaceRole, clan_loadout,
-        encounter_home,
+        ActorCapability, ActorKind, AppearanceChoices, Areas, ClanCasterConfig, ClanHunterConfig,
+        ContentId, Enemies, EnemyArchetype, EnemyDefinition, Items, PlacedEncounter, Placements,
+        PlutonianAppearance, PowerTargeting, Powers, SurfaceRole, clan_loadout, encounter_home,
     },
     dialogue::Dialogue,
     enemy::{self, DESTINATION_EPSILON_SQUARED, EncounterClass, Enemy, GroundMovement, LootTable},
@@ -50,11 +49,9 @@ use crate::{
 use avian3d::prelude::*;
 use bevy::{gltf::Gltf, prelude::*};
 
-/// The story hunting camp beyond Clara Abbey and the disposable Basin patrol.
-pub use plutonian_content::{BASIN_PATROL_GROUP, HUNTING_CAMP_GROUP};
-
-const CRYSTAL_BOLT: ContentId = CLAN_CASTER_POWERS[0];
-const HEAL: ContentId = CLAN_CASTER_POWERS[1];
+/// The story hunting camp beyond Clara Abbey, the disposable Basin patrol,
+/// and the permanent garrison occupying the methane mine.
+pub use plutonian_content::{BASIN_PATROL_GROUP, HUNTING_CAMP_GROUP, METHANE_MINE_GROUP};
 
 /// How far inside the preferred firing distance still counts as the
 /// firing band, mirroring the Spitter roach's tolerance.
@@ -391,7 +388,7 @@ pub(crate) fn spawn_fighter(
         EnemyArchetype::ClanCaster => {
             let config = definition.clan_caster_config();
             let mut known = KnownPowers::default();
-            for power in CLAN_CASTER_POWERS {
+            for &power in definition.clan_caster_powers() {
                 known.learn(power);
             }
             spawn_clan_fighter(
@@ -1028,7 +1025,68 @@ fn reset_caster_home(
     }
 }
 
-/// Decide whether an engaged Caster casts `Heal` or `CrystalBolt` this tick.
+#[derive(Clone, Copy)]
+struct CasterChoices {
+    heal: Option<ContentId>,
+    ward: Option<ContentId>,
+    projectile: Option<ContentId>,
+}
+
+/// Affordable Powers from `known` grouped by combat role, preferring the
+/// strongest heal or projectile and any inactive self-status buff.
+fn select_caster_choices(
+    known: &KnownPowers,
+    powers: &Powers,
+    statuses: Option<&ActorStatuses>,
+    uumma: f64,
+) -> CasterChoices {
+    let mut best_heal: Option<(u16, ContentId)> = None;
+    let mut best_ward: Option<ContentId> = None;
+    let mut best_projectile: Option<(u16, ContentId)> = None;
+    for &id in &known.known {
+        let Ok(definition) = powers.get(id) else {
+            continue;
+        };
+        if uumma < f64::from(definition.cost) {
+            continue;
+        }
+        match definition.targeting {
+            PowerTargeting::SelfHeal { strength } => {
+                if best_heal.is_none_or(|(best, _)| strength > best) {
+                    best_heal = Some((strength, id));
+                }
+            }
+            PowerTargeting::SelfStatus { status } => {
+                let active = statuses.is_some_and(|active| {
+                    active
+                        .instances()
+                        .iter()
+                        .any(|instance| instance.key.effect_id == status)
+                });
+                if !active && best_ward.is_none() {
+                    best_ward = Some(id);
+                }
+            }
+            PowerTargeting::Projectile { damage, .. } => {
+                if best_projectile.is_none_or(|(best, _)| damage > best) {
+                    best_projectile = Some((damage, id));
+                }
+            }
+            PowerTargeting::SelfStamina { .. } | PowerTargeting::OutwardPulse { .. } => {}
+        }
+    }
+    CasterChoices {
+        heal: best_heal.map(|(_, id)| id),
+        ward: best_ward,
+        projectile: best_projectile.map(|(_, id)| id),
+    }
+}
+
+/// Decide which Power an engaged Caster commits to this tick, if any.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one focused helper with explicit ECS dependencies"
+)]
 fn choose_caster_cast(
     spatial: &SpatialQuery,
     crowd: &enemy::PursuitCrowd,
@@ -1036,37 +1094,41 @@ fn choose_caster_cast(
     position: Vec3,
     chosen: TargetCandidate,
     config: ClanCasterConfig,
+    known: &KnownPowers,
+    powers: &Powers,
+    statuses: Option<&ActorStatuses>,
     health: &Health,
     uumma: &Uumma,
-    heal_cost: f64,
-    bolt_cost: f64,
     movement: &GroundMovement,
 ) -> Option<(ContentId, Dir3, Quat)> {
+    let choices = select_caster_choices(known, powers, statuses, uumma.current());
     let distance = (chosen.position - position).with_y(0.0).length();
     let heading = Dir3::new(chosen.position - position).unwrap_or(Dir3::NEG_Z);
+    let facing = ground_heading(chosen.position - position);
     // Wounded with breathing room and the Uumma to pay: mend
     // instead of trading casts. The shared observer still
     // refuses silently if the pool falls short at payment time.
     if health.current() <= health.maximum() * f64::from(config.heal_below_health_fraction)
         && distance >= config.preferred_range_m - FIRING_ARRIVAL_TOLERANCE_M
-        && uumma.current() >= heal_cost
+        && let Some(heal) = choices.heal
     {
-        return Some((HEAL, heading, ground_heading(chosen.position - position)));
+        return Some((heal, heading, facing));
     }
     let point = firing_point(position, chosen.position, config.preferred_range_m);
     let crowded = distance < config.preferred_range_m - FIRING_ARRIVAL_TOLERANCE_M;
     let cornered = crowded && !movement.can_pass(spatial, &crowd.sight, position, point);
     let in_band =
         distance <= config.preferred_range_m + FIRING_ARRIVAL_TOLERANCE_M && (!crowded || cornered);
-    if in_band && uumma.current() >= bolt_cost {
+    if distance <= config.preferred_range_m + FIRING_ARRIVAL_TOLERANCE_M
+        && let Some(ward) = choices.ward
+    {
+        return Some((ward, heading, facing));
+    }
+    if in_band && let Some(projectile) = choices.projectile {
         let muzzle = power_release_point(position, heading);
         let filter = SpatialQueryFilter::from_excluded_entities([entity, chosen.entity]);
         if enemy::clear_path(spatial, &filter, muzzle, chosen.position) {
-            return Some((
-                CRYSTAL_BOLT,
-                heading,
-                ground_heading(chosen.position - position),
-            ));
+            return Some((projectile, heading, facing));
         }
     }
     None
@@ -1097,6 +1159,8 @@ fn plan_casters(
             &mut Transform,
             &mut GroundMovement,
             &CastCycle,
+            &KnownPowers,
+            Option<&ActorStatuses>,
             &Health,
             &Uumma,
             Option<&mut enemy::ReturnPath>,
@@ -1111,15 +1175,19 @@ fn plan_casters(
     let player = players.single().ok();
     let shared_target_ground =
         player.map(|(_, pose)| enemy::target_ground(&crowd, &spatial, pose.translation));
-    let heal_cost = powers
-        .get(HEAL)
-        .ok()
-        .map_or(f64::INFINITY, |power| f64::from(power.cost));
-    let bolt_cost = powers
-        .get(CRYSTAL_BOLT)
-        .map_or(f64::INFINITY, |power| f64::from(power.cost));
-    for (entity, group, mut action, mut pose, mut movement, cycle, health, uumma, mut path) in
-        &mut casters
+    for (
+        entity,
+        group,
+        mut action,
+        mut pose,
+        mut movement,
+        cycle,
+        known,
+        statuses,
+        health,
+        uumma,
+        mut path,
+    ) in &mut casters
     {
         movement.destination = None;
         let position = pose.translation;
@@ -1190,8 +1258,8 @@ fn plan_casters(
             action.last_seen = Some(chosen.ground);
             action.phase = CasterPhase::Engaged;
             if let Some((power, heading, facing)) = choose_caster_cast(
-                &spatial, &crowd, entity, position, chosen, config, health, uumma, heal_cost,
-                bolt_cost, &movement,
+                &spatial, &crowd, entity, position, chosen, config, known, &powers, statuses,
+                health, uumma, &movement,
             ) {
                 pose.rotation = facing;
                 commands.trigger(RequestCast {
@@ -1330,14 +1398,21 @@ mod tests {
     use super::*;
     use crate::{
         combat::{CombatState, HealthRecovery},
-        content::{EnemyArchetype, test_enemies, test_items, test_placements, test_statuses},
+        content::{
+            CLAN_CASTER_POWERS, EnemyArchetype, test_enemies, test_items, test_placements,
+            test_statuses,
+        },
         controls::Keybinds,
         hostility::HostilityPlugin,
         player::Player,
         powers::{CastAim, PowersPlugin},
         ranged::RangedPlugin,
+        statuses::StatusesPlugin,
         test_app::{STEP, spawn_static_floor, step_until},
     };
+
+    const CRYSTAL_BOLT: ContentId = CLAN_CASTER_POWERS[0];
+    const HEAL: ContentId = CLAN_CASTER_POWERS[1];
     use az::CheckedAs;
     use bevy::ecs::system::RunSystemOnce;
     use std::sync::{Arc, Mutex};
@@ -1351,15 +1426,21 @@ mod tests {
 
     fn clan_test_app() -> App {
         let mut app = crate::enemy::tests::test_app_builder();
-        app.add_plugins((ClanPlugin, HostilityPlugin, PowersPlugin, RangedPlugin))
-            .add_message::<crate::save::RenewArea>()
-            .insert_resource(test_enemies().clone())
-            .insert_resource(test_placements().clone())
-            .insert_resource(test_statuses().clone())
-            .init_resource::<ButtonInput<KeyCode>>()
-            .init_resource::<ButtonInput<MouseButton>>()
-            .init_resource::<Keybinds>()
-            .insert_resource(Time::<Fixed>::from_duration(STEP));
+        app.add_plugins((
+            ClanPlugin,
+            HostilityPlugin,
+            PowersPlugin,
+            RangedPlugin,
+            StatusesPlugin,
+        ))
+        .add_message::<crate::save::RenewArea>()
+        .insert_resource(test_enemies().clone())
+        .insert_resource(test_placements().clone())
+        .insert_resource(test_statuses().clone())
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<ButtonInput<MouseButton>>()
+        .init_resource::<Keybinds>()
+        .insert_resource(Time::<Fixed>::from_duration(STEP));
         crate::test_app::finish_app(&mut app, 3);
         app
     }
@@ -1376,9 +1457,9 @@ mod tests {
             .id()
     }
 
-    fn spawn_clan(
+    fn spawn_clan_id(
         app: &mut App,
-        archetype: EnemyArchetype,
+        definition_id: &str,
         home: Vec3,
         id: &str,
         class: EncounterClass,
@@ -1388,12 +1469,11 @@ mod tests {
         let items = test_items().clone();
         let spawned: Arc<Mutex<Option<Entity>>> = Arc::new(Mutex::new(None));
         let captured = Arc::clone(&spawned);
+        let definition_id = ContentId::new(definition_id);
         let id = ContentId::new(id);
         app.world_mut()
             .run_system_once(move |mut commands: Commands| {
-                let definition = enemies
-                    .get(archetype.id())
-                    .expect("shipped clan definition");
+                let definition = enemies.get(definition_id).expect("shipped clan definition");
                 let entity = spawn_fighter(
                     &mut commands,
                     None,
@@ -1412,6 +1492,17 @@ mod tests {
             .lock()
             .expect("spawn capture")
             .expect("fighter spawned")
+    }
+
+    fn spawn_clan(
+        app: &mut App,
+        archetype: EnemyArchetype,
+        home: Vec3,
+        id: &str,
+        class: EncounterClass,
+        group: DefenseGroup,
+    ) -> Entity {
+        spawn_clan_id(app, archetype.id().as_str(), home, id, class, group)
     }
 
     fn health_of(app: &App, actor: Entity) -> f64 {
@@ -1921,6 +2012,147 @@ mod tests {
             CombatState::Clear,
             "a returning hunter no longer blocks sleep"
         );
+    }
+
+    /// The Clan Overseer learns its authored upper-Novice Powers, raises
+    /// Crystalline Ward before committing Crystal Lance, falls back to
+    /// Crystal Bolt when Uumma drops below Lance cost, and heals when wounded.
+    #[test]
+    fn overseer_casts_ward_lance_falls_back_to_bolt_and_heals() {
+        let ward_id = ContentId::new("crystalline_ward");
+        let lance_id = ContentId::new("crystal_lance");
+        let enemies = test_enemies();
+        let overseer_def = enemies
+            .get(ContentId::new("clan_overseer"))
+            .expect("clan_overseer definition");
+        let config = overseer_def.clan_caster_config();
+        let powers = crate::content::test_powers();
+        let lance_cost = f64::from(powers.get(lance_id).expect("crystal_lance").cost);
+        let bolt_cost = f64::from(powers.get(CRYSTAL_BOLT).expect("crystal_bolt").cost);
+        let ward_duration = f64::from(
+            test_statuses()
+                .get(ward_id)
+                .expect("crystalline_ward status")
+                .duration_s
+                .expect("ward has duration"),
+        );
+
+        let mut app = clan_test_app();
+        spawn_static_floor(&mut app);
+        let caster_home = Vec3::new(0.0, PLAYER_GROUND_OFFSET, -config.preferred_range_m * 0.5);
+        let player = spawn_player(
+            &mut app,
+            Vec3::new(0.0, PLAYER_GROUND_OFFSET, config.preferred_range_m * 0.5),
+        );
+        let overseer = spawn_clan_id(
+            &mut app,
+            "clan_overseer",
+            caster_home,
+            "test_overseer",
+            EncounterClass::Consequential,
+            METHANE_MINE_GROUP,
+        );
+        let known = app
+            .world()
+            .get::<KnownPowers>(overseer)
+            .expect("known powers");
+        for power in [CRYSTAL_BOLT, lance_id, ward_id, HEAL] {
+            assert!(known.knows(power), "overseer knows {power}");
+        }
+
+        // First engagement cast raises Crystalline Ward.
+        step_until(&mut app, ticks(10.0), |world| {
+            matches!(
+                world.get::<CastCycle>(overseer),
+                Some(CastCycle::Casting { power, aim: CastAim::Caster, .. }) if *power == ward_id
+            )
+        });
+        step_until(&mut app, ticks(5.0), |world| {
+            world
+                .get::<ActorStatuses>(overseer)
+                .is_some_and(|statuses| {
+                    statuses
+                        .instances()
+                        .iter()
+                        .any(|instance| instance.key.effect_id == ward_id)
+                })
+        });
+
+        // With ward active and full Uumma, the Overseer commits Crystal Lance.
+        let uumma_max = app
+            .world()
+            .get::<Uumma>(overseer)
+            .expect("overseer uumma")
+            .maximum();
+        app.world_mut()
+            .get_mut::<Uumma>(overseer)
+            .expect("overseer uumma")
+            .set_current(uumma_max);
+        step_until(&mut app, ticks(10.0), |world| {
+            matches!(
+                world.get::<CastCycle>(overseer),
+                Some(CastCycle::Casting { power, aim: CastAim::Heading(_), .. }) if *power == lance_id
+            )
+        });
+        // Complete the Lance cast so recovery starts cleanly.
+        step_until(&mut app, ticks(5.0), |world| {
+            !world
+                .get::<CastCycle>(overseer)
+                .expect("overseer cycle")
+                .is_casting()
+        });
+
+        // With Uumma below Lance cost (and above Bolt cost) while still warded,
+        // the Overseer falls back to Crystal Bolt.
+        assert!(bolt_cost < lance_cost);
+        let fallback_uumma = (bolt_cost + lance_cost) * 0.5;
+        let overseer_pos = position_of(&app, overseer);
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player pose")
+            .translation = overseer_pos + Vec3::Z * config.preferred_range_m;
+        assert!(
+            ward_duration > f64::from(config.recovery_seconds) * 2.0,
+            "ward remains active through lance and recovery"
+        );
+        app.world_mut()
+            .get_mut::<Uumma>(overseer)
+            .expect("overseer uumma")
+            .set_current(fallback_uumma);
+        step_until(&mut app, ticks(10.0), |world| {
+            matches!(
+                world.get::<CastCycle>(overseer),
+                Some(CastCycle::Casting { power, aim: CastAim::Heading(_), .. }) if *power == CRYSTAL_BOLT
+            )
+        });
+
+        // Wait for Bolt to finish, then wound the Overseer with breathing room
+        // and verify it commits Heal.
+        step_until(&mut app, ticks(5.0), |world| {
+            !world
+                .get::<CastCycle>(overseer)
+                .expect("overseer cycle")
+                .is_casting()
+        });
+        let maximum_hp = app
+            .world()
+            .get::<Health>(overseer)
+            .expect("overseer health")
+            .maximum();
+        app.world_mut()
+            .get_mut::<Health>(overseer)
+            .expect("overseer health")
+            .set_current(maximum_hp * f64::from(config.heal_below_health_fraction) * 0.5);
+        app.world_mut()
+            .get_mut::<Uumma>(overseer)
+            .expect("overseer uumma")
+            .set_current(uumma_max);
+        step_until(&mut app, ticks(10.0), |world| {
+            matches!(
+                world.get::<CastCycle>(overseer),
+                Some(CastCycle::Casting { power, aim: CastAim::Caster, .. }) if *power == HEAL
+            )
+        });
     }
 
     #[test]
