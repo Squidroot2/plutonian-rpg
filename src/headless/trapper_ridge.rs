@@ -13,14 +13,20 @@ use crate::{
         ActiveCraftingStation, CraftAmount, CraftRequest, KnownRecipes, METHANE_POUCH_RECIPE,
     },
     dialogue::NoticeId,
+    enemy::clear_path,
     experience::DiscoveredLocations,
-    headless_harness::{SleepMenuChoice, gather_pickup, place_player, placed_pickups},
-    interaction::{InteractionTarget, Nearby},
+    headless_harness::{
+        SleepMenuChoice, gather_pickup, place_player, placed_pickups, sleep_through_menu,
+    },
+    interaction::{INTERACT_HEIGHT, InteractionTarget, Nearby},
     navigation::AgentSize,
     player::PLAYER_GROUND_OFFSET,
-    save::{RESPAWN_DAYS, RespawnClock},
+    quest::QuestJournal,
+    save::{RESPAWN_DAYS, RespawnClock, RunSave, STARTING_TENT_BED},
     trapper_ridge::{
-        CAMP_LOCAL, PASS_EXIT_LOCAL, PASS_LANDING_LOCAL, SNARE_RIG_LOCAL, SnareRig, SnareRigVisual,
+        CAMP_LIGHT_ESCAPE_DURATION_S, CAMP_LIGHT_HOVER_LOCAL, CAMP_LIGHT_TRIGGER_DISTANCE_M,
+        CAMP_LOCAL, PASS_EXIT_LOCAL, PASS_LANDING_LOCAL, SAW_TRAPPER_CAMP_LIGHT, SNARE_RIG_LOCAL,
+        SnareRig, SnareRigVisual, TrapperCampLight,
     },
 };
 use std::f32::consts::FRAC_PI_2;
@@ -364,4 +370,182 @@ fn the_rig_shows_one_state_at_a_time_and_stands_intact_in_play() {
         .expect("one snare rig") = SnareRig::Shattered;
     app.update();
     assert_eq!(shown(&mut app), [SnareRig::Shattered]);
+}
+
+fn camp_lights(app: &mut App) -> Vec<(TrapperCampLight, Vec3)> {
+    let world = app.world_mut();
+    world
+        .query::<(&TrapperCampLight, &Transform)>()
+        .iter(world)
+        .map(|(state, transform)| (*state, transform.translation))
+        .collect()
+}
+
+fn has_clear_sight(app: &mut App, from: Vec3, to: Vec3) -> bool {
+    let world = app.world_mut();
+    let player = world
+        .query_filtered::<Entity, With<Player>>()
+        .single(world)
+        .expect("one player");
+    let mut state = bevy::ecs::system::SystemState::<avian3d::prelude::SpatialQuery>::new(world);
+    let spatial = state.get(world).expect("spatial query available");
+    let filter = avian3d::prelude::SpatialQueryFilter::from_excluded_entities([player]);
+    clear_path(&spatial, &filter, from, to)
+}
+
+#[test]
+fn camp_light_hovers_above_camp_darts_behind_cover_and_persists_once() {
+    let mut app = playing_game();
+
+    // Save an earlier checkpoint before visiting Trapper's Ridge.
+    sleep_through_menu(
+        &mut app,
+        Vec3::new(9.45, 0.08, -3.55),
+        STARTING_TENT_BED.as_str(),
+        SleepMenuChoice::SleepAndSave,
+    );
+    let earlier_save = app
+        .world()
+        .resource::<RunSave>()
+        .checkpoint()
+        .expect("earlier checkpoint saved")
+        .clone();
+
+    // First visit: light hovers above the camp and is visible from the outer ridge.
+    RIDGE.enter(&mut app);
+    assert!(
+        !app.world()
+            .resource::<QuestJournal>()
+            .has_fact(SAW_TRAPPER_CAMP_LIGHT)
+    );
+    let lights = camp_lights(&mut app);
+    assert_eq!(lights.len(), 1);
+    let (state, hover_world) = lights[0];
+    assert!(matches!(state, TrapperCampLight::Hovering { .. }));
+    let expected_hover = area_point(app.world(), AreaId::TrapperRidge, CAMP_LIGHT_HOVER_LOCAL);
+    assert!(hover_world.distance(expected_hover) < 0.5);
+
+    let outer_ridge_eye = area_point(
+        app.world(),
+        AreaId::TrapperRidge,
+        Vec3::new(62.0, 5.4 + INTERACT_HEIGHT, -10.0),
+    );
+    assert!(
+        has_clear_sight(&mut app, outer_ridge_eye, hover_world),
+        "hovering light must be unobstructed from the approach ridge"
+    );
+
+    // Leaving before triggering cleans up the light without spending the sighting.
+    RIDGE.leave(&mut app);
+    assert!(camp_lights(&mut app).is_empty());
+    assert!(
+        !app.world()
+            .resource::<QuestJournal>()
+            .has_fact(SAW_TRAPPER_CAMP_LIGHT)
+    );
+
+    // Re-entering restores the hovering light.
+    RIDGE.enter(&mut app);
+    assert_eq!(camp_lights(&mut app).len(), 1);
+
+    // Advance along the approach ridge until the light startles and darts away.
+    let trigger_spot = area_point(
+        app.world(),
+        AreaId::TrapperRidge,
+        Vec3::new(
+            CAMP_LIGHT_HOVER_LOCAL.x - CAMP_LIGHT_TRIGGER_DISTANCE_M + 2.0,
+            6.3 + PLAYER_GROUND_OFFSET + 0.05,
+            -11.0,
+        ),
+    );
+    place_player(&mut app, trigger_spot);
+    let trigger_eye = app.world().actor_data::<Transform>().translation + Vec3::Y * INTERACT_HEIGHT;
+
+    let lights = camp_lights(&mut app);
+    assert_eq!(lights.len(), 1);
+    assert!(
+        matches!(lights[0].0, TrapperCampLight::Fleeing { .. }),
+        "approaching within closing range must startle the light"
+    );
+    assert!(
+        app.world()
+            .resource::<QuestJournal>()
+            .has_fact(SAW_TRAPPER_CAMP_LIGHT),
+        "sighting fact must be recorded immediately on trigger"
+    );
+
+    // Watch the light dart behind ridge cover and despawn within its flight duration.
+    let max_ticks =
+        az::CheckedAs::checked_as::<usize>((CAMP_LIGHT_ESCAPE_DURATION_S / 0.02).ceil())
+            .expect("escape duration ticks fit in usize")
+            + 20;
+    let mut last_world = lights[0].1;
+    let mut despawned = false;
+    for _ in 0..max_ticks {
+        app.update();
+        let current = camp_lights(&mut app);
+        if current.is_empty() {
+            despawned = true;
+            break;
+        }
+        last_world = current[0].1;
+    }
+    assert!(despawned, "fleeing light must despawn once out of sight");
+    assert!(
+        last_world.distance(hover_world) > 10.0,
+        "fleeing light must dart away from the camp"
+    );
+    assert!(
+        !has_clear_sight(&mut app, trigger_eye, last_world),
+        "fleeing light must finish behind ridge cover"
+    );
+
+    // Area re-entry and reloading a later checkpoint never respawn the light.
+    RIDGE.sleep(&mut app, SleepMenuChoice::SleepAndSave);
+    RIDGE.leave(&mut app);
+    RIDGE.enter(&mut app);
+    assert!(camp_lights(&mut app).is_empty());
+    assert!(
+        app.world()
+            .resource::<QuestJournal>()
+            .has_fact(SAW_TRAPPER_CAMP_LIGHT)
+    );
+    reload(&mut app);
+    assert!(camp_lights(&mut app).is_empty());
+    assert!(
+        app.world()
+            .resource::<QuestJournal>()
+            .has_fact(SAW_TRAPPER_CAMP_LIGHT)
+    );
+
+    // An earlier checkpoint still allows the sighting, and leaving mid-flight
+    // cleans up the visual while keeping the sighting spent.
+    app.world_mut()
+        .resource_mut::<RunSave>()
+        .set_checkpoint(earlier_save);
+    reload(&mut app);
+    assert!(
+        !app.world()
+            .resource::<QuestJournal>()
+            .has_fact(SAW_TRAPPER_CAMP_LIGHT)
+    );
+    RIDGE.enter(&mut app);
+    assert_eq!(camp_lights(&mut app).len(), 1);
+    place_player(&mut app, trigger_spot);
+    assert!(matches!(
+        camp_lights(&mut app)[0].0,
+        TrapperCampLight::Fleeing { .. }
+    ));
+    RIDGE.leave(&mut app);
+    assert!(
+        camp_lights(&mut app).is_empty(),
+        "leaving mid-flight must clean up the light with the Area"
+    );
+    assert!(
+        app.world()
+            .resource::<QuestJournal>()
+            .has_fact(SAW_TRAPPER_CAMP_LIGHT)
+    );
+    RIDGE.enter(&mut app);
+    assert!(camp_lights(&mut app).is_empty());
 }

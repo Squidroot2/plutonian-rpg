@@ -7,6 +7,7 @@ mod waystones;
 pub use caravan::VILLAGER_BODY_SIZE;
 pub(crate) use caravan::villager_collider;
 pub use crossing::*;
+pub(crate) use overlook::{STRANGE_LIGHT_INTENSITY, strange_light_visuals};
 pub use plutonian_asset_contracts::crossing::{
     DEAD_GLASS_PREFIX, REPAIRABLE_WAYSTONES, SPENT_CELL_PREFIX,
 };

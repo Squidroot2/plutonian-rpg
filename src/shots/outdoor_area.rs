@@ -2,7 +2,7 @@
 //! another, and the map sheet of the last.
 
 use super::{
-    OutputDir, SETTLE_FRAMES, capture_to, clara_abbey, methane_mine, place_player,
+    FRAME_STEP, OutputDir, SETTLE_FRAMES, capture_to, clara_abbey, methane_mine, place_player,
     runner::{DriverSystems, track},
     tholin_burrow, trapper_ridge,
 };
@@ -22,6 +22,7 @@ use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
 use bevy::{
     app::AppExit, ecs::system::SystemParam, prelude::*, render::view::screenshot::Screenshot,
 };
+use std::time::Duration;
 
 /// How much of a windup is left when a [`Shot::telegraph`] view is taken.
 const TELEGRAPH_REMAINING_S: f32 = 0.15;
@@ -37,6 +38,8 @@ pub(super) struct Shot {
     pub(super) rig: SnareRig,
     /// Hide the player, for views they would stand in the way of.
     pub(super) player_hidden: bool,
+    /// Least virtual time to settle for, where [`SETTLE_FRAMES`] is not enough.
+    pub(super) settle_s: f32,
     /// Wait for a creature the view wakes to rear up for its bite.
     pub(super) telegraph: bool,
 }
@@ -50,6 +53,7 @@ impl Shot {
         distance: 0.0,
         rig: SnareRig::Intact,
         player_hidden: false,
+        settle_s: 0.0,
         telegraph: false,
     };
 }
@@ -224,7 +228,7 @@ fn advance(drive: &mut OutdoorAreaDrive, tour: &Tour, stop: usize, index: usize)
         return Step::Settle {
             stop,
             index,
-            remaining: SETTLE_FRAMES,
+            remaining: settle_frames(shot.settle_s),
         };
     }
     let Some(next) = tour.legs.get(stop) else {
@@ -238,6 +242,17 @@ fn advance(drive: &mut OutdoorAreaDrive, tour: &Tour, stop: usize, index: usize)
         .expect("the resident Area has the mouth of the next leg");
     drive.commands.trigger(UseDungeonTarget(mouth));
     Step::WaitTransfer { stop: stop + 1 }
+}
+
+/// Frames a view settles: enough to cover `settle_s`, and never fewer than
+/// [`SETTLE_FRAMES`].
+fn settle_frames(settle_s: f32) -> u8 {
+    let frames = Duration::from_secs_f32(settle_s)
+        .as_millis()
+        .div_ceil(FRAME_STEP.as_millis());
+    u8::try_from(frames)
+        .expect("a view settles within 255 frames")
+        .max(SETTLE_FRAMES)
 }
 
 fn place(drive: &mut OutdoorAreaDrive, area: AreaId, shot: &Shot) {

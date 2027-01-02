@@ -1,6 +1,14 @@
 use super::outdoor_area::{Leg, Shot, Tour};
-use crate::{trapper_ridge::SnareRig, world::AreaId};
+use crate::{
+    trapper_ridge::{CAMP_LIGHT_ESCAPE_DURATION_S, SnareRig},
+    world::AreaId,
+};
 use bevy::prelude::*;
+
+/// Settle time that catches the startled light partway along its escape.
+const LIGHT_MID_FLIGHT_S: f32 = CAMP_LIGHT_ESCAPE_DURATION_S * 0.4;
+/// Settle time that outlasts the whole escape.
+const LIGHT_GONE_S: f32 = CAMP_LIGHT_ESCAPE_DURATION_S;
 
 pub(super) const TOUR: Tour = Tour {
     surface: &SURFACE_SHOTS,
@@ -31,7 +39,7 @@ const SURFACE_SHOTS: [Shot; 2] = [
     },
 ];
 
-const RIDGE_SHOTS: [Shot; 18] = [
+const RIDGE_SHOTS: [Shot; 20] = [
     Shot {
         file: "ridge-arrival.png",
         probe: Vec3::new(3.0, 3.0, 0.0),
@@ -56,6 +64,26 @@ const RIDGE_SHOTS: [Shot; 18] = [
         pitch: 0.03,
         distance: 5.0,
         player_hidden: true,
+        ..Shot::DEFAULT
+    },
+    Shot {
+        file: "ridge-light-dart.png",
+        probe: Vec3::new(71.0, 9.0, -11.0),
+        look_at: Vec3::new(98.0, 10.0, -21.0),
+        pitch: 0.03,
+        distance: 5.0,
+        player_hidden: true,
+        settle_s: LIGHT_MID_FLIGHT_S,
+        ..Shot::DEFAULT
+    },
+    Shot {
+        file: "ridge-light-gone.png",
+        probe: Vec3::new(71.0, 9.0, -11.0),
+        look_at: Vec3::new(98.0, 10.0, -21.0),
+        pitch: 0.03,
+        distance: 5.0,
+        player_hidden: true,
+        settle_s: LIGHT_GONE_S,
         ..Shot::DEFAULT
     },
     Shot {

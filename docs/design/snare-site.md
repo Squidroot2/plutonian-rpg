@@ -39,11 +39,10 @@ entered through a discrete transfer from the Crossing Inn's perimeter:
 
 ![The haul trail, the basin gate, and the snare rig intact and shattered](images/trapper-ridge-snare.jpg)
 
-The land itself is in place:
+The land and its one-time hovering light are in place:
 the pass, both ends of the approach, the camp's cot, station and material sources,
 the burrow and its colony, and the snare basin with its intact rig.
-Still to come are the light ([#1139](https://github.com/Squidroot2/plutonian-rpg/issues/1139))
-and the Trapper, garrison and rig destruction ([#1140](https://github.com/Squidroot2/plutonian-rpg/issues/1140)).
+Still to come are the Trapper, garrison and rig destruction ([#1140](https://github.com/Squidroot2/plutonian-rpg/issues/1140)).
 
 ## The hovering light above the Trapper's camp
 
@@ -51,6 +50,8 @@ As the player first approaches the Trapper's camp along the outer ridge,
 a **strange light** floats quietly above the camp.
 The moment the player closes in,
 the light **darts away behind cover** along the ridge and cannot be seen again.
+
+![The strange light hovering from the outer ridge, approaching the camp, darting across the skyline, and gone behind cover](images/trapper-ridge-light.jpg)
 
 - **One-time world sighting:**
   the encounter happens once on the player's first approach to the camp
