@@ -1,6 +1,7 @@
 #![enable(implicit_some)]
 (
     model: "charger_roach",
+    concept: "art/concepts/charger-roach-bellows.png",
     shots: {
         "idle": (
             mount: Creature,

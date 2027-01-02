@@ -1,6 +1,7 @@
 #![enable(implicit_some)]
 (
     model: "spitter_roach",
+    concept: "art/concepts/spitter-roach-fan.png",
     shots: {
         "idle": (
             mount: Creature,

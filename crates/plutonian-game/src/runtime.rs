@@ -31,10 +31,14 @@ pub mod terrain {
 pub mod weapon {
     pub use crate::weapon::{ATTACK_CLIP_FPS, Hand};
 }
+pub mod lantern {
+    pub use crate::lantern::{LANTERN_LIGHT_COLOR, LANTERN_LIGHT_INTENSITY, LANTERN_LIGHT_RANGE_M};
+}
 pub mod world {
     pub use crate::world::{
-        configure_scene_lighting, filter_relief_maps, spawn_outpost_preview_lights,
-        spawn_sky_lights,
+        configure_scene_lighting, filter_relief_maps,
+        lighting::{LightingProfileId, LocationLighting, lighting_preset},
+        spawn_outpost_preview_lights, spawn_sky_lights,
     };
 }
 pub mod save {

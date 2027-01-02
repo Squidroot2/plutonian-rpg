@@ -1,7 +1,7 @@
 use super::{
     fail, ground,
-    pose::SampledPose,
-    recipe::{ACTOR_ORIGIN, Companion, Effect, Mount, Pose, Shot, model_path},
+    pose::{SampledPose, filmstrip_times},
+    recipe::{ACTOR_ORIGIN, Companion, Effect, Filmstrip, Mount, Pose, Shot, model_path},
 };
 use bevy::{
     asset::{AssetPath, LoadState, RecursiveDependencyLoadState},
@@ -13,72 +13,130 @@ use bevy::{
 use plutonian_rpg::runtime::{
     body_build,
     content::{BARE_MARKING_FIT, BodyBuild, marking_fit},
+    inventory::PICKUP_GROUND_CLEARANCE_M,
     loading::{CHARACTER_MODEL, OUTPOST_COLLISION_MODEL, OUTPOST_MODEL, PendingScene, scene_ready},
     storage::{RACK_POSITION, rack_display_transform},
 };
 use std::collections::BTreeMap;
 
-#[derive(Resource)]
+/// Marker on transient per-shot entities despawned between jobs in a multi-shot run.
+#[derive(Component)]
+pub(super) struct ShotEntity;
+
+/// Marker on the persistent Outpost visual scene root so lighting presets can toggle its visibility.
+#[derive(Component)]
+pub(super) struct OutpostVisual;
+
+/// Scrubbed animation targets for an active filmstrip capture.
+#[derive(Resource, Default)]
+pub(super) struct FilmstripPlayback {
+    pub players: Vec<Entity>,
+    pub node: Option<AnimationNodeIndex>,
+    pub times: Vec<f32>,
+}
+
+impl FilmstripPlayback {
+    pub(super) fn clear(&mut self) {
+        self.players.clear();
+        self.node = None;
+        self.times.clear();
+    }
+}
+
+/// Seek every recorded filmstrip animation player to the requested frame index.
+pub(super) fn seek_filmstrip(
+    playback: &FilmstripPlayback,
+    frame_index: usize,
+    players: &mut Query<&mut AnimationPlayer>,
+) {
+    let Some(node) = playback.node else {
+        return;
+    };
+    let Some(&time) = playback.times.get(frame_index) else {
+        return;
+    };
+    for &entity in &playback.players {
+        if let Ok(mut player) = players.get_mut(entity) {
+            player.play(node).pause().set_seek_time(time);
+        }
+    }
+}
+
+#[derive(Resource, Default)]
 pub(super) struct LoadQueue(Vec<(Scene, Placement)>);
 
 enum Placement {
-    Fixed(Transform),
-    Under(Entity, Transform),
+    OutpostVisual,
     Floor,
+    ShotFixed(Transform),
+    ShotUnder(Entity, Transform),
 }
 
 impl LoadQueue {
-    pub(super) fn new(
+    /// Queue persistent Outpost environment roots once per boot.
+    pub(super) fn new_environment(
         server: &AssetServer,
-        model: &str,
-        shot: Shot,
-        ground_anchor: Option<Entity>,
-    ) -> Result<Self, String> {
-        // An Interior shot stages only its own model, at the identity,
-        // with no Outpost visuals or collision floor behind it.
-        let interior = matches!(shot.mount, Mount::Interior);
-        let mut roots = if interior {
-            vec![(
-                Scene::load(server, model_path(model)?, None),
-                Placement::Fixed(Transform::IDENTITY),
-            )]
-        } else {
-            vec![(
+        needs_outpost: bool,
+        needs_floor: bool,
+    ) -> Self {
+        let mut roots = Vec::new();
+        if needs_outpost {
+            roots.push((
                 Scene::load(server, OUTPOST_MODEL, None),
-                Placement::Fixed(Transform::IDENTITY),
-            )]
-        };
-        if !interior && ground_anchor.is_some() {
+                Placement::OutpostVisual,
+            ));
+        }
+        if needs_floor {
             roots.push((
                 Scene::load(server, OUTPOST_COLLISION_MODEL, None),
                 Placement::Floor,
             ));
         }
+        Self(roots)
+    }
+
+    /// Queue the subject and companion scenes for one shot.
+    pub(super) fn enqueue_shot(
+        &mut self,
+        server: &AssetServer,
+        model: &str,
+        shot: Shot,
+        filmstrip: Option<Filmstrip>,
+        ground_anchor: Option<Entity>,
+    ) -> Result<(), String> {
         let gear = |effects| {
             (!shot.hide_model)
                 .then(|| Scene::from_recipe(server, model, None, effects))
                 .transpose()
         };
         match shot.mount {
+            Mount::Interior => {
+                self.0.push((
+                    Scene::load(server, model_path(model)?, None),
+                    Placement::ShotFixed(Transform::IDENTITY),
+                ));
+            }
             Mount::Actor => {
                 let mut actor = Scene::load(server, CHARACTER_MODEL, shot.pose);
                 actor.build = shot.build;
+                actor.filmstrip = filmstrip;
                 actor.attach_effects(server, shot.effects)?;
-                roots.push((
+                self.0.push((
                     actor,
-                    Placement::Fixed(Transform::from_translation(ACTOR_ORIGIN)),
+                    Placement::ShotFixed(Transform::from_translation(ACTOR_ORIGIN)),
                 ));
             }
             Mount::Rack => {
                 if let Some(gear) = gear(shot.effects)? {
                     let mount =
                         Transform::from_translation(RACK_POSITION) * rack_display_transform(0);
-                    roots.push((gear, Placement::Fixed(mount)));
+                    self.0.push((gear, Placement::ShotFixed(mount)));
                 }
             }
             Mount::Socket(socket) => {
                 let mut actor = Scene::load(server, CHARACTER_MODEL, shot.pose);
                 actor.build = shot.build;
+                actor.filmstrip = filmstrip;
                 if let Some(gear) = gear(shot.effects)? {
                     actor
                         .mounts
@@ -88,6 +146,7 @@ impl LoadQueue {
                             scene: Scene {
                                 model: gear.model.clone(),
                                 pose: None,
+                                filmstrip: None,
                                 build: BodyBuild::Neutral,
                                 fit: None,
                                 mounts: Vec::new(),
@@ -100,33 +159,35 @@ impl LoadQueue {
                         scene: gear,
                     });
                 }
-                roots.push((
+                self.0.push((
                     actor,
-                    Placement::Fixed(Transform::from_translation(ACTOR_ORIGIN)),
+                    Placement::ShotFixed(Transform::from_translation(ACTOR_ORIGIN)),
                 ));
             }
             Mount::Ground => {
                 if let Some(gear) = gear(shot.effects)? {
                     let anchor = ground_anchor.expect("a Ground shot has a placement anchor");
-                    roots.push((gear, Placement::Under(anchor, Transform::IDENTITY)));
+                    let transform =
+                        Transform::from_translation(Vec3::Y * PICKUP_GROUND_CLEARANCE_M);
+                    self.0.push((gear, Placement::ShotUnder(anchor, transform)));
                 }
             }
             Mount::Creature => {
-                let creature = Scene::from_recipe(server, model, shot.pose, shot.effects)?;
+                let mut creature = Scene::from_recipe(server, model, shot.pose, shot.effects)?;
+                creature.filmstrip = filmstrip;
                 let anchor = ground_anchor.expect("a Creature shot has a placement anchor");
                 let height = shot.framing.unwrap_or_default().origin_height_m;
                 let transform = Transform::from_translation(Vec3::Y * height);
-                roots.push((creature, Placement::Under(anchor, transform)));
+                self.0
+                    .push((creature, Placement::ShotUnder(anchor, transform)));
             }
-            // The interior root above is the whole shot.
-            Mount::Interior => {}
         }
         for companion in shot.companions {
             let transform = companion.transform();
             let scene = Scene::from_companion(server, companion)?;
-            roots.push((scene, Placement::Fixed(transform)));
+            self.0.push((scene, Placement::ShotFixed(transform)));
         }
-        Ok(Self(roots))
+        Ok(())
     }
 
     pub(super) fn is_empty(&self) -> bool {
@@ -138,6 +199,7 @@ impl LoadQueue {
 struct Scene {
     model: Handle<Gltf>,
     pose: Option<Pose>,
+    filmstrip: Option<Filmstrip>,
     build: BodyBuild,
     fit: Option<String>,
     mounts: Vec<Attachment>,
@@ -155,6 +217,7 @@ impl Scene {
         Self {
             model: server.load(path),
             pose,
+            filmstrip: None,
             build: BodyBuild::Neutral,
             fit: None,
             mounts: Vec::new(),
@@ -271,16 +334,24 @@ pub(super) fn spawn_loaded_scenes(
     match ready {
         Ok(true) => {
             for (scene, placement) in queue.0.drain(..) {
-                let (transform, parent) = match placement {
-                    Placement::Fixed(transform) => (transform, None),
-                    Placement::Under(anchor, transform) => (transform, Some(anchor)),
-                    Placement::Floor => (Transform::IDENTITY, None),
+                let (transform, parent, kind) = match placement {
+                    Placement::OutpostVisual => (Transform::IDENTITY, None, RootKind::Outpost),
+                    Placement::Floor => (Transform::IDENTITY, None, RootKind::Floor),
+                    Placement::ShotFixed(transform) => (transform, None, RootKind::Shot),
+                    Placement::ShotUnder(anchor, transform) => {
+                        (transform, Some(anchor), RootKind::Shot)
+                    }
                 };
                 match scene.spawn(&mut commands, &models, transform, parent) {
-                    Ok(entity) if matches!(placement, Placement::Floor) => {
-                        ground::mark_floor(&mut commands, entity);
-                    }
-                    Ok(_) => (),
+                    Ok(entity) => match kind {
+                        RootKind::Outpost => {
+                            commands.entity(entity).insert(OutpostVisual);
+                        }
+                        RootKind::Floor => ground::mark_floor(&mut commands, entity),
+                        RootKind::Shot => {
+                            commands.entity(entity).insert(ShotEntity);
+                        }
+                    },
                     Err(error) => {
                         fail(&mut exit, error);
                         return;
@@ -291,6 +362,12 @@ pub(super) fn spawn_loaded_scenes(
         Ok(false) => (),
         Err(error) => fail(&mut exit, error),
     }
+}
+
+enum RootKind {
+    Outpost,
+    Floor,
+    Shot,
 }
 
 fn attach_and_pose(
@@ -305,6 +382,7 @@ fn attach_and_pose(
     mut players: Query<&mut AnimationPlayer>,
     mut morphs: Query<&mut MorphWeights>,
     meshes: Res<Assets<Mesh>>,
+    mut playback: Option<ResMut<FilmstripPlayback>>,
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -313,15 +391,18 @@ fn attach_and_pose(
     };
     let descendants =
         || std::iter::once(ready.entity).chain(children.iter_descendants(ready.entity));
+    let filmstrip = scene.filmstrip.take();
     if let Some(pose) = scene.pose.take()
         && let Err(error) = pose_scene(
             &scene,
             &pose,
+            filmstrip,
             descendants(),
             &models,
             &clips,
             &mut graphs,
             &mut players,
+            playback.as_deref_mut(),
             &mut commands,
         )
     {
@@ -376,35 +457,52 @@ fn attach_and_pose(
 fn pose_scene(
     scene: &Scene,
     pose: &Pose,
+    filmstrip: Option<Filmstrip>,
     descendants: impl Iterator<Item = Entity>,
     models: &Assets<Gltf>,
     clips: &Assets<AnimationClip>,
     graphs: &mut Assets<AnimationGraph>,
     players: &mut Query<&mut AnimationPlayer>,
+    playback: Option<&mut FilmstripPlayback>,
     commands: &mut Commands,
 ) -> Result<(), String> {
     let model = models
         .get(&scene.model)
         .expect("the posed scene's glTF remains loaded while it is mounted");
     let sampled = SampledPose::new(pose, model, &scene.label(), clips)?;
+    let strip_times = filmstrip
+        .map(|strip| filmstrip_times(sampled.scrub_duration, strip))
+        .transpose()?;
     let graph = graphs.add(sampled.graph);
-    let mut posed = false;
+    let mut posed_players = Vec::new();
     for entity in descendants {
         if let Ok(mut player) = players.get_mut(entity) {
             for (node, time) in std::iter::once(sampled.base).chain(sampled.overlay) {
-                player.play(node).pause().set_seek_time(time);
+                let seek_time = if node == sampled.scrub_node
+                    && let Some(times) = &strip_times
+                {
+                    times[0]
+                } else {
+                    time
+                };
+                player.play(node).pause().set_seek_time(seek_time);
             }
             commands
                 .entity(entity)
                 .insert(AnimationGraphHandle(graph.clone()));
-            posed = true;
+            posed_players.push(entity);
         }
     }
-    if !posed {
+    if posed_players.is_empty() {
         return Err(format!(
             "The scene in {} has no animation player",
             scene.label()
         ));
+    }
+    if let (Some(times), Some(playback)) = (strip_times, playback) {
+        playback.players = posed_players;
+        playback.node = Some(sampled.scrub_node);
+        playback.times = times;
     }
     Ok(())
 }
@@ -450,6 +548,12 @@ mod tests {
     use crate::art_preview::recipe;
     use plutonian_game::test_app;
 
+    fn plan_single(path: &str, name: &str) -> (String, Shot) {
+        let mut preview = recipe::plan([path, name].map(Into::into)).expect("checked-in shot");
+        let job = preview.jobs.remove(0);
+        (job.model, job.shot)
+    }
+
     #[test]
     fn interior_mount_loads_only_the_recipe_model_at_the_identity() {
         let path = concat!(
@@ -458,12 +562,23 @@ mod tests {
             "/docs/contributing/previews/worm-nest-interior.ron"
         );
         for name in ["gallery-north", "gallery-south"] {
-            let (model, shot, _) =
-                recipe::select([path, name].map(Into::into)).expect("checked-in interior shot");
+            let preview = recipe::plan([path, name].map(Into::into)).expect("checked-in interior");
+            assert!(!preview.needs_outpost());
+            assert!(!preview.needs_floor());
+            let (model, shot) = plan_single(path, name);
             let mut app = test_app::app();
-            let anchor = ground::stage(&mut app, &shot.mount);
+            let anchor = ground::stage(&mut app, false);
             assert!(anchor.is_none(), "an interior shot stages no floor anchor");
-            let queue = LoadQueue::new(app.world().resource::<AssetServer>(), &model, shot, anchor)
+            let mut queue =
+                LoadQueue::new_environment(app.world().resource::<AssetServer>(), false, false);
+            queue
+                .enqueue_shot(
+                    app.world().resource::<AssetServer>(),
+                    &model,
+                    shot,
+                    None,
+                    anchor,
+                )
                 .expect("interior preview loads");
             assert_eq!(queue.0.len(), 1, "an interior shot queues one root");
             let (scene, placement) = &queue.0[0];
@@ -472,7 +587,7 @@ mod tests {
                 "the sole queued root is the recipe model, not the Outpost"
             );
             assert!(
-                matches!(placement, Placement::Fixed(transform) if *transform == Transform::IDENTITY),
+                matches!(placement, Placement::ShotFixed(transform) if *transform == Transform::IDENTITY),
                 "the interior model sits at the identity"
             );
         }
@@ -485,26 +600,33 @@ mod tests {
             "/../..",
             "/docs/contributing/previews/pet-vellik.ron"
         );
-        let (_, expected_shot, _) =
-            recipe::select([path, "contact"].map(Into::into)).expect("checked-in petting shot");
+        let (_, expected_shot) = plan_single(path, "contact");
         let expected = expected_shot
             .companions
             .first()
             .expect("the petting shot stages a companion");
         let expected_transform = expected.transform();
         let expected_rotations = expected.node_rotations.clone();
-        let (model, shot, _) =
-            recipe::select([path, "contact"].map(Into::into)).expect("checked-in petting shot");
+        let (model, shot) = plan_single(path, "contact");
         let mut app = test_app::app();
-        let anchor = ground::stage(&mut app, &shot.mount);
+        let anchor = ground::stage(&mut app, false);
         assert!(anchor.is_none(), "an actor shot stages no floor anchor");
-        let queue = LoadQueue::new(app.world().resource::<AssetServer>(), &model, shot, anchor)
+        let mut queue =
+            LoadQueue::new_environment(app.world().resource::<AssetServer>(), true, false);
+        queue
+            .enqueue_shot(
+                app.world().resource::<AssetServer>(),
+                &model,
+                shot,
+                None,
+                anchor,
+            )
             .expect("petting preview loads");
         let (scene, _) = queue
             .0
             .iter()
             .find(|(_, placement)| {
-                matches!(placement, Placement::Fixed(transform) if *transform == expected_transform)
+                matches!(placement, Placement::ShotFixed(transform) if *transform == expected_transform)
             })
             .expect("the companion is queued at its recipe transform");
         assert_eq!(
@@ -527,13 +649,21 @@ mod tests {
         let (expected_clip, expected_frame) = (expected_pose.clip.clone(), expected_pose.frame);
         let posed: Shot =
             ron::from_str(posed_recipe).expect("syntactically valid posed companion shot");
-        let queue = LoadQueue::new(app.world().resource::<AssetServer>(), &model, posed, None)
+        let mut queue = LoadQueue::default();
+        queue
+            .enqueue_shot(
+                app.world().resource::<AssetServer>(),
+                &model,
+                posed,
+                None,
+                None,
+            )
             .expect("posed companion preview loads");
         let (scene, _) = queue
             .0
             .iter()
             .find(|(_, placement)| {
-                matches!(placement, Placement::Fixed(transform) if *transform == expected_transform)
+                matches!(placement, Placement::ShotFixed(transform) if *transform == expected_transform)
             })
             .expect("the posed companion is queued at its recipe transform");
         let pose = scene.pose.as_ref().expect("the companion pose is queued");
@@ -562,6 +692,7 @@ mod tests {
                 Scene {
                     model: vellik.clone(),
                     pose: None,
+                    filmstrip: None,
                     build: BodyBuild::Neutral,
                     fit: None,
                     mounts: Vec::new(),
@@ -598,6 +729,83 @@ mod tests {
     }
 
     #[test]
+    fn filmstrip_seeking_advances_rig_bone_transforms_across_sampled_frames() {
+        let mut app = test_app::app();
+        app.init_asset::<StandardMaterial>()
+            .init_resource::<FilmstripPlayback>();
+        app.finish();
+        app.cleanup();
+        let character: Handle<Gltf> = app.world().resource::<AssetServer>().load(CHARACTER_MODEL);
+        test_app::step_until(&mut app, 10_000, |world| {
+            world
+                .resource::<AssetServer>()
+                .is_loaded_with_dependencies(&character)
+        });
+        let root = app
+            .world_mut()
+            .resource_scope(|world, models: Mut<Assets<Gltf>>| {
+                Scene {
+                    model: character.clone(),
+                    pose: Some(Pose {
+                        clip: "Walk".to_owned(),
+                        frame: 0,
+                        overlay: None,
+                    }),
+                    filmstrip: Some(Filmstrip {
+                        frames: 5,
+                        start_frame: None,
+                        end_frame: None,
+                    }),
+                    build: BodyBuild::Neutral,
+                    fit: None,
+                    mounts: Vec::new(),
+                    node_rotations: BTreeMap::new(),
+                }
+                .spawn(&mut world.commands(), &models, Transform::IDENTITY, None)
+                .expect("character scene spawns")
+            });
+        app.world_mut().flush();
+        test_app::step_until(&mut app, 20, |world| {
+            world.get::<PendingScene>(root).is_none()
+        });
+        app.update();
+
+        let leg_matrix = |app: &mut App| {
+            let mut children = app.world_mut().query::<&Children>();
+            let world = app.world();
+            let children = children.query(world);
+            let leg = children
+                .iter_descendants(root)
+                .find(|entity| {
+                    world
+                        .get::<Name>(*entity)
+                        .is_some_and(|name| name.as_str() == "leg-1")
+                })
+                .expect("character rig has leg-1");
+            world
+                .get::<Transform>(leg)
+                .expect("leg-1 has transform")
+                .to_matrix()
+        };
+
+        let frame_zero = leg_matrix(&mut app);
+        assert_eq!(app.world().resource::<FilmstripPlayback>().times.len(), 5);
+
+        app.world_mut()
+            .resource_scope(|world, playback: Mut<FilmstripPlayback>| {
+                let mut players = world.query::<&mut AnimationPlayer>();
+                let mut query = players.query_mut(world);
+                seek_filmstrip(&playback, 1, &mut query);
+            });
+        app.update();
+        let frame_one = leg_matrix(&mut app);
+        assert!(
+            !frame_zero.abs_diff_eq(frame_one, 1e-4),
+            "seeking to the next filmstrip frame must advance the posed bone transform"
+        );
+    }
+
+    #[test]
     fn power_cast_layer_replaces_both_arms_over_walk() {
         assert_layered_shot(
             concat!(
@@ -624,8 +832,7 @@ mod tests {
         overlay_bones: &[&str],
         base_bones: &[&str],
     ) {
-        let (_, shot, _) = recipe::select([recipe_path, shot_name].map(Into::into))
-            .expect("checked-in layered shot");
+        let (_, shot) = plan_single(recipe_path, shot_name);
         let layered_pose = shot.pose.expect("layered actor pose");
         let base_pose = Pose {
             clip: layered_pose.clip.clone(),
@@ -656,6 +863,7 @@ mod tests {
                     Scene {
                         model: character.clone(),
                         pose: Some(pose),
+                        filmstrip: None,
                         build: BodyBuild::Neutral,
                         fit: None,
                         mounts: Vec::new(),
