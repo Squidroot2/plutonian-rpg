@@ -21,6 +21,7 @@ pub enum EnemyArchetype {
     ChargerRoach,
     SpitterRoach,
     Hushcap,
+    FrostPuff,
     Guard,
     ClanCaster,
     ClanHunter,
@@ -38,6 +39,7 @@ impl EnemyArchetype {
             Self::ChargerRoach => "charger_roach",
             Self::SpitterRoach => "spitter_roach",
             Self::Hushcap => "hushcap",
+            Self::FrostPuff => "frost_puff",
             Self::Guard => "outpost_guard",
             Self::ClanCaster => "clan_caster",
             Self::ClanHunter => "clan_hunter",
@@ -48,6 +50,11 @@ impl EnemyArchetype {
     /// module rather than by the creature spawner.
     pub const fn is_clan(self) -> bool {
         matches!(self, Self::ClanCaster | Self::ClanHunter)
+    }
+
+    /// Whether this archetype is non-hostile wildlife that flees rather than attacks.
+    pub const fn is_passive(self) -> bool {
+        matches!(self, Self::FrostPuff)
     }
 }
 
@@ -240,6 +247,15 @@ pub enum EnemyBehavior {
     Hushcap {
         spit: Spit,
     },
+    FrostPuff {
+        flee_speed_mps: f32,
+        return_speed_mps: f32,
+        walk_alert_m: f32,
+        sprint_alert_m: f32,
+        safe_distance_m: f32,
+        safe_seconds: f32,
+        group_alert_m: f32,
+    },
     Guard {
         speed_mps: f32,
     },
@@ -290,6 +306,18 @@ pub struct ClanHunterConfig {
     pub leash_m: f32,
 }
 
+/// Movement and flight tuning for one Frost Puff definition.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FrostPuffConfig {
+    pub flee_speed_mps: f32,
+    pub return_speed_mps: f32,
+    pub walk_alert_m: f32,
+    pub sprint_alert_m: f32,
+    pub safe_distance_m: f32,
+    pub safe_seconds: f32,
+    pub group_alert_m: f32,
+}
+
 impl EnemyDefinition {
     pub fn name(&self) -> &str {
         &self.name
@@ -314,6 +342,7 @@ impl EnemyDefinition {
             EnemyBehavior::ChargerRoach { .. } => EnemyArchetype::ChargerRoach,
             EnemyBehavior::SpitterRoach { .. } => EnemyArchetype::SpitterRoach,
             EnemyBehavior::Hushcap { .. } => EnemyArchetype::Hushcap,
+            EnemyBehavior::FrostPuff { .. } => EnemyArchetype::FrostPuff,
             EnemyBehavior::Guard { .. } => EnemyArchetype::Guard,
             EnemyBehavior::ClanCaster { .. } => EnemyArchetype::ClanCaster,
             EnemyBehavior::ClanHunter { .. } => EnemyArchetype::ClanHunter,
@@ -434,6 +463,29 @@ impl EnemyDefinition {
         }
     }
 
+    pub fn frost_puff_config(&self) -> FrostPuffConfig {
+        match &self.behavior {
+            EnemyBehavior::FrostPuff {
+                flee_speed_mps,
+                return_speed_mps,
+                walk_alert_m,
+                sprint_alert_m,
+                safe_distance_m,
+                safe_seconds,
+                group_alert_m,
+            } => FrostPuffConfig {
+                flee_speed_mps: *flee_speed_mps,
+                return_speed_mps: *return_speed_mps,
+                walk_alert_m: *walk_alert_m,
+                sprint_alert_m: *sprint_alert_m,
+                safe_distance_m: *safe_distance_m,
+                safe_seconds: *safe_seconds,
+                group_alert_m: *group_alert_m,
+            },
+            _ => unreachable!("only Frost Puffs use flight wildlife tuning"),
+        }
+    }
+
     fn validate(&self, items: &Items) -> Result<(), String> {
         if !self.level.is_valid() {
             return Err(format!("field level: must be in 1..={MAX_LEVEL}"));
@@ -523,6 +575,32 @@ impl EnemyDefinition {
             EnemyBehavior::SpitterRoach { .. } => self.spitter_config().validate(),
             EnemyBehavior::Guard { speed_mps } => require_positive([("speed_mps", *speed_mps)]),
             EnemyBehavior::Hushcap { spit } => spit.validate(),
+            EnemyBehavior::FrostPuff {
+                flee_speed_mps,
+                return_speed_mps,
+                walk_alert_m,
+                sprint_alert_m,
+                safe_distance_m,
+                safe_seconds,
+                group_alert_m,
+            } => {
+                require_positive([
+                    ("flee_speed_mps", *flee_speed_mps),
+                    ("return_speed_mps", *return_speed_mps),
+                    ("walk_alert_m", *walk_alert_m),
+                    ("sprint_alert_m", *sprint_alert_m),
+                    ("safe_distance_m", *safe_distance_m),
+                    ("safe_seconds", *safe_seconds),
+                    ("group_alert_m", *group_alert_m),
+                ])?;
+                if walk_alert_m > sprint_alert_m {
+                    return Err("field walk_alert_m: must not exceed sprint_alert_m".into());
+                }
+                if safe_distance_m <= sprint_alert_m {
+                    return Err("field safe_distance_m: must exceed sprint_alert_m".into());
+                }
+                Ok(())
+            }
             EnemyBehavior::ClanCaster {
                 speed_mps,
                 preferred_range_m,

@@ -1,6 +1,6 @@
 use super::{
     COURTYARD_LOOK_TARGET, COURTYARD_SPOT, OutputDir, SETTLE_FRAMES, WORM_NEST_SURFACE_DISTANCE,
-    WORM_NEST_SURFACE_PITCH, capture_to, fail, place_player,
+    WORM_NEST_SURFACE_PITCH, basin_world_point, capture_to, fail, place_player,
     runner::{DriverSystems, track},
     worm_nest_surface_target,
 };
@@ -188,8 +188,8 @@ fn place_courtyard(drive: &mut Drive) {
         transform,
         &mut drive.orbit,
         AreaId::NivalisBasin,
-        COURTYARD_SPOT,
-        COURTYARD_LOOK_TARGET,
+        basin_world_point(&drive.areas, COURTYARD_SPOT),
+        basin_world_point(&drive.areas, COURTYARD_LOOK_TARGET),
         0.14,
         5.5,
     );

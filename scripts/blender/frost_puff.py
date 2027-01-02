@@ -5,41 +5,29 @@ import math
 import bmesh
 import bpy
 from asset_helpers import ico, material
+from creature_helpers import (
+    assert_grounded,
+    assert_loop_seam,
+    key_pose,
+    lerp,
+    new_action,
+    place_on_surface,
+    reset_pose,
+    scene_bounds,
+    set_shading,
+    skin,
+    skin_weighted,
+    smoothstep,
+)
 from mathutils import Euler, Matrix, Vector
 
 # Published geometry constants (Blender Z-up, -Y forward; glTF/Bevy Y-up, +Z forward).
 STANDING_HEIGHT_M = 0.65
 
 
-def _skin(obj, rig, bone):
-    group = obj.vertex_groups.new(name=bone)
-    group.add(list(range(len(obj.data.vertices))), 1.0, 'REPLACE')
-    obj.modifiers.new('FrostPuff skeleton', 'ARMATURE').object = rig
-    obj.parent = rig
-
-
-def _skin_weighted(obj, rig, vertex_weights):
-    """Assign per-vertex bone weights: list of dicts {bone_name: weight}."""
-    groups = {}
-    for v_idx, weights in enumerate(vertex_weights):
-        for bone_name, weight in weights.items():
-            if weight <= 0.0:
-                continue
-            if bone_name not in groups:
-                groups[bone_name] = obj.vertex_groups.new(name=bone_name)
-            groups[bone_name].add([v_idx], weight, 'REPLACE')
-    obj.modifiers.new('FrostPuff skeleton', 'ARMATURE').object = rig
-    obj.parent = rig
-
-
-def _set_shading(obj, smooth):
-    for poly in obj.data.polygons:
-        poly.use_smooth = smooth
-
-
 def _smooth_sphere(name, pos, scale, mat, subdivisions=3):
     obj = ico(name, pos, scale, mat, subdivisions=subdivisions)
-    _set_shading(obj, True)
+    set_shading(obj, True)
     return obj
 
 
@@ -84,7 +72,7 @@ def _crystal_tuft(name, base, tip, width, thickness, mat, sides=5, mid_frac=0.48
     bpy.context.collection.objects.link(obj)
     obj.location = p0
     obj.rotation_euler = axis.to_track_quat('Z', 'Y').to_euler()
-    _set_shading(obj, False)
+    set_shading(obj, False)
     return obj
 
 
@@ -119,7 +107,7 @@ def _gem_cabochon(name, center, radii, rot_euler, mat, sides=10, table_frac=0.58
     bpy.context.collection.objects.link(obj)
     obj.location = Vector(center)
     obj.rotation_euler = rot_euler
-    _set_shading(obj, False)
+    set_shading(obj, False)
     return obj
 
 
@@ -172,7 +160,7 @@ def _faceted_limb(name, start, end, r_start, r_end, mat, segments=7):
     bpy.context.collection.objects.link(obj)
     obj.location = p0
     obj.rotation_euler = delta.to_track_quat('Z', 'Y').to_euler()
-    _set_shading(obj, False)
+    set_shading(obj, False)
     return obj
 
 
@@ -221,37 +209,8 @@ def _smooth_curve_stroke(name, points, radius, mat, segments=8):
 
     obj = bpy.data.objects.new(name, mesh)
     bpy.context.collection.objects.link(obj)
-    _set_shading(obj, True)
+    set_shading(obj, True)
     return obj
-
-
-def _key_pose(bone, offset, rotation, frame):
-    """Key a world-space offset and rotation matrix onto a pose bone."""
-    rest = bone.bone.matrix_local.to_3x3()
-    bone.location = rest.inverted() @ offset
-    bone.rotation_mode = 'XYZ'
-    bone.rotation_euler = (rest.inverted() @ rotation @ rest).to_euler('XYZ')
-    bone.keyframe_insert('location', frame=frame, group=bone.name)
-    bone.keyframe_insert('rotation_euler', frame=frame, group=bone.name)
-
-
-def _new_action(rig, name):
-    previous = bpy.data.actions.get(name)
-    if previous is not None:
-        bpy.data.actions.remove(previous)
-    action = bpy.data.actions.new(name)
-    action.use_fake_user = True
-    rig.animation_data.action = action
-    return action
-
-
-def _smoothstep(t):
-    u = max(0.0, min(1.0, t))
-    return u * u * (3.0 - 2.0 * u)
-
-
-def _lerp(a, b, t):
-    return a + (b - a) * t
 
 
 def _build_rig():
@@ -359,22 +318,22 @@ def _build_body(rig, mats):
 
     body_obj = bpy.data.objects.new('Body', mesh)
     bpy.context.collection.objects.link(body_obj)
-    _set_shading(body_obj, False)
+    set_shading(body_obj, False)
 
     weights = []
     for v in mesh.vertices:
-        t = _smoothstep((v.co.z - 0.19) / 0.15)
+        t = smoothstep((v.co.z - 0.19) / 0.15)
         weights.append({'Pelvis': 1.0 - t, 'Torso': t})
-    _skin_weighted(body_obj, rig, weights)
+    skin_weighted(body_obj, rig, weights)
 
     # Bright pale crystal-faceted belly plate integrated cleanly on the front of the torso.
     belly = ico('Belly', (0.0, -0.092, 0.228), (0.148, 0.122, 0.148), belly_mat, subdivisions=2)
-    _set_shading(belly, False)
+    set_shading(belly, False)
     belly_weights = []
     for v in belly.data.vertices:
-        t = _smoothstep((v.co.z - 0.18) / 0.14)
+        t = smoothstep((v.co.z - 0.18) / 0.14)
         belly_weights.append({'Pelvis': 1.0 - t, 'Torso': t})
-    _skin_weighted(belly, rig, belly_weights)
+    skin_weighted(belly, rig, belly_weights)
 
 
 def _build_head(rig, mats):
@@ -419,12 +378,12 @@ def _build_head(rig, mats):
     mesh.materials.append(face_mat)
     head = bpy.data.objects.new('Head core', mesh)
     bpy.context.collection.objects.link(head)
-    _set_shading(head, True)
-    _skin(head, rig, 'Head')
+    set_shading(head, True)
+    skin(head, rig, 'Head')
 
     # Cute tiny nose sitting flush on the smooth round face (no snout bump!).
     nose = _smooth_sphere('Nose', (0.0, -0.192, 0.432), (0.014, 0.008, 0.009), feature_dark, 2)
-    _skin(nose, rig, 'Head')
+    skin(nose, rig, 'Head')
 
     # Adorable `:3` ("w"-shaped) smile curve directly below the nose!
     smile_l = _smooth_curve_stroke(
@@ -438,7 +397,7 @@ def _build_head(rig, mats):
         0.0042,
         feature_dark,
     )
-    _skin(smile_l, rig, 'Head')
+    skin(smile_l, rig, 'Head')
     smile_r = _smooth_curve_stroke(
         'Smile R',
         [
@@ -450,7 +409,7 @@ def _build_head(rig, mats):
         0.0042,
         feature_dark,
     )
-    _skin(smile_r, rig, 'Head')
+    skin(smile_r, rig, 'Head')
     # Tiny vertical stem connecting nose to the center of the `:3` smile.
     philtrum = _smooth_curve_stroke(
         'Philtrum',
@@ -458,7 +417,7 @@ def _build_head(rig, mats):
         0.0036,
         feature_dark,
     )
-    _skin(philtrum, rig, 'Head')
+    skin(philtrum, rig, 'Head')
 
     # Luminous faceted aquamarine gemstone eyes (mystical cabochon gems, not cartoon eyeballs).
     for side, suffix in ((-1, 'R'), (1, 'L')):
@@ -479,7 +438,7 @@ def _build_head(rig, mats):
             3,
         )
         bezel.rotation_euler = eye_rot
-        _skin(bezel, rig, 'Head')
+        skin(bezel, rig, 'Head')
 
         # Main cut-faceted cerulean-teal aquamarine gemstone filling ~88% of the bezel.
         gem_outer = _gem_cabochon(
@@ -491,7 +450,7 @@ def _build_head(rig, mats):
             sides=10,
             table_frac=0.66,
         )
-        _skin(gem_outer, rig, 'Head')
+        skin(gem_outer, rig, 'Head')
 
         # Radiant turquoise-cyan internal caustic core glowing through the lower-center of the gem.
         gem_core = _gem_cabochon(
@@ -503,7 +462,7 @@ def _build_head(rig, mats):
             sides=8,
             table_frac=0.62,
         )
-        _skin(gem_core, rig, 'Head')
+        skin(gem_core, rig, 'Head')
 
         # Soft bright aqua caustic gleam along the bottom crystal bevel.
         gem_gleam = _gem_cabochon(
@@ -515,7 +474,7 @@ def _build_head(rig, mats):
             sides=6,
             table_frac=0.55,
         )
-        _skin(gem_gleam, rig, 'Head')
+        skin(gem_gleam, rig, 'Head')
 
         # Crisp white faceted specular reflection on the upper-left crown of the gemstone.
         glint_big = _gem_cabochon(
@@ -527,7 +486,7 @@ def _build_head(rig, mats):
             sides=6,
             table_frac=0.55,
         )
-        _skin(glint_big, rig, 'Head')
+        skin(glint_big, rig, 'Head')
 
         # Subtle secondary pinpoint sparkle on the opposite lower-right edge.
         glint_small = _gem_cabochon(
@@ -539,29 +498,43 @@ def _build_head(rig, mats):
             sides=6,
             table_frac=0.55,
         )
-        _skin(glint_small, rig, 'Head')
+        skin(glint_small, rig, 'Head')
 
-        # Soft glowing aqua oval cheek blush directly under the outer corner of each eye.
+        # Soft glowing aqua oval cheek blush seated flush under the outer corner of each eye.
+        cheek_pos, _, _, cheek_rot = place_on_surface(
+            head,
+            (side * 0.122, -0.40, 0.410),
+            (0.0, 1.0, 0.0),
+            inset=0.004,
+            facing_axis='-Y',
+        )
         cheek = _smooth_sphere(
             f'Cheek {suffix}',
-            (side * 0.122, -0.149, 0.410),
+            cheek_pos,
             (0.028, 0.009, 0.015),
             cheek_glow,
             3,
         )
-        cheek.rotation_euler = (0.0, 0.0, side * -0.44)
-        _skin(cheek, rig, 'Head')
+        cheek.rotation_euler = cheek_rot
+        skin(cheek, rig, 'Head')
 
-        # Subtle pale ice-crystal brow fleck above each eye (tiny detail from Concept B).
+        # Subtle pale ice-crystal brow fleck seated flush above each eye (Concept B detail).
+        brow_pos, _, _, brow_rot = place_on_surface(
+            head,
+            (side * 0.072, -0.40, 0.514),
+            (0.0, 1.0, 0.0),
+            inset=0.003,
+            facing_axis='-Y',
+        )
         brow = _smooth_sphere(
             f'Brow fleck {suffix}',
-            (side * 0.072, -0.168, 0.514),
+            brow_pos,
             (0.016, 0.008, 0.012),
             crys_mid,
             2,
         )
-        brow.rotation_euler = (0.18, 0.0, side * -0.22)
-        _skin(brow, rig, 'Head')
+        brow.rotation_euler = brow_rot
+        skin(brow, rig, 'Head')
 
     # Lush necklace ruff of broad, plump crystal diamonds directly under the chin & cheeks.
     ruff_specs = [
@@ -577,7 +550,7 @@ def _build_head(rig, mats):
     ]
     for idx, (bx, by, bz, tx, ty, tz, w, th, mat) in enumerate(ruff_specs):
         shard = _crystal_tuft(f'Ruff crystal {idx}', (bx, by, bz), (tx, ty, tz), w, th, mat)
-        _skin(shard, rig, 'Head')
+        skin(shard, rig, 'Head')
 
     # Plump, tightly shingled crystal crown framing the round forehead and sides (Concept B hairdo).
     crown_specs = [
@@ -606,7 +579,7 @@ def _build_head(rig, mats):
     ]
     for idx, (bx, by, bz, tx, ty, tz, w, th, mat) in enumerate(crown_specs):
         shard = _crystal_tuft(f'Crown crystal {idx}', (bx, by, bz), (tx, ty, tz), w, th, mat)
-        _skin(shard, rig, 'Head')
+        skin(shard, rig, 'Head')
 
 
 def _build_back_crystals_and_tail(rig, mats):
@@ -639,7 +612,7 @@ def _build_back_crystals_and_tail(rig, mats):
     ]
     for idx, (bx, by, bz, tx, ty, tz, w, th, mat) in enumerate(torso_crystals):
         shard = _crystal_tuft(f'Back crystal {idx}', (bx, by, bz), (tx, ty, tz), w, th, mat)
-        _skin(shard, rig, 'Torso')
+        skin(shard, rig, 'Torso')
 
     # Lower back / rump crystal scales (skin to Pelvis).
     pelvis_crystals = [
@@ -653,7 +626,7 @@ def _build_back_crystals_and_tail(rig, mats):
     ]
     for idx, (bx, by, bz, tx, ty, tz, w, th, mat) in enumerate(pelvis_crystals):
         shard = _crystal_tuft(f'Rump crystal {idx}', (bx, by, bz), (tx, ty, tz), w, th, mat)
-        _skin(shard, rig, 'Pelvis')
+        skin(shard, rig, 'Pelvis')
 
     # Cute stubby crystal tail tuft (skin to Tail).
     tail_specs = [
@@ -666,7 +639,7 @@ def _build_back_crystals_and_tail(rig, mats):
     ]
     for idx, (bx, by, bz, tx, ty, tz, w, th, mat) in enumerate(tail_specs):
         shard = _crystal_tuft(f'Tail crystal {idx}', (bx, by, bz), (tx, ty, tz), w, th, mat)
-        _skin(shard, rig, 'Tail')
+        skin(shard, rig, 'Tail')
 
 
 def _build_limbs(rig, mats):
@@ -684,7 +657,7 @@ def _build_limbs(rig, mats):
             belly,
             segments=7,
         )
-        _skin(arm, rig, f'Arm{suffix}')
+        skin(arm, rig, f'Arm{suffix}')
 
         paw = ico(
             f'Paw {suffix}',
@@ -693,8 +666,8 @@ def _build_limbs(rig, mats):
             belly,
             subdivisions=1,
         )
-        _set_shading(paw, False)
-        _skin(paw, rig, f'Arm{suffix}')
+        set_shading(paw, False)
+        skin(paw, rig, f'Arm{suffix}')
 
         # Three tiny pale frosted front paw toes.
         for t_idx, tx in enumerate((-0.018, 0.0, 0.018)):
@@ -705,8 +678,8 @@ def _build_limbs(rig, mats):
                 paw_toe_mat,
                 subdivisions=1,
             )
-            _set_shading(toe, False)
-            _skin(toe, rig, f'Arm{suffix}')
+            set_shading(toe, False)
+            skin(toe, rig, f'Arm{suffix}')
 
         # Bold, crystal-faceted hopping hind thigh (broad gem-like planes like Concept B!).
         thigh = ico(
@@ -716,8 +689,8 @@ def _build_limbs(rig, mats):
             body,
             subdivisions=1,
         )
-        _set_shading(thigh, False)
-        _skin(thigh, rig, f'Leg{suffix}')
+        set_shading(thigh, False)
+        skin(thigh, rig, f'Leg{suffix}')
 
         # Faceted lower shin down to ankle.
         shin = _faceted_limb(
@@ -729,7 +702,7 @@ def _build_limbs(rig, mats):
             body,
             segments=7,
         )
-        _skin(shin, rig, f'Leg{suffix}')
+        skin(shin, rig, f'Leg{suffix}')
 
         # Broad faceted hopping hind foot grounded cleanly at z = 0.0.
         foot = ico(
@@ -739,8 +712,8 @@ def _build_limbs(rig, mats):
             belly,
             subdivisions=2,
         )
-        _set_shading(foot, False)
-        _skin(foot, rig, f'Foot{suffix}')
+        set_shading(foot, False)
+        skin(foot, rig, f'Foot{suffix}')
 
         # Three faceted hind toes grounded cleanly above z = 0.0.
         for t_idx, (tx, ty) in enumerate(((-0.032, -0.118), (0.0, -0.132), (0.032, -0.118))):
@@ -751,33 +724,33 @@ def _build_limbs(rig, mats):
                 paw_toe_mat,
                 subdivisions=1,
             )
-            _set_shading(toe, False)
-            _skin(toe, rig, f'Foot{suffix}')
+            set_shading(toe, False)
+            skin(toe, rig, f'Foot{suffix}')
 
 
 def _animate_idle(rig):
     """96 frames @ 60 fps = 1.60 s: gentle breathing bob, curious head tilt, tiny tail twitch."""
     frames = 96
-    _new_action(rig, 'FrostPuffIdle')
+    new_action(rig, 'FrostPuffIdle')
     for frame in range(frames + 1):
         phase = frame / frames * math.tau
         breath = math.sin(phase * 2.0)
         look = math.sin(phase)
 
-        _key_pose(rig.pose.bones['Root'], Vector((0.0, 0.0, 0.0)), Matrix.Identity(3), frame)
-        _key_pose(
+        key_pose(rig.pose.bones['Root'], Vector((0.0, 0.0, 0.0)), Matrix.Identity(3), frame)
+        key_pose(
             rig.pose.bones['Pelvis'],
             Vector((0.0, 0.0, 0.008 * breath)),
             Matrix.Rotation(0.02 * breath, 3, 'X'),
             frame,
         )
-        _key_pose(
+        key_pose(
             rig.pose.bones['Torso'],
             Vector((0.0, 0.0, 0.005 * breath)),
             Matrix.Rotation(0.03 * breath, 3, 'X'),
             frame,
         )
-        _key_pose(
+        key_pose(
             rig.pose.bones['Head'],
             Vector((0.0, 0.0, 0.0)),
             Matrix.Rotation(0.14 * look, 3, 'Z')
@@ -785,7 +758,7 @@ def _animate_idle(rig):
             @ Matrix.Rotation(-0.04 * breath, 3, 'X'),
             frame,
         )
-        _key_pose(
+        key_pose(
             rig.pose.bones['Tail'],
             Vector((0.0, 0.0, 0.0)),
             Matrix.Rotation(0.12 * math.sin(phase * 3.0), 3, 'X')
@@ -793,20 +766,20 @@ def _animate_idle(rig):
             frame,
         )
         for side, suffix in ((-1, 'R'), (1, 'L')):
-            _key_pose(
+            key_pose(
                 rig.pose.bones[f'Arm{suffix}'],
                 Vector((0.0, 0.0, 0.0)),
                 Matrix.Rotation(0.08 * breath, 3, 'X')
                 @ Matrix.Rotation(side * 0.04 * look, 3, 'Y'),
                 frame,
             )
-            _key_pose(
+            key_pose(
                 rig.pose.bones[f'Leg{suffix}'],
                 Vector((0.0, 0.0, -0.008 * breath)),
                 Matrix.Identity(3),
                 frame,
             )
-            _key_pose(
+            key_pose(
                 rig.pose.bones[f'Foot{suffix}'],
                 Vector((0.0, 0.0, 0.0)),
                 Matrix.Identity(3),
@@ -817,81 +790,81 @@ def _animate_idle(rig):
 def _animate_startle(rig):
     """24 frames @ 60 fps = 0.40 s: quick startle crouch, little pop-up hop, alert landing."""
     frames = 24
-    _new_action(rig, 'FrostPuffStartle')
+    new_action(rig, 'FrostPuffStartle')
     for frame in range(frames + 1):
         u = frame / frames
         if u < 0.25:
-            t = _smoothstep(u / 0.25)
-            z_off = _lerp(0.0, -0.035, t)
-            pitch = _lerp(0.0, 0.14, t)
-            head_pitch = _lerp(0.0, -0.18, t)
-            arm_splay = _lerp(0.0, 0.22, t)
-            leg_ext = _lerp(0.0, -0.12, t)
-            tail_up = _lerp(0.0, 0.25, t)
+            t = smoothstep(u / 0.25)
+            z_off = lerp(0.0, -0.035, t)
+            pitch = lerp(0.0, 0.14, t)
+            head_pitch = lerp(0.0, -0.18, t)
+            arm_splay = lerp(0.0, 0.22, t)
+            leg_ext = lerp(0.0, -0.12, t)
+            tail_up = lerp(0.0, 0.25, t)
         elif u < 0.65:
             t = (u - 0.25) / 0.40
             arc = math.sin(t * math.pi)
             z_off = -0.035 * (1.0 - t) + 0.17 * arc
-            pitch = _lerp(0.14, -0.10, arc)
+            pitch = lerp(0.14, -0.10, arc)
             head_pitch = -0.22 * arc
             arm_splay = 0.22 + 0.42 * arc
             leg_ext = 0.48 * arc
             tail_up = 0.45 * arc
         else:
-            t = _smoothstep((u - 0.65) / 0.35)
+            t = smoothstep((u - 0.65) / 0.35)
             z_off = -0.025 * math.sin(t * math.pi)
-            pitch = _lerp(-0.04, 0.06, t)
-            head_pitch = _lerp(-0.12, -0.06, t)
-            arm_splay = _lerp(0.20, 0.08, t)
-            leg_ext = _lerp(0.08, 0.0, t)
-            tail_up = _lerp(0.22, 0.10, t)
+            pitch = lerp(-0.04, 0.06, t)
+            head_pitch = lerp(-0.12, -0.06, t)
+            arm_splay = lerp(0.20, 0.08, t)
+            leg_ext = lerp(0.08, 0.0, t)
+            tail_up = lerp(0.22, 0.10, t)
 
-        _key_pose(
+        key_pose(
             rig.pose.bones['Root'],
             Vector((0.0, 0.0, max(0.0, z_off))),
             Matrix.Identity(3),
             frame,
         )
         crouch_z = min(0.0, z_off)
-        _key_pose(
+        key_pose(
             rig.pose.bones['Pelvis'],
             Vector((0.0, 0.0, crouch_z)),
             Matrix.Rotation(pitch, 3, 'X'),
             frame,
         )
-        _key_pose(
+        key_pose(
             rig.pose.bones['Torso'],
             Vector((0.0, 0.0, 0.0)),
             Matrix.Rotation(pitch * 0.5, 3, 'X'),
             frame,
         )
-        _key_pose(
+        key_pose(
             rig.pose.bones['Head'],
             Vector((0.0, 0.0, 0.0)),
             Matrix.Rotation(head_pitch, 3, 'X'),
             frame,
         )
-        _key_pose(
+        key_pose(
             rig.pose.bones['Tail'],
             Vector((0.0, 0.0, 0.0)),
             Matrix.Rotation(tail_up, 3, 'X'),
             frame,
         )
         for side, suffix in ((-1, 'R'), (1, 'L')):
-            _key_pose(
+            key_pose(
                 rig.pose.bones[f'Arm{suffix}'],
                 Vector((0.0, 0.0, 0.0)),
                 Matrix.Rotation(-arm_splay * 0.6, 3, 'X')
                 @ Matrix.Rotation(side * arm_splay, 3, 'Y'),
                 frame,
             )
-            _key_pose(
+            key_pose(
                 rig.pose.bones[f'Leg{suffix}'],
                 Vector((0.0, 0.0, -crouch_z)),
                 Matrix.Rotation(-leg_ext, 3, 'X'),
                 frame,
             )
-            _key_pose(
+            key_pose(
                 rig.pose.bones[f'Foot{suffix}'],
                 Vector((0.0, 0.0, 0.0)),
                 Matrix.Rotation(-leg_ext * 0.55, 3, 'X'),
@@ -902,7 +875,7 @@ def _animate_startle(rig):
 def _animate_hop(rig):
     """30 frames @ 60 fps = 0.50 s: energetic bounding hop cycle matching Concept B's flee pose."""
     frames = 30
-    _new_action(rig, 'FrostPuffHop')
+    new_action(rig, 'FrostPuffHop')
     for frame in range(frames + 1):
         u = frame / frames
         air = math.sin(u * math.pi)
@@ -910,57 +883,57 @@ def _animate_hop(rig):
 
         root_z = 0.24 * (air**1.15)
         crouch_z = -0.042 * (1.0 - air)
-        body_pitch = _lerp(0.20, 0.52, air) - 0.10 * stretch
+        body_pitch = lerp(0.20, 0.52, air) - 0.10 * stretch
         head_pitch = -body_pitch * 0.55
-        leg_kick = _lerp(-0.22, 0.82, air) - 0.14 * stretch
-        foot_point = _lerp(0.18, 0.52, air)
-        arm_reach = _lerp(-0.15, -0.68, air)
+        leg_kick = lerp(-0.22, 0.82, air) - 0.14 * stretch
+        foot_point = lerp(0.18, 0.52, air)
+        arm_reach = lerp(-0.15, -0.68, air)
         tail_bob = 0.28 * air - 0.16 * stretch
 
-        _key_pose(
+        key_pose(
             rig.pose.bones['Root'],
             Vector((0.0, 0.0, root_z)),
             Matrix.Identity(3),
             frame,
         )
-        _key_pose(
+        key_pose(
             rig.pose.bones['Pelvis'],
             Vector((0.0, 0.0, crouch_z)),
             Matrix.Rotation(body_pitch, 3, 'X'),
             frame,
         )
-        _key_pose(
+        key_pose(
             rig.pose.bones['Torso'],
             Vector((0.0, 0.0, 0.0)),
             Matrix.Rotation(0.10 * air, 3, 'X'),
             frame,
         )
-        _key_pose(
+        key_pose(
             rig.pose.bones['Head'],
             Vector((0.0, 0.0, 0.0)),
             Matrix.Rotation(head_pitch, 3, 'X'),
             frame,
         )
-        _key_pose(
+        key_pose(
             rig.pose.bones['Tail'],
             Vector((0.0, 0.0, 0.0)),
             Matrix.Rotation(tail_bob, 3, 'X'),
             frame,
         )
         for side, suffix in ((-1, 'R'), (1, 'L')):
-            _key_pose(
+            key_pose(
                 rig.pose.bones[f'Arm{suffix}'],
                 Vector((0.0, 0.0, 0.0)),
                 Matrix.Rotation(arm_reach, 3, 'X') @ Matrix.Rotation(side * 0.18 * air, 3, 'Y'),
                 frame,
             )
-            _key_pose(
+            key_pose(
                 rig.pose.bones[f'Leg{suffix}'],
                 Vector((0.0, 0.0, -crouch_z)),
                 Matrix.Rotation(-leg_kick, 3, 'X'),
                 frame,
             )
-            _key_pose(
+            key_pose(
                 rig.pose.bones[f'Foot{suffix}'],
                 Vector((0.0, 0.0, 0.0)),
                 Matrix.Rotation(-foot_point, 3, 'X'),
@@ -971,57 +944,57 @@ def _animate_hop(rig):
 def _animate_death(rig):
     """36 frames @ 60 fps = 0.60 s: gentle flop onto its side, resting cleanly on z >= 0."""
     frames = 36
-    _new_action(rig, 'FrostPuffDeath')
+    new_action(rig, 'FrostPuffDeath')
     for frame in range(frames + 1):
-        u = _smoothstep(frame / frames)
+        u = smoothstep(frame / frames)
         roll = 1.48 * u
         root_z = 0.06 * math.sin(u * math.pi) + 0.22 * u
         pelvis_z = -0.02 * u
 
-        _key_pose(
+        key_pose(
             rig.pose.bones['Root'],
             Vector((0.0, 0.0, root_z)),
             Matrix.Rotation(roll, 3, 'Y') @ Matrix.Rotation(0.18 * u, 3, 'Z'),
             frame,
         )
-        _key_pose(
+        key_pose(
             rig.pose.bones['Pelvis'],
             Vector((0.0, 0.0, pelvis_z)),
             Matrix.Rotation(0.10 * u, 3, 'X'),
             frame,
         )
-        _key_pose(
+        key_pose(
             rig.pose.bones['Torso'],
             Vector((0.0, 0.0, 0.0)),
             Matrix.Rotation(0.08 * u, 3, 'X'),
             frame,
         )
-        _key_pose(
+        key_pose(
             rig.pose.bones['Head'],
             Vector((0.0, 0.0, 0.0)),
             Matrix.Rotation(0.18 * u, 3, 'X'),
             frame,
         )
-        _key_pose(
+        key_pose(
             rig.pose.bones['Tail'],
             Vector((0.0, 0.0, 0.0)),
             Matrix.Rotation(-0.20 * u, 3, 'X'),
             frame,
         )
         for side, suffix in ((-1, 'R'), (1, 'L')):
-            _key_pose(
+            key_pose(
                 rig.pose.bones[f'Arm{suffix}'],
                 Vector((0.0, 0.0, 0.0)),
                 Matrix.Rotation(0.32 * u, 3, 'X') @ Matrix.Rotation(side * 0.20 * u, 3, 'Y'),
                 frame,
             )
-            _key_pose(
+            key_pose(
                 rig.pose.bones[f'Leg{suffix}'],
                 Vector((0.0, 0.0, 0.0)),
                 Matrix.Rotation(0.35 * u, 3, 'X'),
                 frame,
             )
-            _key_pose(
+            key_pose(
                 rig.pose.bones[f'Foot{suffix}'],
                 Vector((0.0, 0.0, 0.0)),
                 Matrix.Rotation(0.25 * u, 3, 'X'),
@@ -1029,43 +1002,13 @@ def _animate_death(rig):
             )
 
 
-def _scene_bounds(rig, action_name, frame):
-    rig.animation_data.action = bpy.data.actions[action_name]
-    bpy.context.scene.frame_set(frame)
-    depsgraph = bpy.context.evaluated_depsgraph_get()
-    mins = Vector((math.inf, math.inf, math.inf))
-    maxs = Vector((-math.inf, -math.inf, -math.inf))
-    for obj in bpy.context.scene.objects:
-        if obj.type != 'MESH':
-            continue
-        eval_obj = obj.evaluated_get(depsgraph)
-        mesh = eval_obj.to_mesh()
-        world = eval_obj.matrix_world
-        for v in mesh.vertices:
-            p = world @ v.co
-            mins.x = min(mins.x, p.x)
-            mins.y = min(mins.y, p.y)
-            mins.z = min(mins.z, p.z)
-            maxs.x = max(maxs.x, p.x)
-            maxs.y = max(maxs.y, p.y)
-            maxs.z = max(maxs.z, p.z)
-        eval_obj.to_mesh_clear()
-    return mins, maxs
-
-
 def _assert_contract(rig):
-    idle_min, idle_max = _scene_bounds(rig, 'FrostPuffIdle', 0)
-    if idle_min.z < -0.02 or idle_min.z > 0.03:
-        raise RuntimeError(f'FrostPuffIdle feet not grounded near z=0: min_z={idle_min.z:.3f}')
-
+    idle_min, idle_max = assert_grounded(rig, 'FrostPuffIdle', 0, target_z=0.0, tolerance=0.025)
     for action_name, end_frame in (('FrostPuffIdle', 96), ('FrostPuffHop', 30)):
-        min0, max0 = _scene_bounds(rig, action_name, 0)
-        min1, max1 = _scene_bounds(rig, action_name, end_frame)
-        if (min0 - min1).length > 1e-4 or (max0 - max1).length > 1e-4:
-            raise RuntimeError(f'{action_name} loop seam mismatch between frame 0 and {end_frame}')
+        assert_loop_seam(rig, action_name, end_frame)
 
-    hop_min, hop_max = _scene_bounds(rig, 'FrostPuffHop', 15)
-    death_min, death_max = _scene_bounds(rig, 'FrostPuffDeath', 36)
+    hop_min, hop_max = scene_bounds(rig, 'FrostPuffHop', 15)
+    death_min, death_max = scene_bounds(rig, 'FrostPuffDeath', 36)
     print(
         f'FrostPuff bounds — idle: ({idle_min.x:.2f}..{idle_max.x:.2f}, '
         f'{idle_min.y:.2f}..{idle_max.y:.2f}, {idle_min.z:.2f}..{idle_max.z:.2f}); '
@@ -1140,8 +1083,4 @@ def build():
     _animate_death(rig)
     _assert_contract(rig)
 
-    rig.animation_data.action = None
-    bpy.context.scene.frame_set(0)
-    for bone in rig.pose.bones:
-        bone.matrix_basis = Matrix.Identity(4)
-    bpy.context.view_layer.update()
+    reset_pose(rig)

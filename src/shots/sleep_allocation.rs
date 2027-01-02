@@ -6,7 +6,7 @@
 //! without hover can be inspected on desktop.
 
 use super::{
-    OutputDir, SETTLE_FRAMES, capture_to, place_player,
+    OutputDir, SETTLE_FRAMES, basin_world_point, capture_to, place_player,
     runner::{DriverSystems, track},
     tent_bed_anchor,
 };
@@ -358,7 +358,7 @@ fn approach_tent_bed(drive: &mut Drive) {
         &mut transform,
         &mut drive.orbit,
         AreaId::NivalisBasin,
-        TENT_BED_APPROACH,
+        basin_world_point(&drive.areas, TENT_BED_APPROACH),
         tent_bed_anchor(&drive.areas),
         0.2,
         2.5,

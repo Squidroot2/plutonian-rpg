@@ -7,7 +7,7 @@
 //!
 //! The swatch review stages its own people the same way.
 use super::{
-    OutputDir, capture_to, fail, place_player,
+    OutputDir, basin_world_point, capture_to, fail, place_player,
     runner::{DriverSystems, track},
     swatches,
 };
@@ -219,6 +219,7 @@ struct RosterShotDrive<'w, 's> {
     pending: Query<'w, 's, (), With<PendingScene>>,
     out_dir: Res<'w, OutputDir>,
     npcs: Res<'w, Npcs>,
+    areas: Res<'w, crate::content::Areas>,
     items: Res<'w, Items>,
     assets: Res<'w, GameAssets>,
     models: Res<'w, Assets<Gltf>>,
@@ -425,7 +426,9 @@ fn spawn_stand_in(
 /// Move the camera to one shot's stage and reveal only its subjects.
 fn show(drive: &mut RosterShotDrive, roster: &Roster, index: usize) {
     let shot = &roster.shots[index];
-    let (spot, target) = shot.light.stage();
+    let (local_spot, local_target) = shot.light.stage();
+    let spot = basin_world_point(&drive.areas, local_spot);
+    let target = basin_world_point(&drive.areas, local_target);
     let filter = SpatialQueryFilter::from_excluded_entities([drive.player.0]);
     let (_, player, dodge, transform) = &mut *drive.player;
     place_player(

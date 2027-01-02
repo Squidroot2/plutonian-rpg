@@ -1,13 +1,13 @@
 //! Thrown bomb captures in dim light: readable arcing flight, detonation bursts,
 //! and equipped consumable HUD icons for both Methane Bomb and Frost Bomb.
 use super::{
-    OutputDir, SETTLE_FRAMES, capture_to, place_player,
+    OutputDir, SETTLE_FRAMES, basin_world_point, capture_to, place_player,
     runner::{DriverSystems, track},
 };
 use crate::{
     camera::Orbit,
     consumables::{BombBurst, ThrownBomb},
-    content::Items,
+    content::{Areas, Items},
     dialogue::Dialogue,
     inventory::{EquippedConsumable, Inventory, ItemKind, SelectConsumable},
     player::{Dodge, Player},
@@ -95,6 +95,7 @@ fn drive_input(
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut orbit: ResMut<Orbit>,
     items: Res<Items>,
+    areas: Res<Areas>,
     dialogue: Res<Dialogue>,
     spatial: SpatialQuery,
     mut player: Single<(
@@ -129,6 +130,8 @@ fn drive_input(
     let subject = &SUBJECTS[index];
     match phase {
         Phase::Stage => {
+            let spot = basin_world_point(&areas, UNLIT_SPOT);
+            let look_target = basin_world_point(&areas, UNLIT_LOOK_TARGET);
             place_player(
                 &spatial,
                 &SpatialQueryFilter::from_excluded_entities([*entity]),
@@ -137,8 +140,8 @@ fn drive_input(
                 transform,
                 &mut orbit,
                 AreaId::NivalisBasin,
-                UNLIT_SPOT,
-                UNLIT_LOOK_TARGET,
+                spot,
+                look_target,
                 THROW_PITCH,
                 CAMERA_DISTANCE_M,
             );

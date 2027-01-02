@@ -12,6 +12,7 @@ use crate::{
     crossing::village::Homebound,
     dialogue::{Dialogue, Screen},
     enemy::{self, GroundMovement, MeleePhase, MeleePursuit},
+    frost_puff::FrostPuffBehavior,
     npc_flight::FleeState,
     npc_route::NpcRoute,
     player::Player,
@@ -402,6 +403,7 @@ fn classify_levels(
             Option<&NpcRoute>,
             Option<&FleeState>,
             Option<&MeleePursuit>,
+            Option<&FrostPuffBehavior>,
             Option<&GroundMovement>,
             Has<Homebound>,
         ),
@@ -415,7 +417,8 @@ fn classify_levels(
         _ => None,
     };
 
-    for (entity, transform, mut relevance, route, flee, pursuit, movement, homebound) in &mut actors
+    for (entity, transform, mut relevance, route, flee, pursuit, puff, movement, homebound) in
+        &mut actors
     {
         let position = transform.translation;
         let demand = if policy.force_active
@@ -423,6 +426,7 @@ fn classify_levels(
             || dialogue_speaker == Some(entity)
             || homebound
             || flee.is_some_and(|state| !state.can_talk())
+            || puff.is_some_and(FrostPuffBehavior::is_active)
             || pursuit.is_some_and(|state| {
                 state.phase != MeleePhase::Waiting
                     || state.is_displaced(position)
@@ -430,7 +434,9 @@ fn classify_levels(
             }) {
             SimulationLevel::Active
         } else {
-            let sight_range = pursuit.map_or(0.0, MeleePursuit::sight_range);
+            let sight_range = pursuit
+                .map_or(0.0, MeleePursuit::sight_range)
+                .max(puff.map_or(0.0, FrostPuffBehavior::alert_range));
             let proximity = player_pos.map_or(SimulationLevel::Active, |pos| {
                 distance_demand(relevance.level, position.distance(pos), sight_range)
             });

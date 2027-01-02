@@ -6,7 +6,7 @@
 //! and every capture waits for the camera to finish easing.
 
 use super::{
-    NEMI_APPROACH_SPOT, OutputDir, capture_to, fail, place_player,
+    NEMI_APPROACH_SPOT, OutputDir, basin_world_point, capture_to, fail, place_player,
     runner::{DriverSystems, track},
 };
 use crate::world::WorldSite;
@@ -275,7 +275,7 @@ fn advance(
 }
 
 fn visit(drive: &mut Drive, npc: NpcId) -> Result<(), String> {
-    let (probe, target, yaw_offset) = match npc {
+    let (local_probe, target, yaw_offset) = match npc {
         // Off the line to Nemi, so the player does not stand between them and the camera.
         NpcId::Nemi => (
             NEMI_APPROACH_SPOT,
@@ -291,6 +291,7 @@ fn visit(drive: &mut Drive, npc: NpcId) -> Result<(), String> {
         }
         other => return Err(format!("no approach spot for {other:?}")),
     };
+    let probe = basin_world_point(&drive.areas, local_probe);
     let filter = SpatialQueryFilter::from_excluded_entities([drive.player.0]);
     let (_, player, dodge, transform) = &mut *drive.player;
     place_player(

@@ -11,6 +11,11 @@ use crate::{
 use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
 use bevy::prelude::*;
 
+/// Resolves one Basin-local authored point into world space.
+pub(super) fn basin_world_point(areas: &Areas, local: Vec3) -> Vec3 {
+    crate::content::world_point(areas, AreaId::NivalisBasin, local)
+}
+
 /// The starting tent bed's interaction point, for framing shots of it.
 pub(super) fn tent_bed_anchor(areas: &plutonian_game::content::Areas) -> Vec3 {
     let bed = areas

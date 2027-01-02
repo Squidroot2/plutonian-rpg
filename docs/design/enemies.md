@@ -30,6 +30,11 @@ through movement, durability, and attack telegraphs:
   While the player stays in its chamber, it keeps pursuing through brief breaks in sight.
   When the chamber empties or pursuit ends, it routes around obstacles in its flight space back to its ceiling hold;
   if killed mid-air or roosting, its corpse settles onto reachable ground.
+- **Frost puff:** small, skittish, non-hostile crystal-tufted wildlife that never attacks back.
+  Walking allows a closer look before it startles with a quick pop-up hop and alerts nearby packmates,
+  while running, sprinting, or taking a hit sends it bounding away across walkable slopes.
+  Once safely out of range, it pauses to peek back before hopping home along the navigation mesh;
+  players who hunt one down can loot a frost crystal from its corpse.
 
 Exact health, XP, loot, speeds, ranges, and timings live in `data/enemies/catalog.enemy.ron`.
 Hostile Uumma-wielding Plutonian archetypes — **Clan Casters** and **Clan Hunters** —
@@ -73,6 +78,9 @@ Encounter layouts live in `data/world/catalog.placement.ron` and reinforce each 
 
 - **Nivalis Basin and trail:** ice worms shelter toward the escarpments so the marked waystone road stays safe,
   while a dense pack behind a western ridge guards a high-risk scout cache.
+  Small clusters of Frost puffs graze along the northeast ridge climb toward the high crystal cavern —
+  in the lower gorge bend, around the midway frost-crystal pocket, and along the ridge overlook balcony —
+  scattering off the slope as the player ascends.
 - **Old Relay:** spreads roaches, worms, and two Hushcaps
   across the concourse, lower generator vault, west ice breach, and archive conduit.
 - **Hushcap Caverns:** pairs rooted Hushcaps with worms and roaches across three chambers

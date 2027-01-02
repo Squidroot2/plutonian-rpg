@@ -1,5 +1,5 @@
 use super::{
-    OutputDir, SETTLE_FRAMES, capture_to, place_player,
+    OutputDir, SETTLE_FRAMES, basin_world_point, capture_to, place_player,
     runner::{DriverSystems, track},
 };
 use crate::{
@@ -51,6 +51,7 @@ struct PowerCavernShotDrive<'w, 's> {
     step: ResMut<'w, Step>,
     keys: ResMut<'w, ButtonInput<KeyCode>>,
     orbit: ResMut<'w, crate::camera::Orbit>,
+    areas: Res<'w, crate::content::Areas>,
     spatial: SpatialQuery<'w, 's>,
     captures: Query<'w, 's, (), With<Screenshot>>,
     out_dir: Res<'w, OutputDir>,
@@ -109,7 +110,9 @@ fn drive(mut drive: PowerCavernShotDrive) {
 }
 
 fn place_shot(drive: &mut PowerCavernShotDrive, filter: &SpatialQueryFilter, index: usize) {
-    let (_, spot, target, pitch, distance) = SHOTS[index];
+    let (_, local_spot, local_target, pitch, distance) = SHOTS[index];
+    let spot = basin_world_point(&drive.areas, local_spot);
+    let target = basin_world_point(&drive.areas, local_target);
     let (_, player, dodge, transform) = &mut *drive.player;
     place_player(
         &drive.spatial,

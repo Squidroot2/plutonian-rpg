@@ -21,7 +21,9 @@ pub(crate) use plutonian_game::{
     cave, charger_roach, controls, player_menu, spitter_roach, terrain,
 };
 #[cfg(test)]
-pub(crate) use plutonian_game::{centiworm, food, gullet_moth, hushcap, order, roach, sawjaw};
+pub(crate) use plutonian_game::{
+    centiworm, food, frost_puff, gullet_moth, hushcap, order, roach, sawjaw,
+};
 #[cfg(any(test, feature = "headless", feature = "smoke"))]
 mod campaign_sites;
 /// Desktop automation shared by the smoke scenarios and screenshot drivers.

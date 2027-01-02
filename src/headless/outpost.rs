@@ -751,6 +751,107 @@ fn check_worm_sites<const N: usize>(
 }
 
 #[test]
+fn shipped_ridge_frost_puffs_are_grounded_and_flee_along_the_climb() {
+    use crate::frost_puff::{FrostPuff, FrostPuffBehavior, FrostPuffPhase, GROUND_OFFSET};
+
+    let mut app = playing_game();
+    const SITES: [&str; 7] = [
+        "ridge_gorge_frost_puff_1",
+        "ridge_gorge_frost_puff_2",
+        "ridge_pocket_frost_puff_1",
+        "ridge_pocket_frost_puff_2",
+        "ridge_pocket_frost_puff_3",
+        "ridge_overlook_frost_puff_1",
+        "ridge_overlook_frost_puff_2",
+    ];
+    app.world_mut()
+        .run_system_once_with(check_frost_puff_sites, SITES)
+        .expect("shipped Frost Puff sites must be ready to probe");
+
+    // Approach the first lower-gorge Frost Puff from down-trail and verify it
+    // startles and bounds away along the walkable ridge slope.
+    let (puff_entity, start_pos) = {
+        let world = app.world_mut();
+        let mut query = world
+            .query_filtered::<(Entity, &Transform, &crate::save::EncounterId), With<FrostPuff>>();
+        query
+            .iter(world)
+            .find(|(_, _, id)| id.key().as_str() == "ridge_gorge_frost_puff_1")
+            .map(|(entity, pose, _)| (entity, pose.translation))
+            .expect("ridge_gorge_frost_puff_1 must spawn")
+    };
+    place_player(&mut app, Vec3::new(66.5, start_pos.y + 0.5, -75.5));
+    for _ in 0..70 {
+        app.update();
+    }
+    let phase = app
+        .world()
+        .get::<FrostPuffBehavior>(puff_entity)
+        .expect("FrostPuffBehavior")
+        .phase;
+    let end_pos = app
+        .world()
+        .get::<Transform>(puff_entity)
+        .expect("Transform")
+        .translation;
+    assert!(
+        matches!(phase, FrostPuffPhase::Fleeing { .. }),
+        "approaching a ridge Frost Puff should send it fleeing, got {phase:?}"
+    );
+    assert!(
+        end_pos.xz().distance(start_pos.xz()) > 2.0,
+        "fleeing Frost Puff should bound along the ridge slope (start={start_pos:?}, end={end_pos:?})"
+    );
+    assert!(
+        (end_pos.y - start_pos.y).abs() < 4.0 && end_pos.y > -1.0,
+        "fleeing Frost Puff must stay grounded on the ridge slope (start={start_pos:?}, end={end_pos:?})"
+    );
+
+    fn check_frost_puff_sites<const N: usize>(
+        In(sites): In<[&'static str; N]>,
+        puffs: Query<(Entity, &Transform, &Collider, &crate::save::EncounterId), With<FrostPuff>>,
+        spatial: SpatialQuery,
+    ) {
+        for key in sites {
+            let (entity, pose, body, _) = puffs
+                .iter()
+                .find(|(_, _, _, id)| id.key().as_str() == key)
+                .unwrap_or_else(|| panic!("missing shipped Frost Puff {key}"));
+            let origin = pose.translation + Vec3::Y;
+            let support = spatial
+                .cast_ray(
+                    origin,
+                    Dir3::NEG_Y,
+                    2.0,
+                    true,
+                    &SpatialQueryFilter::from_excluded_entities([entity]),
+                )
+                .unwrap_or_else(|| {
+                    panic!("{key} at {:?} must have floor support", pose.translation)
+                });
+            assert!(
+                (support.distance - 1.0 - GROUND_OFFSET).abs() < 0.03,
+                "{key} at {:?} is not grounded (support.distance={:.3})",
+                pose.translation,
+                support.distance
+            );
+            assert!(
+                spatial
+                    .shape_intersections(
+                        body,
+                        pose.translation,
+                        pose.rotation,
+                        &SpatialQueryFilter::from_excluded_entities([entity, support.entity]),
+                    )
+                    .is_empty(),
+                "{key} at {:?} overlaps an obstacle",
+                pose.translation
+            );
+        }
+    }
+}
+
+#[test]
 fn watch_training_ground_approach_and_bypasses_are_walkable_without_jumping() {
     use bevy::input::ButtonState::{Pressed, Released};
 
