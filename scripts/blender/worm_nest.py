@@ -220,7 +220,8 @@ def _descent_burrow(shelf, inv, down, materials, rng):
         for seg in range(segments):
             angle = math.tau * seg / segments
             # Keep the east lip (+X, angle ~ 0) low and tucked deterministically away
-            # from SURFACE_RETURN_LEDGE (-123.2, -81.5) so RNG shifts never block approach.
+            # from the `worm_nest_exit` landing (-123.2, -81.5) in catalog.area.ron
+            # so RNG shifts never block approach.
             east_open = max(0.0, math.cos(angle))
             if ring_idx in (1, 2):
                 rim_scale = 1.0 - 0.84 * (east_open**1.4)

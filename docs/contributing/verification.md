@@ -318,13 +318,16 @@ A still pointer over a row must not take focus back.
 
 ## Documentation screenshots and recognition review
 
-`plutonian-shots` captures scripted 1280×800 documentation and review screenshots using isolated save/config directories.
-Run `--help` for all suite flags (`--map`, `--cast`, `--bombs`, `--crafting`, `--creation`, `--sleep-allocation`, `--orbit`, `--dialogue`, `--settings`, `--worm-nest`, `--inn-cellar`, `--clara-abbey`, `--trapper-ridge`, `--relay`, `--power-cavern`, `--quest-hud`, `--roster`, `--outfits`, `--swatches`) and repeatable `--view` syntax:
+`plutonian-shots` captures scripted 1280×800 documentation and review screenshots using isolated save and config directories.
+Both argument parsing and `--help` are generated from the single descriptor catalog in [`src/shots/catalog.rs`](../../src/shots/catalog.rs).
+Run `--help` for the current suite flags and `--view` grammar:
 
 ```sh
 cargo run --locked --bin plutonian-shots --features smoke -- --help
 cargo run --locked --bin plutonian-shots --features smoke -- --out docs/images
 ```
+
+Always pass a fresh temporary directory to `--out` when verifying locally so tracked images under `docs/images/` stay unchanged.
 
 ### Outward Power review
 
@@ -339,14 +342,39 @@ Check that each reads clearly against the dark and that no two could be confused
 
 ### Arbitrary views
 
-`--view` captures one Nivalis Basin spot per flag, from a new game unless `--save` names a fixture.
-A view takes `file`, `spot`, and one of `look` or `bearing`, plus optional `pitch`, `distance`, `probe_y`, `settle`,
-and `player=<shown|hidden>`.
-`hidden` removes the player and everything they wear or carry from that view only,
-so a `look` target behind them is unobstructed.
+`--view` captures one Nivalis Basin spot per repeatable flag, in flag order.
+Each spec is `;`-separated `key=value` fields:
 
-`--save` takes a JSON fixture in the format of `plutonian-save inspect --json`, applies it to every view in the run,
-and never modifies it.
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `file=<name.png>` | Yes | Plain output file name (no path separators or colons; unique within the run). |
+| `spot=<x,z>` | Yes | Player placement coordinates in metres. |
+| `look=<x,z>` | One of `look` or `bearing` | Target point in metres. |
+| `bearing=<degrees>` | One of `look` or `bearing` | Compass direction (`0` looks north, `90` east). |
+| `pitch=<degrees>` | No | Camera pitch, non-negative (default `6`). |
+| `distance=<metres>` | No | Camera distance, positive (default `7.5`). |
+| `settle=<seconds>` | No | Non-negative settle time before capture (default is `SETTLE_FRAMES` manual frames). |
+| `probe_y=<metres>` | No | Elevation where the downward ground probe starts (default `3.0`; lower inside roofed interiors, higher on elevated ledges). |
+| `player=<shown\|hidden>` | No | `shown` (default) or `hidden`, which hides the player and everything worn or carried for that view only. |
+| `orbit_yaw=<degrees>` | No | Extra yaw offset added to the camera's yaw after placement. |
+| `lantern=<on\|off>` | No | Carries the restored lantern, lit (`on`) or unlit (`off`). |
+| `equip=<item-id,...>` | No | Comma-separated item catalog IDs; replaces equipment with the weapon holstered. |
+| `measure_frames=<frames>` | No | Whole number (default `0`). Values above `0` uncap present mode, enable continuous updates, and print frame-time statistics before the capture. |
+| `clear_enemies=<true\|false\|1\|0>` | No | Default `false`; despawns every enemy when placing that view. |
+
+When `measure_frames` is above `0`, the driver prints one summary line per measured view before saving its PNG:
+
+```text
+FRAME_TIME <file> count=<n> mean=<ms>ms (<fps> fps) p50=<ms>ms p95=<ms>ms p99=<ms>ms
+```
+
+**Save isolation.**
+By default, `--view` starts a new game.
+`--save <fixture.json>` takes a JSON fixture in the format of `plutonian-save inspect --json`,
+stages a disposable copy in the run's isolated save directory,
+loads it once from the title screen,
+and applies it to every view in the run.
+The source fixture is never modified.
 Export a bed save (or copy one from `golden-saves/`), edit it, and capture from it.
 For example, to view a repaired waystone,
 change `"waystones": {}` in the export to `"waystones": {"waystone_west_bend": "Lit"}`:
@@ -357,6 +385,40 @@ $EDITOR /tmp/bed.json
 cargo run --locked --bin plutonian-shots --features smoke -- --save /tmp/bed.json \
   --view "file=waystone.png;spot=-101,295;look=-101,299.7;player=hidden" --out /tmp/plutonian-views
 ```
+
+### Adding an ordinary screenshot suite
+
+An ordinary suite needs only three edits — neither [`src/shots/runner.rs`](../../src/shots/runner.rs) nor [`src/shots/startup.rs`](../../src/shots/startup.rs) lists ordinary suites:
+
+1. Declare the module in [`src/shots/mod.rs`](../../src/shots/mod.rs).
+2. Implement the driver in its own file with a private `#[derive(Resource, Debug)] enum Step` (or wrapper struct),
+   an `install(app: &mut App)` function that calls `runner::track(app, initial_step)` exactly once,
+   and systems registered in the matching `DriverSystems` set.
+   The runner asserts that `track` (or `track_existing`) was called once so every run has a single watchdog that reports the suite flag, `GameState`, `Startup`, and the driver's real step on timeout.
+3. Add one entry to `NAMED` in [`src/shots/catalog.rs`](../../src/shots/catalog.rs) with its unique flag, installer, help description, and `Launch` policy.
+
+See [`src/shots/power_cavern.rs`](../../src/shots/power_cavern.rs) for a small `Playing`-only driver and [`src/shots/documentation.rs`](../../src/shots/documentation.rs) for the default tour.
+
+**Schedule choices.**
+`runner::configure_driver_sets` provides four `DriverSystems` sets:
+
+- `DriverSystems::PlayingInput` (`PreUpdate`, gated on `in_state(GameState::Playing)` and `startup::play_reached`):
+  use for ordinary world tours that only advance while actively playing, such as `power_cavern` and `documentation`.
+- `DriverSystems::AnyStateInput` (`PreUpdate`, gated only on `startup::play_reached`):
+  use for drivers whose menus leave `GameState::Playing` (for example opening a crafting station or cooking pot in [`src/shots/crafting.rs`](../../src/shots/crafting.rs)),
+  so the driver keeps running across state transitions.
+- `DriverSystems::PlayingInput` + `DriverSystems::PlayingCapture` (`PostUpdate`, gated on `in_state(GameState::Playing)` and `startup::play_reached`):
+  split input injection from capture checks when a timed effect must be observed in the same frame after simulation updates,
+  as in [`src/shots/cast.rs`](../../src/shots/cast.rs) and [`src/shots/bombs.rs`](../../src/shots/bombs.rs).
+- `DriverSystems::TitleInput` (`PreUpdate`, gated on `in_state(GameState::Title)`):
+  use for suites that run from the title screen without loading the world, such as [`src/shots/settings.rs`](../../src/shots/settings.rs) with `Entry::SettingsOnly`.
+
+**Panel resizing vs window resizing.**
+Fixed-size captures lock the OS window to 1280×800 (`Launch::NORMAL`).
+When a suite only needs to verify a compact layout of one menu panel (such as `--settings`),
+it keeps the 1280×800 window and resizes the panel node with `CompactCapture::resize_node`.
+Only suites that test how the entire screen responds to different window shapes (such as `--creation`)
+opt into `Launch { resizable_window: true, .. }` so the window's resize constraints are relaxed.
 
 ### Recognition review
 

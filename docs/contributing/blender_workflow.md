@@ -146,9 +146,36 @@ Use `plutonian-art-preview` to capture equipment, actor poses, rack mounts, grou
 cargo run --locked -p plutonian-art-preview -- docs/contributing/previews/musket.ron drawn
 ```
 
-The command opens a window, writes `plutonian-art-<shot>.png` to the system temp directory (or an optional third-argument path), and exits.
+The command opens a window, writes `plutonian-art-<shot>.png` to the system temp directory (or an optional output path), and exits.
 If your display requires software Vulkan, prefix the command with the `xvfb-run` environment from [desktop smoke setups](verification.md#desktop-smoke-setups).
 Browse existing recipes under `docs/contributing/previews/` (`musket.ron`, `scatter-pistol.ron`, `carapace-shield.ron`, `body-builds.ron`, `pet-vellik.ron`, `worm-nest-interior.ron`, and background gear/armor recipes) for `Socket`, `Actor`, `Rack`, `Ground`, `Interior`, `overlay`, `effects`, and `companions` examples.
+
+### Batch capture, turnarounds, filmstrips, concept comparisons, and lighting
+
+All multi-frame and multi-shot modes run in a single renderer boot:
+
+```sh
+# Capture multiple shots into a contact sheet (or pass --all, and optional --columns N)
+cargo run --locked -p plutonian-art-preview -- docs/contributing/previews/sawjaw.ron roost flight bite death --sheet /tmp/sawjaw-sheet.png
+
+# Capture multiple shots as separate files in one boot
+cargo run --locked -p plutonian-art-preview -- docs/contributing/previews/ice-worm.ron --all --out-dir /tmp/ice-worm
+
+# Capture a 2x2 turnaround (front, front 3/4, side, back)
+cargo run --locked -p plutonian-art-preview -- docs/contributing/previews/sawjaw.ron flight --turnaround /tmp/sawjaw-turnaround.png
+
+# Sample N evenly spaced animation frames into a horizontal filmstrip
+cargo run --locked -p plutonian-art-preview -- docs/contributing/previews/ice-worm.ron bite --filmstrip 6 /tmp/ice-worm-bite-strip.png
+
+# Composite concept art beside any render (--compare uses the recipe's `concept` field; --ref overrides with any PNG)
+cargo run --locked -p plutonian-art-preview -- docs/contributing/previews/sawjaw.ron flight --turnaround --compare /tmp/sawjaw-compare.png
+
+# Override lighting preset (`outpost`, `surface_trail`, `high_ice`, `fractured_ice`, `cavern`, `hushcap_caverns`, `worm_nest`, `neutral_studio`)
+cargo run --locked -p plutonian-art-preview -- docs/contributing/previews/sawjaw.ron flight --lighting neutral_studio /tmp/sawjaw-studio.png
+```
+
+Recipes can also declare a top-level `concept: "art/concepts/<sheet>.png"`,
+and shots can set `lighting: HighIce` (or any other preset) and `filmstrip: (frames: 6, start_frame: 0, end_frame: 24)`.
 
 ## In-engine creature previews
 
@@ -158,4 +185,6 @@ Creature recipes in `docs/contributing/previews/` (`ice-worm.ron`, `relay-roach.
 cargo run --locked -p plutonian-art-preview -- docs/contributing/previews/ice-worm.ron bite
 ```
 
-To preview an edited export, copy a recipe and point `model` at the GLB's path, adjusting optional `framing` (`origin_height_m`, `target_height_m`, `distance_m`) as needed.
+To preview an edited export, copy a recipe and point `model` at the GLB's path,
+adjusting optional `framing` (`origin_height_m`, `target_height_m`, `distance_m`, `azimuth_degrees`, `elevation_degrees`, `fov_degrees`) as needed.
+`azimuth_degrees` orbits around `+Y` from the creature's `+Z` front (`0.0` is direct face-on, `-45.0` is front 3/4, `-90.0` is side profile, `180.0` is back).

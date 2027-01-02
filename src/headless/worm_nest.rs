@@ -19,8 +19,8 @@ use crate::{
         APPROACH_BEND_MID_LOCAL, APPROACH_CORNER_LOCAL, BROODMOTHER_ANCHOR_LOCAL,
         BROODMOTHER_SIGHT_TARGET_LOCAL, DESCENT_BURROW_NAME, EAST_SIDE_POCKET_LOCAL,
         GALLERY_CENTER_LOCAL, INTERIOR_EXIT_LOCAL, INTERIOR_LANDING_LOCAL, PLAYER_EYE_HEIGHT_M,
-        REVEAL_POINT_LOCAL, SURFACE_ENTRANCE, SURFACE_RETURN_LEDGE, VAULTED_CAVERN_CENTER_LOCAL,
-        VAULTED_CAVERN_CLEAR_MAX_LOCAL, VAULTED_CAVERN_CLEAR_MIN_LOCAL, WEST_ALCOVE_LOCAL,
+        REVEAL_POINT_LOCAL, VAULTED_CAVERN_CENTER_LOCAL, VAULTED_CAVERN_CLEAR_MAX_LOCAL,
+        VAULTED_CAVERN_CLEAR_MIN_LOCAL, WEST_ALCOVE_LOCAL,
     },
 };
 use crate::{headless_harness::campaign_site, world::WorldSite};
@@ -286,10 +286,8 @@ fn location_lighting_blends_across_boundaries_snaps_before_reveal_and_recovers_c
         surface_counts.1 > 0,
         "Nivalis Basin Crossing Inn must own RectLight emitters"
     );
-    super::outpost::place_player(
-        &mut app,
-        SURFACE_RETURN_LEDGE + Vec3::Y * PLAYER_GROUND_OFFSET,
-    );
+    let ledge = crate::headless_harness::worm_nest_return_floor(&mut app);
+    super::outpost::place_player(&mut app, ledge + Vec3::Y * PLAYER_GROUND_OFFSET);
     app.update();
     assert_sky_light(app.world_mut(), true, LightingProfileId::SurfaceTrail);
     assert_transfer_snaps_before_reveal(
@@ -784,10 +782,8 @@ fn assert_failed_transfer_preserves_lighting_and_lights(
 ) {
     use crate::world::lighting::LightingProfileId;
     let relay_origin = super::area_origin(app.world(), AreaId::OldRelay);
-    super::outpost::place_player(
-        app,
-        crate::dungeon::HATCH + Vec3::new(0.0, PLAYER_GROUND_OFFSET, 2.0),
-    );
+    let hatch = crate::campaign_sites::relay_hatch_mouth(app.world().resource());
+    super::outpost::place_player(app, hatch + Vec3::new(0.0, PLAYER_GROUND_OFFSET, 2.0));
     app.update();
     assert_sky_light(app.world_mut(), true, LightingProfileId::NivalisCourtyard);
     let hatch = portal_entity(app.world_mut(), AreaId::NivalisBasin, "hatch");
@@ -1021,7 +1017,10 @@ fn assert_surface_pin_and_rejections(app: &mut App) {
         })
         .expect("shipped worm_nest location");
 
-    super::outpost::place_player(app, SURFACE_RETURN_LEDGE + Vec3::Y * PLAYER_GROUND_OFFSET);
+    let ledge_floor = crate::headless_harness::worm_nest_return_floor(app);
+    let ledge = ledge_floor + Vec3::Y * PLAYER_GROUND_OFFSET;
+    let entrance = crate::campaign_sites::worm_nest_entrance(app.world().resource());
+    super::outpost::place_player(app, ledge);
     assert!(
         app.world()
             .actor_data::<crate::experience::DiscoveredLocations>()
@@ -1044,10 +1043,7 @@ fn assert_surface_pin_and_rejections(app: &mut App) {
     );
 
     // Out of range must not expose the entrance or transfer on Interact.
-    super::outpost::place_player(
-        app,
-        SURFACE_RETURN_LEDGE + Vec3::new(4.5, PLAYER_GROUND_OFFSET, 0.0),
-    );
+    super::outpost::place_player(app, ledge + Vec3::new(4.5, 0.0, 0.0));
     assert_ne!(
         app.world().resource::<Nearby>().0.map(|(_, target)| target),
         Some(InteractionTarget::Portal(crate::content::ContentId::new(
@@ -1061,13 +1057,14 @@ fn assert_surface_pin_and_rejections(app: &mut App) {
     );
 
     // LOS obstruction between return ledge and entrance must block interaction.
-    super::outpost::place_player(app, SURFACE_RETURN_LEDGE + Vec3::Y * PLAYER_GROUND_OFFSET);
+    super::outpost::place_player(app, ledge);
+    let wall_pos = ledge_floor.midpoint(entrance).with_y(entrance.y + 1.04);
     let wall = app
         .world_mut()
         .spawn((
             RigidBody::Static,
             Collider::cuboid(0.3, 3.0, 4.0),
-            Transform::from_xyz(-124.35, 1.04, -81.5),
+            Transform::from_translation(wall_pos),
         ))
         .id();
     for _ in 0..3 {
@@ -1260,9 +1257,10 @@ fn assert_interior_rejections_and_return(app: &mut App) {
     step_until(app, 60, |world| world.actor_data::<Player>().grounded);
     app.update();
     let landing = app.world().actor_data::<Transform>().translation;
+    let return_probe = crate::campaign_sites::worm_nest_return_probe(app.world().resource());
     assert!(
-        landing.xz().distance(SURFACE_RETURN_LEDGE.xz()) < 0.15,
-        "return landing {landing} must sit on surface return ledge {SURFACE_RETURN_LEDGE}"
+        landing.xz().distance(return_probe.xz()) < 0.15,
+        "return landing {landing} must sit on surface return ledge under {return_probe}"
     );
     assert_eq!(hud_region_label(app), "WORM NEST");
 }
@@ -3066,28 +3064,23 @@ fn assert_surface_burrow_and_ledge(
     areas: Res<crate::content::Areas>,
 ) {
     let filter = static_filter_query(&actors);
-    let ledge = Vec3::new(SURFACE_RETURN_LEDGE.x, 4.0, SURFACE_RETURN_LEDGE.z);
+    let ledge_probe = crate::campaign_sites::worm_nest_return_probe(&areas);
     let ledge_ground = spatial
-        .cast_ray(ledge, Dir3::NEG_Y, 8.0, true, &filter)
+        .cast_ray(ledge_probe, Dir3::NEG_Y, 8.0, true, &filter)
         .expect("surface return ledge must sit on solid walkable ground");
-    let ledge_feet_y = ledge.y - ledge_ground.distance;
+    let ledge_feet_y = ledge_probe.y - ledge_ground.distance;
+    let ledge_feet = ledge_probe.with_y(ledge_feet_y);
     assert_eq!(
-        locations.hud_label(
-            &areas,
-            AreaId::NivalisBasin,
-            SURFACE_RETURN_LEDGE.to_array()
-        ),
+        locations.hud_label(&areas, AreaId::NivalisBasin, ledge_feet.to_array()),
         "WORM NEST",
         "surface return ledge must belong to the WORM NEST region"
     );
 
     // Approach from the cove center to the return ledge must be unobstructed.
-    let approach_start = Vec3::new(-118.0, ledge_feet_y + PLAYER_GROUND_OFFSET, -81.5);
-    let approach_end = Vec3::new(
-        SURFACE_RETURN_LEDGE.x,
-        ledge_feet_y + PLAYER_GROUND_OFFSET,
-        SURFACE_RETURN_LEDGE.z,
-    );
+    let approach_start =
+        crate::content::world_point(&areas, AreaId::NivalisBasin, Vec3::new(-118.0, 0.0, -81.5))
+            .with_y(ledge_feet_y + PLAYER_GROUND_OFFSET);
+    let approach_end = ledge_feet.with_y(ledge_feet_y + PLAYER_GROUND_OFFSET);
     assert_capsule_segment(
         &spatial,
         &filter,
@@ -3099,7 +3092,8 @@ fn assert_surface_burrow_and_ledge(
 
     // The descent burrow must have its own solid capped floor sitting slightly above
     // shelf level so it is not an accidental fall trap, and must stay screened from Nivalis.
-    let burrow_top = Vec3::new(SURFACE_ENTRANCE.x, 6.0, SURFACE_ENTRANCE.z);
+    let entrance = crate::campaign_sites::worm_nest_entrance(&areas);
+    let burrow_top = entrance.with_y(entrance.y + 6.0);
     let burrow_hit = spatial
         .cast_ray(burrow_top, Dir3::NEG_Y, 10.0, true, &filter)
         .expect("descent burrow interior must have solid support floor");
@@ -3115,7 +3109,7 @@ fn assert_surface_burrow_and_ledge(
     assert_nest_hidden_from_nivalis(
         &spatial,
         &filter,
-        Vec3::new(SURFACE_ENTRANCE.x, ledge_feet_y + 1.8, SURFACE_ENTRANCE.z),
+        entrance.with_y(ledge_feet_y + 1.8),
         crate::content::ContentId::new("worm_nest_descent_burrow"),
     );
 }
@@ -3404,7 +3398,8 @@ fn broodmother_xp_and_quest_xp(world: &World) -> (u64, u64) {
 /// stays pinned: Avian leaves such overlaps in place. Area transfers likewise
 /// refuse an occupied landing.
 fn place_player_on_return_ledge(app: &mut App) {
-    let ledge = SURFACE_RETURN_LEDGE + Vec3::Y * PLAYER_GROUND_OFFSET;
+    let ledge =
+        crate::headless_harness::worm_nest_return_floor(app) + Vec3::Y * PLAYER_GROUND_OFFSET;
     if creature_stands_at(app.world_mut(), ledge) {
         step_until(app, 300, |world| !creature_stands_at(world, ledge));
     }
@@ -3444,8 +3439,10 @@ fn descend_into_worm_nest_from_cove(app: &mut App) {
         // ledge and the burrow center, occluding the prompt ray and with
         // its homeward path through the ledge (#1231, #1276); step aside
         // as a player would.
-        let ledge = SURFACE_RETURN_LEDGE + Vec3::Y * PLAYER_GROUND_OFFSET;
-        let prompt_gap = ledge.lerp(SURFACE_ENTRANCE.with_y(ledge.y), 0.5);
+        let ledge =
+            crate::headless_harness::worm_nest_return_floor(app) + Vec3::Y * PLAYER_GROUND_OFFSET;
+        let entrance = crate::campaign_sites::worm_nest_entrance(app.world().resource());
+        let prompt_gap = ledge.lerp(entrance.with_y(ledge.y), 0.5);
         if creature_stands_at(app.world_mut(), prompt_gap) {
             super::outpost::place_player(app, ledge + Vec3::Z * 1.2);
         }
@@ -3542,6 +3539,13 @@ fn surface_nest_worms_stay_hidden_until_the_last_leg_of_the_canyon() {
         })
         .collect();
 
+    let (trail, searching, last_leg) = {
+        let areas = app.world().resource::<crate::content::Areas>();
+        let resolve = |local| crate::content::world_point(areas, AreaId::NivalisBasin, local);
+        (resolve(TRAIL), SEARCHING.map(resolve), resolve(LAST_LEG))
+    };
+    let return_ledge = crate::headless_harness::worm_nest_return_floor(&mut app);
+
     app.world_mut()
         .run_system_once(
             move |spatial: SpatialQuery,
@@ -3556,16 +3560,17 @@ fn surface_nest_worms_stay_hidden_until_the_last_leg_of_the_canyon() {
                   navigation: crate::navigation::Navigation| {
                 let filter = static_filter_query(&actors);
                 let ground = |spot: Vec3| {
+                    let probe = spot.with_y(spot.y + 3.0);
                     let hit = spatial
-                        .cast_ray(spot.with_y(3.0), Dir3::NEG_Y, 8.0, true, &filter)
+                        .cast_ray(probe, Dir3::NEG_Y, 8.0, true, &filter)
                         .expect("the route has solid ground");
-                    spot.with_y(3.0 - hit.distance)
+                    spot.with_y(probe.y - hit.distance)
                 };
-                let views = SEARCHING.map(ground);
+                let views = searching.map(ground);
                 for &(id, worm) in &worms {
                     assert_hidden_from(&spatial, &filter, &views, worm, id);
                 }
-                let eye = ground(LAST_LEG) + Vec3::Y * PLAYER_EYE_HEIGHT_M;
+                let eye = ground(last_leg) + Vec3::Y * PLAYER_EYE_HEIGHT_M;
                 assert!(
                     worms
                         .iter()
@@ -3573,11 +3578,12 @@ fn surface_nest_worms_stay_hidden_until_the_last_leg_of_the_canyon() {
                     "the last leg must reveal the nest"
                 );
 
-                let stops: Vec<_> = [TRAIL]
+                let stops: Vec<_> = [trail]
                     .into_iter()
-                    .chain(SEARCHING)
-                    .chain([LAST_LEG, SURFACE_RETURN_LEDGE])
+                    .chain(searching)
+                    .chain([last_leg])
                     .map(ground)
+                    .chain([return_ledge])
                     .collect();
                 for leg in stops.windows(2) {
                     navigation
@@ -3818,10 +3824,8 @@ fn returning_surface_worm_leaves_the_burrow_rim_and_goes_home() {
     );
 
     // With the rim clear, the entrance prompt is exposed from the ledge again.
-    super::outpost::place_player(
-        &mut app,
-        SURFACE_RETURN_LEDGE + Vec3::Y * PLAYER_GROUND_OFFSET,
-    );
+    let ledge = crate::headless_harness::worm_nest_return_floor(&mut app);
+    super::outpost::place_player(&mut app, ledge + Vec3::Y * PLAYER_GROUND_OFFSET);
     assert_eq!(
         app.world().resource::<Nearby>().0.map(|(_, target)| target),
         Some(InteractionTarget::Portal(crate::content::ContentId::new(
@@ -4150,10 +4154,8 @@ fn assert_loaded_discovered_checkpoint_activates_without_repaying_xp() {
     assert_eq!(earned_xp(app.world()), saved_xp);
 
     // Stepping into the worm_nest cove after load must not repay discovery XP.
-    super::outpost::place_player(
-        &mut app,
-        SURFACE_RETURN_LEDGE + Vec3::Y * PLAYER_GROUND_OFFSET,
-    );
+    let ledge = crate::headless_harness::worm_nest_return_floor(&mut app);
+    super::outpost::place_player(&mut app, ledge + Vec3::Y * PLAYER_GROUND_OFFSET);
     assert_eq!(earned_xp(app.world()), saved_xp);
     assert_worm_nest_stage(app.world(), 0, &[]);
 }

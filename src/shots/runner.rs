@@ -1,7 +1,9 @@
 //! Builds the screenshot app and installs the selected suite's driver.
 
 use super::{
-    FRAME_STEP, OutputDir, ShotSuite, arbitrary, checkpoint,
+    FRAME_STEP, OutputDir, arbitrary,
+    catalog::Descriptor,
+    checkpoint,
     cli::{self, ShotOptions},
     fail,
     startup::{self, Startup},
@@ -50,6 +52,10 @@ pub(super) enum DriverSystems {
     TitleInput,
 }
 
+/// The selected suite descriptor, carried for watchdog diagnostics.
+#[derive(Resource, Debug, Clone, Copy)]
+struct SelectedSuite(&'static Descriptor);
+
 /// Marks that the selected suite's installer called [`track`].
 /// `run` asserts it before starting, so a suite that forgets to track
 /// its step fails at startup instead of hanging without a watchdog.
@@ -65,6 +71,10 @@ pub(super) fn track<S: Resource + Debug>(app: &mut App, initial: S) {
 
 /// Watches an already-installed step resource without replacing it.
 pub(super) fn track_existing<S: Resource + Debug>(app: &mut App) {
+    assert!(
+        !app.world().contains_resource::<Tracked>(),
+        "a screenshot run must register exactly one watchdog"
+    );
     app.insert_resource(Tracked)
         .add_systems(Update, watchdog::<S>);
 }
@@ -75,7 +85,7 @@ fn watchdog<S: Resource + Debug>(
     status: Res<LoadStatus>,
     startup: Res<Startup>,
     step: Res<S>,
-    suite: Option<Res<ShotSuite>>,
+    suite: Option<Res<SelectedSuite>>,
     mut exit: MessageWriter<AppExit>,
 ) {
     if *state.get() == GameState::Failed {
@@ -89,9 +99,11 @@ fn watchdog<S: Resource + Debug>(
         fail(
             &mut exit,
             format_args!(
-                "Shot harness timed out after {:?} in suite {:?} in state {:?} with startup {:?}, at step {:?}",
+                "Shot harness timed out after {:?} in suite {} in state {:?} with startup {:?}, at step {:?}",
                 WALL_TIMEOUT,
-                suite.as_deref(),
+                suite
+                    .as_deref()
+                    .map_or("unknown", |selected| selected.0.label()),
                 state.get(),
                 *startup,
                 *step,
@@ -158,7 +170,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<AppExit, String> 
     app.add_plugins(DesktopInputPlugin)
         .insert_resource(OutputDir(out_dir))
         .insert_resource(arbitrary::ArbitraryViews(views))
-        .insert_resource(suite.key)
+        .insert_resource(SelectedSuite(suite))
         .insert_resource(SmokeRun(Instant::now()))
         .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME_STEP));
     configure_driver_sets(&mut app);

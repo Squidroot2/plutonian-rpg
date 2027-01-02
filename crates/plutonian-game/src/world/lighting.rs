@@ -105,7 +105,7 @@ pub struct LocationLighting {
     pub fog_start_m: f32,
     pub fog_end_m: f32,
     pub color_grading: LightingColorGrading,
-    pub(crate) bloom_scale: f32,
+    pub bloom_scale: f32,
 }
 
 impl LocationLighting {

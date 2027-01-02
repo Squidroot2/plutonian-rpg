@@ -5223,6 +5223,7 @@ version = "0.1.0"
 dependencies = [
  "avian3d",
  "bevy",
+ "image",
  "plutonian-game",
  "plutonian-rpg",
  "ron",

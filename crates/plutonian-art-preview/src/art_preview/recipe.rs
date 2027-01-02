@@ -1,5 +1,6 @@
+use super::lighting::PreviewLighting;
 use bevy::{asset::AssetPath, prelude::*};
-use plutonian_rpg::runtime::content::BodyBuild;
+use plutonian_rpg::runtime::{content::BodyBuild, inventory::PICKUP_GROUND_CLEARANCE_M};
 use serde::Deserialize;
 use std::{
     collections::BTreeMap,
@@ -8,9 +9,39 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub(super) const USAGE: &str = "Usage: plutonian-art-preview <recipe.ron> <shot> [output.png]";
+pub(super) const USAGE: &str = "\
+Usage:
+  plutonian-art-preview <recipe.ron> <shot> [output.png] [options]
+  plutonian-art-preview <recipe.ron> <shot1> <shot2>... [options]
+  plutonian-art-preview <recipe.ron> --all [options]
+
+Options:
+  -o, --output <path.png>   Output PNG path (single shot, --sheet, --turnaround, or --filmstrip)
+  --out-dir <dir>           Output directory for multi-shot captures (<dir>/<shot>.png)
+  --all                     Capture every shot in the recipe
+  --sheet                   Composite selected shots into one contact-sheet PNG
+  --columns <N>             Grid column count for --sheet (default: automatic)
+  --turnaround              Capture a 2x2 turnaround (front, 3/4, side, back) into one PNG
+  --filmstrip <N>           Sample N evenly spaced animation frames into a horizontal strip
+  --ref <path.png>          Composite a concept art PNG beside the rendered output
+  --compare                 Composite the recipe's declared concept PNG beside the output
+  --lighting <preset>       Override lighting preset
+                            (outpost, surface_trail, high_ice, fractured_ice,
+                             cavern, hushcap_caverns, worm_nest, neutral_studio)
+  -h, --help                Print this help message";
+
 pub(super) const LOCAL_FILES: &str = "preview-files";
 pub(super) const ACTOR_ORIGIN: Vec3 = Vec3::new(0.5, -0.15, -4.8);
+pub(super) const MIN_FILMSTRIP_FRAMES: u8 = 2;
+pub(super) const MAX_FILMSTRIP_FRAMES: u8 = 12;
+
+/// Default creature camera azimuth (degrees around +Y from +Z front), matching `(-0.8, 0.32, 0.6)`.
+pub(super) const DEFAULT_CREATURE_AZIMUTH_DEGREES: f32 = -53.130_1;
+/// Default creature camera elevation (degrees above horizontal), matching `(-0.8, 0.32, 0.6)`.
+pub(super) const DEFAULT_CREATURE_ELEVATION_DEGREES: f32 = 17.744_672;
+pub(super) const DEFAULT_CREATURE_FOV_DEGREES: f32 = 35.0;
+/// Turnaround azimuths in degrees around +Y from +Z front: front, front 3/4, side, back.
+pub(super) const TURNAROUND_AZIMUTHS_DEGREES: [f32; 4] = [0.0, -45.0, -90.0, 180.0];
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -18,6 +49,7 @@ struct Recipe {
     #[serde(default)]
     model: String,
     pickup_model: Option<String>,
+    concept: Option<String>,
     shots: BTreeMap<String, Shot>,
 }
 
@@ -36,6 +68,9 @@ pub(super) struct Shot {
     #[serde(default)]
     pub camera: Option<ActorFraming>,
     #[serde(default)]
+    pub lighting: PreviewLighting,
+    pub filmstrip: Option<Filmstrip>,
+    #[serde(default)]
     pub hide_model: bool,
     #[serde(default)]
     pub extra_sockets: Vec<String>,
@@ -53,6 +88,112 @@ pub(super) enum Mount {
     Ground,
     Creature,
     Interior,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Filmstrip {
+    pub frames: u8,
+    pub start_frame: Option<u16>,
+    pub end_frame: Option<u16>,
+}
+
+impl Filmstrip {
+    fn validate(self) -> Result<(), String> {
+        if !(MIN_FILMSTRIP_FRAMES..=MAX_FILMSTRIP_FRAMES).contains(&self.frames) {
+            return Err(format!(
+                "Filmstrip frames must be between {MIN_FILMSTRIP_FRAMES} and {MAX_FILMSTRIP_FRAMES} (got {})",
+                self.frames
+            ));
+        }
+        if let (Some(start), Some(end)) = (self.start_frame, self.end_frame)
+            && end <= start
+        {
+            return Err("Filmstrip end_frame must be greater than start_frame".into());
+        }
+        Ok(())
+    }
+}
+
+/// Complete, validated execution plan for one `plutonian-art-preview` invocation.
+pub(super) struct PreviewPlan {
+    pub jobs: Vec<CaptureJob>,
+    pub output_mode: OutputMode,
+    pub reference: Option<PathBuf>,
+}
+
+impl PreviewPlan {
+    pub(super) fn needs_outpost(&self) -> bool {
+        self.jobs
+            .iter()
+            .any(|job| !matches!(job.shot.mount, Mount::Interior))
+    }
+
+    pub(super) fn needs_floor(&self) -> bool {
+        self.jobs
+            .iter()
+            .any(|job| matches!(job.shot.mount, Mount::Ground | Mount::Creature))
+    }
+
+    pub(super) fn needs_preview_areas(&self) -> bool {
+        self.jobs.iter().any(|job| {
+            job.lighting == PreviewLighting::Outpost && !matches!(job.shot.mount, Mount::Interior)
+        })
+    }
+
+    pub(super) fn total_captures(&self) -> usize {
+        self.jobs.iter().map(CaptureJob::capture_count).sum()
+    }
+}
+
+pub(super) struct CaptureJob {
+    pub name: String,
+    pub model: String,
+    pub shot: Shot,
+    pub mode: CaptureMode,
+    pub lighting: PreviewLighting,
+}
+
+impl CaptureJob {
+    pub(super) fn capture_count(&self) -> usize {
+        match self.mode {
+            CaptureMode::Single => 1,
+            CaptureMode::Turnaround => TURNAROUND_AZIMUTHS_DEGREES.len(),
+            CaptureMode::Filmstrip(strip) => usize::from(strip.frames),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum CaptureMode {
+    Single,
+    Turnaround,
+    Filmstrip(Filmstrip),
+}
+
+pub(super) enum OutputMode {
+    /// One output PNG per job, indexed in parallel with `PreviewPlan::jobs`.
+    PerJob(Vec<PathBuf>),
+    /// Composite all single-frame jobs into one contact-sheet PNG.
+    ContactSheet {
+        output: PathBuf,
+        columns: Option<u32>,
+    },
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct CameraSpec {
+    pub eye: Vec3,
+    pub target: Vec3,
+    pub fov_degrees: f32,
+    pub parent: Option<Entity>,
+}
+
+impl CameraSpec {
+    pub(super) fn to_components(self) -> (Transform, Projection, Option<Entity>) {
+        let (transform, projection) = perspective_camera(self.eye, self.target, self.fov_degrees);
+        (transform, projection, self.parent)
+    }
 }
 
 /// Gameplay-scale starting field of view for an interior shot
@@ -116,12 +257,13 @@ impl InteriorFraming {
         validate_eye_camera("Interior camera", self.eye, self.look_at, self.fov_degrees)
     }
 
-    fn camera(self) -> (Transform, Projection) {
-        perspective_camera(
-            Vec3::from(self.eye),
-            Vec3::from(self.look_at),
-            self.fov_degrees,
-        )
+    fn camera_spec(self) -> CameraSpec {
+        CameraSpec {
+            eye: Vec3::from(self.eye),
+            target: Vec3::from(self.look_at),
+            fov_degrees: self.fov_degrees,
+            parent: None,
+        }
     }
 }
 
@@ -150,21 +292,29 @@ impl ActorFraming {
         validate_eye_camera("Actor camera", self.eye, self.look_at, self.fov_degrees)
     }
 
-    fn camera(self) -> (Transform, Projection) {
-        perspective_camera(
-            ACTOR_ORIGIN + Vec3::from(self.eye),
-            ACTOR_ORIGIN + Vec3::from(self.look_at),
-            self.fov_degrees,
-        )
+    fn camera_spec(self) -> CameraSpec {
+        CameraSpec {
+            eye: ACTOR_ORIGIN + Vec3::from(self.eye),
+            target: ACTOR_ORIGIN + Vec3::from(self.look_at),
+            fov_degrees: self.fov_degrees,
+            parent: None,
+        }
     }
 }
 
+/// Framing for a `Mount::Creature` shot.
+/// `azimuth_degrees` orbits around `+Y` from `+Z` (the creature's front):
+/// `0` is direct face-on, `-45` is front 3/4, `-90` is side profile, `180` is back.
+/// `elevation_degrees` tilts the camera above horizontal (`-90..90`).
 #[derive(Clone, Copy, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct CreatureFraming {
     pub origin_height_m: f32,
-    target_height_m: f32,
-    distance_m: f32,
+    pub target_height_m: f32,
+    pub distance_m: f32,
+    pub azimuth_degrees: f32,
+    pub elevation_degrees: f32,
+    pub fov_degrees: f32,
 }
 
 impl Default for CreatureFraming {
@@ -173,6 +323,9 @@ impl Default for CreatureFraming {
             origin_height_m: 0.0,
             target_height_m: 0.5,
             distance_m: plutonian_rpg::runtime::camera::Orbit::default().distance,
+            azimuth_degrees: DEFAULT_CREATURE_AZIMUTH_DEGREES,
+            elevation_degrees: DEFAULT_CREATURE_ELEVATION_DEGREES,
+            fov_degrees: DEFAULT_CREATURE_FOV_DEGREES,
         }
     }
 }
@@ -183,6 +336,9 @@ impl CreatureFraming {
             ("origin_height_m", self.origin_height_m),
             ("target_height_m", self.target_height_m),
             ("distance_m", self.distance_m),
+            ("azimuth_degrees", self.azimuth_degrees),
+            ("elevation_degrees", self.elevation_degrees),
+            ("fov_degrees", self.fov_degrees),
         ] {
             if !value.is_finite() {
                 return Err(format!("Creature framing {field} must be finite"));
@@ -191,33 +347,47 @@ impl CreatureFraming {
         if self.distance_m <= 0.0 {
             return Err("Creature framing distance_m must be positive".into());
         }
+        if self.elevation_degrees <= -90.0 || self.elevation_degrees >= 90.0 {
+            return Err("Creature framing elevation_degrees must be between -90 and 90".into());
+        }
+        if self.fov_degrees <= 0.0 || self.fov_degrees >= 180.0 {
+            return Err("Creature framing fov_degrees must be between 0 and 180".into());
+        }
         Ok(())
     }
 
-    fn camera(self) -> (Transform, Projection) {
-        const EYE_DIRECTION: Vec3 = Vec3::new(-0.8, 0.32, 0.6);
-        const FOV_DEGREES: f32 = 35.0;
+    fn camera_spec(self, floor: Option<Entity>) -> CameraSpec {
         let target = Vec3::Y * (self.origin_height_m + self.target_height_m);
-        let eye = target + EYE_DIRECTION.normalize() * self.distance_m;
-        perspective_camera(eye, target, FOV_DEGREES)
+        let eye = target
+            + orbit_direction(self.azimuth_degrees, self.elevation_degrees) * self.distance_m;
+        CameraSpec {
+            eye,
+            target,
+            fov_degrees: self.fov_degrees,
+            parent: floor,
+        }
     }
 }
 
+fn orbit_direction(azimuth_degrees: f32, elevation_degrees: f32) -> Vec3 {
+    let azimuth = azimuth_degrees.to_radians();
+    let elevation = elevation_degrees.to_radians();
+    let cos_el = elevation.cos();
+    Vec3::new(
+        azimuth.sin() * cos_el,
+        elevation.sin(),
+        azimuth.cos() * cos_el,
+    )
+}
+
 impl Shot {
-    pub(super) fn camera(&self, floor: Option<Entity>) -> (Transform, Projection, Option<Entity>) {
+    pub(super) fn camera_spec(&self, floor: Option<Entity>) -> CameraSpec {
         let default_view = match self.mount {
-            Mount::Creature => {
-                let (transform, projection) = self.framing.unwrap_or_default().camera();
-                return (transform, projection, floor);
-            }
-            Mount::Interior => {
-                let (transform, projection) = self.interior.unwrap_or_default().camera();
-                return (transform, projection, None);
-            }
+            Mount::Creature => return self.framing.unwrap_or_default().camera_spec(floor),
+            Mount::Interior => return self.interior.unwrap_or_default().camera_spec(),
             Mount::Actor => {
                 if let Some(camera) = self.camera {
-                    let (transform, projection) = camera.camera();
-                    return (transform, projection, None);
+                    return camera.camera_spec();
                 }
                 View::Front
             }
@@ -226,13 +396,53 @@ impl Shot {
             Mount::Ground => View::Ground,
         };
         let view = self.view.unwrap_or(default_view);
-        let (transform, projection) = view.camera();
-        let parent = if matches!(view, View::Ground) {
-            floor
-        } else {
-            None
-        };
-        (transform, projection, parent)
+        let mut spec = view.camera_spec();
+        if matches!(view, View::Ground) {
+            spec.parent = floor;
+        }
+        spec
+    }
+
+    /// Return the four turnaround camera angles (front, front 3/4, side, back).
+    pub(super) fn turnaround_cameras(
+        &self,
+        floor: Option<Entity>,
+    ) -> Result<Vec<CameraSpec>, String> {
+        match self.mount {
+            Mount::Interior | Mount::Rack => {
+                Err("Turnaround capture is not supported for Interior or Rack mounts".into())
+            }
+            Mount::Creature => {
+                let framing = self.framing.unwrap_or_default();
+                Ok(TURNAROUND_AZIMUTHS_DEGREES
+                    .into_iter()
+                    .map(|azimuth_degrees| {
+                        let angle = CreatureFraming {
+                            azimuth_degrees,
+                            ..framing
+                        };
+                        angle.camera_spec(floor)
+                    })
+                    .collect())
+            }
+            Mount::Actor | Mount::Socket(_) | Mount::Ground => {
+                let base = self.camera_spec(floor);
+                let offset = base.eye - base.target;
+                let distance = offset.length();
+                let horiz = offset.x.hypot(offset.z);
+                let elevation_degrees = offset.y.atan2(horiz).to_degrees().clamp(-85.0, 85.0);
+                Ok(TURNAROUND_AZIMUTHS_DEGREES
+                    .into_iter()
+                    .map(|azimuth_degrees| CameraSpec {
+                        eye: base.target
+                            + orbit_direction(azimuth_degrees, elevation_degrees) * distance,
+                        target: base.target,
+                        fov_degrees: base.fov_degrees,
+                        parent: base.parent,
+                    })
+                    .collect())
+            }
+        }
     }
 }
 
@@ -378,7 +588,7 @@ pub(super) enum View {
 }
 
 impl View {
-    fn camera(self) -> (Transform, Projection) {
+    fn camera_spec(self) -> CameraSpec {
         // Actor views are relative to the display point in the Nivalis courtyard.
         let (eye, target, fov_degrees) = match self {
             Self::Hand => (
@@ -431,14 +641,23 @@ impl View {
                 Vec3::new(-6.85, 0.54, -7.22),
                 32.0,
             ),
-            Self::Ground => (Vec3::new(0.95, 1.38, 1.45), Vec3::new(0.0, 0.14, 0.0), 27.0),
+            Self::Ground => (
+                Vec3::new(0.95, 1.38 + PICKUP_GROUND_CLEARANCE_M, 1.45),
+                Vec3::new(0.0, 0.14 + PICKUP_GROUND_CLEARANCE_M, 0.0),
+                27.0,
+            ),
         };
         let origin = if matches!(self, Self::Rack | Self::Ground) {
             Vec3::ZERO
         } else {
             ACTOR_ORIGIN
         };
-        perspective_camera(origin + eye, origin + target, fov_degrees)
+        CameraSpec {
+            eye: origin + eye,
+            target: origin + target,
+            fov_degrees,
+            parent: None,
+        }
     }
 }
 
@@ -452,56 +671,441 @@ fn perspective_camera(eye: Vec3, target: Vec3, fov_degrees: f32) -> (Transform, 
     )
 }
 
-pub(super) fn select(
-    args: impl IntoIterator<Item = OsString>,
-) -> Result<(String, Shot, PathBuf), String> {
-    let mut args = args.into_iter();
-    let recipe_path = PathBuf::from(args.next().ok_or(USAGE)?);
-    let name = args
+#[derive(Default)]
+struct CliOptions {
+    positionals: Vec<OsString>,
+    output: Option<PathBuf>,
+    out_dir: Option<PathBuf>,
+    all: bool,
+    sheet: bool,
+    columns: Option<u32>,
+    turnaround: bool,
+    filmstrip: Option<u8>,
+    reference: Option<PathBuf>,
+    compare: bool,
+    lighting: Option<PreviewLighting>,
+}
+
+fn parse_cli(args: impl IntoIterator<Item = OsString>) -> Result<CliOptions, String> {
+    let mut opts = CliOptions::default();
+    let mut iter = args.into_iter();
+    while let Some(arg) = iter.next() {
+        let Some(text) = arg.to_str() else {
+            opts.positionals.push(arg);
+            continue;
+        };
+        match text {
+            "-o" | "--output" => {
+                let value = iter.next().ok_or("Missing path after --output")?;
+                if opts.output.replace(PathBuf::from(value)).is_some() {
+                    return Err("Duplicate --output flag".into());
+                }
+            }
+            "--out-dir" => {
+                let value = iter.next().ok_or("Missing directory after --out-dir")?;
+                if opts.out_dir.replace(PathBuf::from(value)).is_some() {
+                    return Err("Duplicate --out-dir flag".into());
+                }
+            }
+            "--all" => opts.all = true,
+            "--sheet" => opts.sheet = true,
+            "--columns" => {
+                let raw = next_utf8(&mut iter, "--columns")?;
+                let cols: u32 = raw.parse().map_err(|_| {
+                    format!("Invalid --columns value {raw:?}: expected a positive integer")
+                })?;
+                if cols == 0 {
+                    return Err("--columns must be at least 1".into());
+                }
+                opts.columns = Some(cols);
+            }
+            "--turnaround" => opts.turnaround = true,
+            "--filmstrip" => {
+                let raw = next_utf8(&mut iter, "--filmstrip")?;
+                let frames: u8 = raw.parse().map_err(|_| {
+                    format!(
+                        "Invalid --filmstrip value {raw:?}: expected an integer between {MIN_FILMSTRIP_FRAMES} and {MAX_FILMSTRIP_FRAMES}"
+                    )
+                })?;
+                if !(MIN_FILMSTRIP_FRAMES..=MAX_FILMSTRIP_FRAMES).contains(&frames) {
+                    return Err(format!(
+                        "--filmstrip must be between {MIN_FILMSTRIP_FRAMES} and {MAX_FILMSTRIP_FRAMES} (got {frames})"
+                    ));
+                }
+                opts.filmstrip = Some(frames);
+            }
+            "--ref" => {
+                let value = iter.next().ok_or("Missing path after --ref")?;
+                if opts.reference.replace(PathBuf::from(value)).is_some() {
+                    return Err("Duplicate --ref flag".into());
+                }
+            }
+            "--compare" => opts.compare = true,
+            "--lighting" => {
+                let raw = next_utf8(&mut iter, "--lighting")?;
+                opts.lighting = Some(PreviewLighting::parse_cli(&raw)?);
+            }
+            flag if flag.starts_with('-') => {
+                return Err(format!("Unknown option {flag:?}\n\n{USAGE}"));
+            }
+            _ => opts.positionals.push(arg),
+        }
+    }
+    Ok(opts)
+}
+
+fn next_utf8(iter: &mut impl Iterator<Item = OsString>, flag: &str) -> Result<String, String> {
+    let raw = iter
         .next()
-        .and_then(|name| name.into_string().ok())
-        .ok_or(USAGE)?;
-    let output = args.next().map(PathBuf::from);
-    if args.next().is_some() {
+        .ok_or_else(|| format!("Missing value after {flag}"))?;
+    raw.into_string()
+        .map_err(|_| format!("Non-UTF-8 value after {flag}"))
+}
+
+/// Parse CLI arguments and load + validate the preview recipe into a runnable [`PreviewPlan`].
+pub(super) fn plan(args: impl IntoIterator<Item = OsString>) -> Result<PreviewPlan, String> {
+    let mut opts = parse_cli(args)?;
+    if opts.positionals.is_empty() {
         return Err(USAGE.into());
     }
+    let recipe_path = PathBuf::from(opts.positionals.remove(0));
     let bytes = fs::read(&recipe_path)
         .map_err(|error| format!("Could not read {}: {error}", recipe_path.display()))?;
     let mut recipe: Recipe = ron::de::from_bytes(&bytes)
         .map_err(|error| format!("Invalid recipe {}: {error}", recipe_path.display()))?;
-    let shot = recipe.shots.remove(&name).ok_or_else(|| {
-        let names = recipe.shots.keys().cloned().collect::<Vec<_>>().join(", ");
-        format!(
-            "No shot {name:?} in {}. Available shots: {names}",
-            recipe_path.display()
-        )
-    })?;
-    if shot.hide_model && !shot.effects.is_empty() {
-        return Err("A shot that hides the model cannot mount effects on it".into());
-    }
-    let model = recipe_model(recipe.model, recipe.pickup_model, &shot)?;
-    let output = match output {
-        Some(path) => path,
-        None if !name.is_empty()
-            && name
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte)) =>
-        {
-            std::env::temp_dir().join(format!("plutonian-art-{name}.png"))
+
+    let trailing_output = take_trailing_output(&mut opts, &recipe);
+    if let Some(path) = trailing_output {
+        if opts.output.replace(path).is_some() {
+            return Err("Output path was given both positionally and via --output".into());
         }
-        None => return Err("Supply an output path for a shot with spaces or punctuation".into()),
-    };
-    if output
-        .extension()
-        .is_none_or(|extension| extension != "png")
+    }
+    validate_cli_combinations(&opts)?;
+    let shot_names = resolve_shot_names(&opts, &recipe, &recipe_path)?;
+    let reference = resolve_reference(&opts, &recipe, &recipe_path)?;
+    let jobs = build_jobs(&mut recipe, &shot_names, &opts, &recipe_path)?;
+    let output_mode = resolve_output_mode(&opts, &jobs, &recipe_path)?;
+
+    Ok(PreviewPlan {
+        jobs,
+        output_mode,
+        reference,
+    })
+}
+
+fn validate_cli_combinations(opts: &CliOptions) -> Result<(), String> {
+    if opts.output.is_some() && opts.out_dir.is_some() {
+        return Err("Cannot combine --output and --out-dir".into());
+    }
+    if opts.columns.is_some() && !opts.sheet {
+        return Err("--columns requires --sheet".into());
+    }
+    if opts.turnaround && opts.filmstrip.is_some() {
+        return Err("Cannot combine --turnaround and --filmstrip".into());
+    }
+    if opts.turnaround && opts.sheet {
+        return Err("Cannot combine --turnaround and --sheet".into());
+    }
+    if opts.filmstrip.is_some() && opts.sheet {
+        return Err("Cannot combine --filmstrip and --sheet".into());
+    }
+    if opts.reference.is_some() && opts.compare {
+        return Err("Cannot combine --ref and --compare".into());
+    }
+    if opts.out_dir.is_some() && opts.sheet {
+        return Err(
+            "Cannot combine --out-dir and --sheet (use --output for a contact sheet)".into(),
+        );
+    }
+    Ok(())
+}
+
+fn take_trailing_output(opts: &mut CliOptions, recipe: &Recipe) -> Option<PathBuf> {
+    let last = opts.positionals.last()?;
+    let last_str = last.to_str();
+    if last_str.is_some_and(|name| recipe.shots.contains_key(name)) {
+        return None;
+    }
+    let path = Path::new(last);
+    let looks_like_png = path.extension().is_some_and(|ext| ext == "png");
+    let looks_like_path = last_str
+        .is_some_and(|text| text.contains('/') || text.contains('\\') || text.contains('.'));
+    let allow_positional_output = opts.all || opts.positionals.len() >= 2;
+    if allow_positional_output
+        && (looks_like_png || (opts.positionals.len() == 2 && looks_like_path))
     {
+        return opts.positionals.pop().map(PathBuf::from);
+    }
+    None
+}
+
+fn resolve_shot_names(
+    opts: &CliOptions,
+    recipe: &Recipe,
+    recipe_path: &Path,
+) -> Result<Vec<String>, String> {
+    if opts.all {
+        if !opts.positionals.is_empty() {
+            return Err("Do not pass shot names alongside --all".into());
+        }
+        if recipe.shots.is_empty() {
+            return Err(format!("{} defines no shots", recipe_path.display()));
+        }
+        return Ok(recipe.shots.keys().cloned().collect());
+    }
+    if opts.positionals.is_empty() {
+        return Err(USAGE.into());
+    }
+    let mut names = Vec::with_capacity(opts.positionals.len());
+    for raw in &opts.positionals {
+        let name = raw
+            .clone()
+            .into_string()
+            .map_err(|_| "Shot names must be valid UTF-8".to_owned())?;
+        if !recipe.shots.contains_key(&name) {
+            let available = recipe.shots.keys().cloned().collect::<Vec<_>>().join(", ");
+            return Err(format!(
+                "No shot {name:?} in {}. Available shots: {available}",
+                recipe_path.display()
+            ));
+        }
+        names.push(name);
+    }
+    Ok(names)
+}
+
+fn resolve_reference(
+    opts: &CliOptions,
+    recipe: &Recipe,
+    recipe_path: &Path,
+) -> Result<Option<PathBuf>, String> {
+    let raw = if let Some(path) = &opts.reference {
+        Some(path.clone())
+    } else if opts.compare {
+        let concept = recipe.concept.as_deref().ok_or_else(|| {
+            format!(
+                "{} has no `concept` field; pass --ref <path.png> or add `concept` to the recipe",
+                recipe_path.display()
+            )
+        })?;
+        Some(PathBuf::from(concept))
+    } else {
+        None
+    };
+    let Some(candidate) = raw else {
+        return Ok(None);
+    };
+    let resolved = resolve_existing_file(&candidate, recipe_path)?;
+    if resolved
+        .extension()
+        .is_none_or(|extension| !extension.eq_ignore_ascii_case("png"))
+    {
+        return Err(format!(
+            "Reference image must be a .png file (got {})",
+            resolved.display()
+        ));
+    }
+    Ok(Some(resolved))
+}
+
+fn resolve_existing_file(candidate: &Path, recipe_path: &Path) -> Result<PathBuf, String> {
+    if candidate.is_file() {
+        return Ok(candidate.to_owned());
+    }
+    if candidate.is_relative()
+        && let Some(parent) = recipe_path.parent()
+    {
+        let sibling = parent.join(candidate);
+        if sibling.is_file() {
+            return Ok(sibling);
+        }
+    }
+    Err(format!(
+        "Reference image not found: {}",
+        candidate.display()
+    ))
+}
+
+fn build_jobs(
+    recipe: &mut Recipe,
+    shot_names: &[String],
+    opts: &CliOptions,
+    recipe_path: &Path,
+) -> Result<Vec<CaptureJob>, String> {
+    let mut jobs = Vec::with_capacity(shot_names.len());
+    for name in shot_names {
+        let shot = recipe.shots.remove(name).ok_or_else(|| {
+            format!(
+                "Shot {name:?} was selected more than once in {}",
+                recipe_path.display()
+            )
+        })?;
+        let prefix = |error: String| format!("Shot {name:?}: {error}");
+        if shot.hide_model && !shot.effects.is_empty() {
+            return Err(prefix(
+                "A shot that hides the model cannot mount effects on it".into(),
+            ));
+        }
+        let model = recipe_model(recipe.model.clone(), recipe.pickup_model.clone(), &shot)
+            .map_err(prefix)?;
+        validate_shot_assets(&model, &shot).map_err(prefix)?;
+        let mode = resolve_capture_mode(&shot, opts).map_err(prefix)?;
+        let lighting = opts.lighting.unwrap_or(shot.lighting);
+        jobs.push(CaptureJob {
+            name: name.clone(),
+            model,
+            shot,
+            mode,
+            lighting,
+        });
+    }
+    Ok(jobs)
+}
+
+fn validate_shot_assets(model: &str, shot: &Shot) -> Result<(), String> {
+    if !matches!(shot.mount, Mount::Actor) && !shot.hide_model {
+        model_path(model)?;
+    }
+    validate_effects(&shot.effects)?;
+    for companion in &shot.companions {
+        model_path(&companion.model)?;
+        validate_effects(&companion.effects)?;
+    }
+    Ok(())
+}
+
+fn validate_effects(effects: &[Effect]) -> Result<(), String> {
+    for effect in effects {
+        model_path(&effect.model)?;
+        effect.transform()?;
+    }
+    Ok(())
+}
+
+fn resolve_capture_mode(shot: &Shot, opts: &CliOptions) -> Result<CaptureMode, String> {
+    if opts.turnaround {
+        // Validate mount compatibility upfront before booting the renderer.
+        shot.turnaround_cameras(None)?;
+        return Ok(CaptureMode::Turnaround);
+    }
+    let filmstrip = if let Some(frames) = opts.filmstrip {
+        Some(Filmstrip {
+            frames,
+            start_frame: shot.filmstrip.and_then(|fs| fs.start_frame),
+            end_frame: shot.filmstrip.and_then(|fs| fs.end_frame),
+        })
+    } else {
+        shot.filmstrip
+    };
+    if let Some(strip) = filmstrip {
+        if opts.sheet {
+            return Err("Cannot combine --sheet with a filmstrip shot".into());
+        }
+        strip.validate()?;
+        if shot.pose.is_none() {
+            return Err("Filmstrip capture requires a shot with a pose".into());
+        }
+        return Ok(CaptureMode::Filmstrip(strip));
+    }
+    Ok(CaptureMode::Single)
+}
+
+fn resolve_output_mode(
+    opts: &CliOptions,
+    jobs: &[CaptureJob],
+    recipe_path: &Path,
+) -> Result<OutputMode, String> {
+    if opts.sheet {
+        let output = match &opts.output {
+            Some(path) => path.clone(),
+            None => default_sheet_path(recipe_path),
+        };
+        validate_png_path(&output)?;
+        return Ok(OutputMode::ContactSheet {
+            output,
+            columns: opts.columns,
+        });
+    }
+    if jobs.len() == 1 {
+        let job = &jobs[0];
+        let output = match (&opts.output, &opts.out_dir) {
+            (Some(path), None) => path.clone(),
+            (None, Some(dir)) => dir.join(format!("{}.png", safe_shot_stem(&job.name)?)),
+            (None, None) => default_job_path(&job.name, job.mode)?,
+            (Some(_), Some(_)) => return Err("Cannot combine --output and --out-dir".into()),
+        };
+        validate_png_path(&output)?;
+        return Ok(OutputMode::PerJob(vec![output]));
+    }
+    if opts.output.is_some() {
+        return Err(
+            "Multiple shots require --sheet for a single output file, or --out-dir <dir> for separate files"
+                .into(),
+        );
+    }
+    let mut paths = Vec::with_capacity(jobs.len());
+    for job in jobs {
+        let path = match &opts.out_dir {
+            Some(dir) => dir.join(format!("{}.png", safe_shot_stem(&job.name)?)),
+            None => default_job_path(&job.name, job.mode)?,
+        };
+        validate_png_path(&path)?;
+        paths.push(path);
+    }
+    Ok(OutputMode::PerJob(paths))
+}
+
+fn validate_png_path(path: &Path) -> Result<(), String> {
+    if path.extension().is_none_or(|extension| extension != "png") {
         return Err("The screenshot path must end in .png".into());
     }
-    Ok((model, shot, output))
+    Ok(())
+}
+
+fn safe_shot_stem(name: &str) -> Result<&str, String> {
+    if !name.is_empty()
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte))
+    {
+        Ok(name)
+    } else {
+        Err("Supply an output path for a shot with spaces or punctuation".into())
+    }
+}
+
+fn default_job_path(name: &str, mode: CaptureMode) -> Result<PathBuf, String> {
+    let stem = safe_shot_stem(name)?;
+    let suffix = match mode {
+        CaptureMode::Single => "",
+        CaptureMode::Turnaround => "-turnaround",
+        CaptureMode::Filmstrip(_) => "-filmstrip",
+    };
+    Ok(std::env::temp_dir().join(format!("plutonian-art-{stem}{suffix}.png")))
+}
+
+fn default_sheet_path(recipe_path: &Path) -> PathBuf {
+    let stem = recipe_path
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .filter(|value| {
+            !value.is_empty()
+                && value
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte))
+        })
+        .unwrap_or("preview");
+    std::env::temp_dir().join(format!("plutonian-art-{stem}-sheet.png"))
 }
 
 fn recipe_model(model: String, pickup: Option<String>, shot: &Shot) -> Result<String, String> {
     validate_companions(shot)?;
+    if let Some(strip) = shot.filmstrip {
+        strip.validate()?;
+        if shot.pose.is_none() {
+            return Err("Filmstrip capture requires a shot with a pose".into());
+        }
+    }
     if shot.framing.is_some() && !matches!(shot.mount, Mount::Creature) {
         return Err("The framing fields require a Creature mount".into());
     }
@@ -648,7 +1252,20 @@ pub(super) fn model_path(model: &str) -> Result<AssetPath<'static>, String> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::lighting::LIGHTING_NAMES;
     use super::*;
+
+    fn select_single(
+        args: impl IntoIterator<Item = OsString>,
+    ) -> Result<(String, Shot, PathBuf), String> {
+        let mut preview = plan(args)?;
+        assert_eq!(preview.jobs.len(), 1, "expected a single shot");
+        let job = preview.jobs.remove(0);
+        let OutputMode::PerJob(mut paths) = preview.output_mode else {
+            panic!("expected per-job output");
+        };
+        Ok((job.model, job.shot, paths.remove(0)))
+    }
 
     #[test]
     fn registry_name_and_asset_relative_paths_resolve_to_the_same_model() {
@@ -676,9 +1293,19 @@ mod tests {
             let text = fs::read_to_string(&path).expect("read preview recipe");
             let recipe: Recipe = ron::from_str(&text).expect("parse preview recipe");
             assert!(!recipe.shots.is_empty(), "{path:?} defines no shots");
+            if let Some(concept) = &recipe.concept {
+                let repo_root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+                let concept_path = repo_root.join(concept);
+                assert!(
+                    concept_path.is_file(),
+                    "{path:?} references missing concept {}",
+                    concept_path.display()
+                );
+            }
             for shot_name in recipe.shots.keys() {
-                let (_, shot, _) = select([path.as_os_str().to_owned(), OsString::from(shot_name)])
-                    .unwrap_or_else(|error| panic!("{path:?} {shot_name}: {error}"));
+                let (_, shot, _) =
+                    select_single([path.as_os_str().to_owned(), OsString::from(shot_name)])
+                        .unwrap_or_else(|error| panic!("{path:?} {shot_name}: {error}"));
                 if matches!(shot.mount, Mount::Interior) {
                     let interior = shot.interior.expect("interior shot names a camera");
                     interior.validate().expect("checked-in camera is valid");
@@ -688,6 +1315,57 @@ mod tests {
             }
         }
         assert!(count > 0, "expected checked-in preview recipes");
+    }
+
+    #[test]
+    fn creature_framing_orbit_angles_and_turnaround_circle_the_subject() {
+        let base = CreatureFraming {
+            elevation_degrees: 0.0,
+            distance_m: 3.0,
+            ..CreatureFraming::default()
+        };
+        let front = CreatureFraming {
+            azimuth_degrees: 0.0,
+            ..base
+        }
+        .camera_spec(None);
+        assert!(
+            (front.eye - front.target).abs_diff_eq(Vec3::new(0.0, 0.0, 3.0), 1e-5),
+            "azimuth 0 places the camera directly in front (+Z)"
+        );
+
+        let side = CreatureFraming {
+            azimuth_degrees: -90.0,
+            ..base
+        }
+        .camera_spec(None);
+        assert!(
+            (side.eye - side.target).abs_diff_eq(Vec3::new(-3.0, 0.0, 0.0), 1e-5),
+            "azimuth -90 places the camera on the -X profile side"
+        );
+
+        let back = CreatureFraming {
+            azimuth_degrees: 180.0,
+            ..base
+        }
+        .camera_spec(None);
+        assert!(
+            (back.eye - back.target).abs_diff_eq(Vec3::new(0.0, 0.0, -3.0), 1e-5),
+            "azimuth 180 places the camera directly behind (-Z)"
+        );
+
+        let shot: Shot = ron::from_str(
+            "#![enable(implicit_some)] (mount: Creature, pose: (clip: \"WormIdle\", frame: 0), framing: (distance_m: 3.0))",
+        )
+        .expect("syntactically valid creature shot");
+        let cameras = shot.turnaround_cameras(None).expect("creature turnaround");
+        assert_eq!(cameras.len(), 4);
+        for camera in &cameras {
+            assert!(
+                ((camera.eye - camera.target).length() - 3.0).abs() < 1e-4,
+                "every turnaround angle keeps the configured distance"
+            );
+        }
     }
 
     #[test]
@@ -717,6 +1395,21 @@ mod tests {
                 format!("{pose}, framing: (origin_height_m: inf)"),
                 "origin_height_m must be finite",
             ),
+            (
+                "ice_worm",
+                format!("{pose}, framing: (elevation_degrees: 90.0)"),
+                "elevation_degrees must be between -90 and 90",
+            ),
+            (
+                "ice_worm",
+                format!("{pose}, framing: (azimuth_degrees: inf)"),
+                "azimuth_degrees must be finite",
+            ),
+            (
+                "ice_worm",
+                format!("{pose}, framing: (fov_degrees: 180.0)"),
+                "fov_degrees must be between 0 and 180",
+            ),
         ] {
             let shot = ron::from_str(&format!(
                 "#![enable(implicit_some)] (mount: Creature, {fields})"
@@ -725,6 +1418,131 @@ mod tests {
             let error = recipe_model(model.into(), None, &shot).expect_err("invalid creature shot");
             assert!(error.contains(diagnostic), "{error}");
         }
+    }
+
+    #[test]
+    fn cli_plan_supports_batch_sheet_turnaround_filmstrip_lighting_and_rejects_conflicts() {
+        let sawjaw = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../..",
+            "/docs/contributing/previews/sawjaw.ron"
+        );
+        let sheet = plan(
+            [
+                sawjaw,
+                "roost",
+                "flight",
+                "--sheet",
+                "/tmp/sawjaw-sheet.png",
+            ]
+            .map(OsString::from),
+        )
+        .expect("multi-shot sheet plan");
+        assert_eq!(sheet.jobs.len(), 2);
+        assert!(matches!(
+            sheet.output_mode,
+            OutputMode::ContactSheet { ref output, columns: None } if output == Path::new("/tmp/sawjaw-sheet.png")
+        ));
+
+        let sawjaw_recipe: Recipe =
+            ron::from_str(&fs::read_to_string(sawjaw).expect("read sawjaw recipe"))
+                .expect("parse sawjaw recipe");
+        let expected_shot_count = sawjaw_recipe.shots.len();
+        let all_dir = plan([sawjaw, "--all", "--out-dir", "/tmp/sawjaw"].map(OsString::from))
+            .expect("--all with --out-dir");
+        assert_eq!(all_dir.jobs.len(), expected_shot_count);
+        assert!(
+            matches!(all_dir.output_mode, OutputMode::PerJob(ref paths) if paths.len() == expected_shot_count)
+        );
+
+        let turnaround = plan(
+            [
+                sawjaw,
+                "flight",
+                "--turnaround",
+                "--lighting",
+                "neutral_studio",
+                "/tmp/turn.png",
+            ]
+            .map(OsString::from),
+        )
+        .expect("turnaround with lighting override");
+        assert_eq!(turnaround.jobs.len(), 1);
+        assert_eq!(turnaround.jobs[0].mode, CaptureMode::Turnaround);
+        assert_eq!(turnaround.jobs[0].lighting, PreviewLighting::NeutralStudio);
+        assert_eq!(turnaround.total_captures(), 4);
+
+        let strip =
+            plan([sawjaw, "flight", "--filmstrip", "6", "/tmp/strip.png"].map(OsString::from))
+                .expect("filmstrip plan");
+        assert_eq!(
+            strip.jobs[0].mode,
+            CaptureMode::Filmstrip(Filmstrip {
+                frames: 6,
+                start_frame: None,
+                end_frame: None,
+            })
+        );
+        assert_eq!(strip.total_captures(), 6);
+
+        let interior = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../..",
+            "/docs/contributing/previews/worm-nest-interior.ron"
+        );
+        for (args, diagnostic) in [
+            (
+                vec![sawjaw, "flight", "out.png", "--out-dir", "/tmp/shots"],
+                "Cannot combine --output and --out-dir",
+            ),
+            (
+                vec![sawjaw, "flight", "--turnaround", "--filmstrip", "4"],
+                "Cannot combine --turnaround and --filmstrip",
+            ),
+            (
+                vec![sawjaw, "roost", "flight", "/tmp/one.png"],
+                "Multiple shots require --sheet",
+            ),
+            (
+                vec![sawjaw, "flight", "--columns", "2"],
+                "--columns requires --sheet",
+            ),
+            (
+                vec![interior, "gallery-north", "--turnaround"],
+                "Shot \"gallery-north\": Turnaround capture is not supported for Interior or Rack",
+            ),
+            (
+                vec![interior, "gallery-north", "--filmstrip", "4"],
+                "Shot \"gallery-north\": Filmstrip capture requires a shot with a pose",
+            ),
+            (
+                vec![sawjaw, "flight", "--lighting", "bogus"],
+                LIGHTING_NAMES,
+            ),
+        ] {
+            let Err(error) = plan(args.into_iter().map(OsString::from)) else {
+                panic!("expected invalid CLI plan for {diagnostic}");
+            };
+            assert!(error.contains(diagnostic), "{error} lacks {diagnostic}");
+        }
+
+        // Bad model paths and invalid effect transforms fail upfront during `plan` with shot context.
+        let bad_shot: Shot = ron::from_str(
+            "#![enable(implicit_some)] (mount: Actor, effects: [(model: \"not_a_glb.txt\", socket: \"head\")])",
+        )
+        .expect("syntactically valid actor shot");
+        let err = validate_shot_assets("", &bad_shot).expect_err("invalid effect model path");
+        assert!(
+            err.contains("Expected a registry name or .glb path"),
+            "{err}"
+        );
+
+        let bad_scale: Shot = ron::from_str(
+            "#![enable(implicit_some)] (mount: Actor, effects: [(model: \"methane_slug\", socket: \"head\", scale: 0.0)])",
+        )
+        .expect("syntactically valid actor shot");
+        let err = validate_shot_assets("", &bad_scale).expect_err("invalid effect scale");
+        assert!(err.contains("Invalid effect scale"), "{err}");
     }
 
     #[test]
@@ -881,7 +1699,7 @@ mod tests {
             framing.fov_degrees, DEFAULT_ACTOR_FOV_DEGREES,
             "an omitted fov_degrees defaults to the default Actor view's field of view"
         );
-        let (transform, projection, parent) = minimal.camera(None);
+        let (transform, projection, parent) = minimal.camera_spec(None).to_components();
         assert!(
             parent.is_none(),
             "an Actor custom camera has no floor parent"

@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 bevy.workspace = true
+image = { version = "0.25", default-features = false, features = ["png"] }
 ron = "0.12"
 serde = { version = "1", features = ["derive"] }
 avian3d = "0.8"
