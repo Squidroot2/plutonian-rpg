@@ -7,7 +7,7 @@
 
 use super::{
     COURTYARD_LOOK_TARGET, COURTYARD_SPOT, NEMI_APPROACH_SPOT, OutputDir, SETTLE_FRAMES,
-    capture_to, place_player, runner::DriverSystems, tent_bed_anchor,
+    basin_world_point, capture_to, place_player, runner::DriverSystems, tent_bed_anchor,
 };
 use crate::{
     camera::{FollowCamera, Orbit},
@@ -140,8 +140,8 @@ fn drive_world(mut drive: WorldDrive) {
                 &mut transform,
                 &mut drive.orbit,
                 AreaId::NivalisBasin,
-                COURTYARD_SPOT,
-                COURTYARD_LOOK_TARGET,
+                basin_world_point(&drive.areas, COURTYARD_SPOT),
+                basin_world_point(&drive.areas, COURTYARD_LOOK_TARGET),
                 0.14,
                 5.5,
             );
@@ -172,7 +172,7 @@ fn drive_world(mut drive: WorldDrive) {
                 &mut transform,
                 &mut drive.orbit,
                 AreaId::NivalisBasin,
-                NEMI_APPROACH_SPOT,
+                basin_world_point(&drive.areas, NEMI_APPROACH_SPOT),
                 nemi,
                 0.18,
                 3.8,
@@ -191,8 +191,8 @@ fn drive_world(mut drive: WorldDrive) {
                     &mut transform,
                     &mut drive.orbit,
                     AreaId::NivalisBasin,
-                    CAVERN_CHAMBER_SPOT,
-                    CAVERN_LOOK_TARGET,
+                    basin_world_point(&drive.areas, CAVERN_CHAMBER_SPOT),
+                    basin_world_point(&drive.areas, CAVERN_LOOK_TARGET),
                     0.22,
                     5.0,
                 );
@@ -233,7 +233,7 @@ const APPROACH_VIEWS: [(&str, f32, f32, f32, f32); 7] = [
 
 fn approach_view(drive: &mut WorldDrive, index: usize) -> (Vec3, Vec3, f32) {
     let (_, x, z, bearing, pitch) = APPROACH_VIEWS[index];
-    let probe = Vec3::new(x, 3.0, z);
+    let probe = basin_world_point(&drive.areas, Vec3::new(x, 3.0, z));
     let forward = Quat::from_rotation_y(-bearing.to_radians()) * Vec3::NEG_Z;
     *drive.step = Step::SettleApproach(index, SETTLE_FRAMES);
     (probe, probe + forward * 10.0, pitch)
@@ -247,7 +247,7 @@ fn common_room_view(drive: &mut WorldDrive) -> (Vec3, Vec3, f32) {
     }
     *drive.step = Step::SettleCommonRoom(SETTLE_FRAMES);
     (
-        Vec3::new(-109.0, 0.5, 506.6),
+        basin_world_point(&drive.areas, Vec3::new(-109.0, 0.5, 506.6)),
         crate::crossing::inn_auditor_post(&drive.areas),
         0.12,
     )
@@ -278,8 +278,8 @@ fn drive_landscapes(drive: &mut WorldDrive) {
         Step::WaitCavernCapture(entity) if drive.captures.get(entity).is_err() => {
             *drive.step = Step::SettleLookout(SETTLE_FRAMES);
             (
-                Vec3::new(-117.0, 18.0, 70.0),
-                Vec3::new(-114.0, 65.0, -100.0),
+                basin_world_point(&drive.areas, Vec3::new(-117.0, 18.0, 70.0)),
+                basin_world_point(&drive.areas, Vec3::new(-114.0, 65.0, -100.0)),
                 -0.14,
             )
         }
@@ -339,8 +339,8 @@ fn drive_landscapes(drive: &mut WorldDrive) {
             }
             *drive.step = Step::SettleTrail(SETTLE_FRAMES);
             (
-                Vec3::new(2.5, 4.0, -26.0),
-                Vec3::new(1.0, 2.0, -50.0),
+                basin_world_point(&drive.areas, Vec3::new(2.5, 4.0, -26.0)),
+                basin_world_point(&drive.areas, Vec3::new(1.0, 2.0, -50.0)),
                 -0.045,
             )
         }

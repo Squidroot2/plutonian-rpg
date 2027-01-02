@@ -1,14 +1,14 @@
 //! Outward Power captures: the shared cast from windup to flight in lamplit Nivalis,
 //! then every outward Power side by side on the unlit Flats.
 use super::{
-    FRAME_STEP, OutputDir, SETTLE_FRAMES, capture_to, fail, place_player,
+    FRAME_STEP, OutputDir, SETTLE_FRAMES, basin_world_point, capture_to, fail, place_player,
     runner::{DriverSystems, track},
 };
 use crate::{
     attributes::{AttributeId, AttributeRanks},
     camera::Orbit,
     combat::Uumma,
-    content::{ContentId, Powers},
+    content::{Areas, ContentId, Powers},
     dialogue::Dialogue,
     outward_pulse::PulseBurst,
     player::{Dodge, Player},
@@ -165,6 +165,7 @@ fn drive_input(
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut orbit: ResMut<Orbit>,
     powers: Res<Powers>,
+    areas: Res<Areas>,
     dialogue: Res<Dialogue>,
     spatial: SpatialQuery,
     mut player: Single<(
@@ -209,6 +210,8 @@ fn drive_input(
     let subject = &SUBJECTS[index];
     match phase {
         Phase::Stage => {
+            let spot = basin_world_point(&areas, subject.spot);
+            let look_target = basin_world_point(&areas, subject.look_target);
             place_player(
                 &spatial,
                 &SpatialQueryFilter::from_excluded_entities([*entity]),
@@ -217,8 +220,8 @@ fn drive_input(
                 transform,
                 &mut orbit,
                 AreaId::NivalisBasin,
-                subject.spot,
-                subject.look_target,
+                spot,
+                look_target,
                 subject.camera_pitch,
                 CAMERA_DISTANCE_M,
             );
