@@ -91,26 +91,13 @@ fn sync_hunting_camp_defeated(
     mut defeats: MessageReader<ActorDefeated>,
     mut commands: Commands,
 ) {
-    let expected = placements
-        .encounters()
-        .filter(|entry| entry.defense_group() == Some(HUNTING_CAMP_GROUP))
-        .count();
-    if expected == 0 {
-        return;
-    }
     let just_defeated: Vec<Entity> = defeats.read().map(|event| event.0).collect();
-    let mut seen = 0usize;
-    let mut alive = 0usize;
-    for (entity, group, dead) in &members {
-        if *group != HUNTING_CAMP_GROUP {
-            continue;
-        }
-        seen += 1;
-        if !dead && !just_defeated.contains(&entity) {
-            alive += 1;
-        }
-    }
-    if seen == expected && alive == 0 {
+    if crate::clan::is_defense_group_defeated(
+        HUNTING_CAMP_GROUP,
+        &placements,
+        &members,
+        &just_defeated,
+    ) {
         commands.queue(|world: &mut World| {
             world
                 .resource_mut::<QuestJournal>()

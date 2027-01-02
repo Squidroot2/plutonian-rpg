@@ -88,9 +88,23 @@ pub const BASIN_PATROL_GROUP: DefenseGroup = DefenseGroup {
     lifetime: AlarmLifetime::UntilRenewal(AreaId::NivalisBasin),
 };
 
+/// The disposable Clan squad holding the Ice Vault off the northeast shelf:
+/// engages on sight, and forgets its alarm when `ice_vault` renews.
+pub const ICE_VAULT_GROUP: DefenseGroup = DefenseGroup {
+    id: ContentId::new("clan_ice_vault"),
+    faction: Faction::Clan,
+    area: AreaId::IceVault,
+    engage_on_sight: true,
+    lifetime: AlarmLifetime::UntilRenewal(AreaId::IceVault),
+};
+
 /// Every authored defending group a save or catalog may refer to.
-pub const DEFENSE_GROUPS: &[DefenseGroup] =
-    &[OUTPOST_GROUP, HUNTING_CAMP_GROUP, BASIN_PATROL_GROUP];
+pub const DEFENSE_GROUPS: &[DefenseGroup] = &[
+    OUTPOST_GROUP,
+    HUNTING_CAMP_GROUP,
+    BASIN_PATROL_GROUP,
+    ICE_VAULT_GROUP,
+];
 
 impl DefenseGroup {
     /// The registered group named `id`, if a save or catalog may refer to it.

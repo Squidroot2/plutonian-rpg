@@ -96,7 +96,9 @@ and its empty space would show where undiscovered Areas lie.
   A large interior can have a sheet of its own when its layout is worth charting.
   That sheet joins the list once the player enters the interior,
   in the same place under its outdoor Area.
-  The [methane mine](methane-mine.md) has one, with a border mark at each of its two ways out.
+  The [methane mine](methane-mine.md) has one, with a border mark at each of its two ways out,
+  and [The Ice Vault](clan-hideouts.md#1-the-ice-vault-northeast-shelf--lower-clan-band) has one
+  linked back to Nivalis Basin.
 
 The map tab also displays the current date in the six-day Plutonian week,
 derived from the same day counter used by sleep and checkpoints.

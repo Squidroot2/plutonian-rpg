@@ -2,7 +2,7 @@
 //! Parsing and help are both generated from these descriptors.
 
 use super::{
-    arbitrary, bombs, cast, crafting, dialogue, documentation, inn_cellar, map, orbit,
+    arbitrary, bombs, cast, crafting, dialogue, documentation, ice_vault, inn_cellar, map, orbit,
     outdoor_area, power_cavern, quest_hud, relay, roster,
     runner::track_existing,
     settings, sleep_allocation,
@@ -170,6 +170,12 @@ pub(super) static NAMED: &[Descriptor] = &[
         outdoor_area::install_methane_mine,
         "Capture the trek over the far shelf, both mine mouths, the workings from the adit to the old drift, and map panel.",
     ),
+    named(
+        "--ice-vault",
+        ice_vault::install,
+        "Capture the northeast shelf spur, Ice Vault entrance, split storage corridor, inner staging room, live Clan cast telegraph without a lantern, and map panel.",
+    )
+    .launched(Launch::CONTINUOUS),
     named(
         "--relay",
         relay::install,

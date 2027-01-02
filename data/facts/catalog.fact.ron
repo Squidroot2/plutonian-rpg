@@ -56,4 +56,5 @@
     (id: "found_clan_mine", description: "The player located the Clan's methane mine beyond Clara Abbey."),
     // TODO(#1114): recorded when the garrison's defeat lands.
     (id: "mine_liberated", description: "The Clan garrison was driven out of the methane mine."),
+    (id: "cleared_ice_vault", description: "Every member of the Clan squad in the Ice Vault was defeated."),
 ]

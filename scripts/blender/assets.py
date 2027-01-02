@@ -34,6 +34,8 @@ import frontier_materials
 import frost_puff
 import growths
 import gullet_moth
+import ice_vault
+import ice_vault_spur
 import ilos_lantern
 import inn_cellar
 import markings
@@ -1459,6 +1461,8 @@ def world():
     perimeter.build()
     worm_nest.reposition_escarpments()
     worm_nest.build()
+    ice_vault_spur.reposition_escarpments()
+    ice_vault_spur.build()
     training_ground.reposition_escarpments()
     training_ground.build()
     bpy.ops.wm.save_as_mainfile(filepath=str(ROOT / 'art/outpost.blend'))
@@ -1480,6 +1484,7 @@ def collision_from_world():
         perimeter.SOLID_PREFIX,
         village.SOLID,
         worm_nest.SOLID_PREFIX,
+        ice_vault_spur.SOLID_PREFIX,
         training_ground.SOLID_PREFIX,
         beacon_trail.SOLID_PREFIX,
     )
@@ -1646,6 +1651,34 @@ def rebuild_beacon_trail():
             name
             for name in source.objects
             if name.startswith(collision_replace_prefixes) and not name.startswith('Waystone lamp')
+        ]
+    for obj in target.objects:
+        bpy.context.scene.collection.objects.link(obj)
+    bpy.context.view_layer.update()
+    save_export('outpost_collision')
+
+
+def rebuild_ice_vault_spur():
+    """Update the northeast shelf spur, perimeter breach, and vault entrance in both outpost scenes."""
+    bpy.context.preferences.filepaths.save_version = 0
+    bpy.context.preferences.filepaths.file_preview_type = 'NONE'
+    outpost = str(ROOT / 'art/outpost.blend')
+    bpy.ops.wm.open_mainfile(filepath=outpost)
+    perimeter.build()
+    ice_vault_spur.reposition_escarpments()
+    ice_vault_spur.build()
+    firmament.outpost_ice()
+    save_export('outpost')
+
+    bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'art/outpost_collision.blend'))
+    perimeter.clear()
+    ice_vault_spur.reposition_escarpments()
+    ice_vault_spur.clear()
+    with bpy.data.libraries.load(outpost, link=False) as (source, target):
+        target.objects = [
+            name
+            for name in source.objects
+            if name.startswith((perimeter.SOLID_PREFIX, ice_vault_spur.SOLID_PREFIX))
         ]
     for obj in target.objects:
         bpy.context.scene.collection.objects.link(obj)
@@ -3527,6 +3560,10 @@ def build_methane_mine():
     build_area_scenes(('methane_mine', methane_mine.build))
 
 
+def build_ice_vault():
+    build_area_scenes(('ice_vault', ice_vault.build))
+
+
 def build_trapper_ridge():
     build_area_scenes(
         ('trapper_ridge', trapper_ridge.build),
@@ -3717,6 +3754,14 @@ ASSET_REGISTRY = (
         rebuild_order=33,
     ),
     AssetEntry(
+        '--ice-vault',
+        ('ice_vault', 'ice_vault_collision'),
+        build_ice_vault,
+        export_selector=True,
+        export_order=40,
+        rebuild_order=34,
+    ),
+    AssetEntry(
         '--listening-flats',
         ('listening_flats', 'listening_flats_collision'),
         build_listening_flats,
@@ -3771,6 +3816,12 @@ ASSET_REGISTRY = (
     ),
     AssetEntry(
         '--build-worm-nest', ('outpost', 'outpost_collision'), rebuild_worm_nest, export_all=False
+    ),
+    AssetEntry(
+        '--build-ice-vault-spur',
+        ('outpost', 'outpost_collision'),
+        rebuild_ice_vault_spur,
+        export_all=False,
     ),
     AssetEntry(
         '--build-beacon-trail',

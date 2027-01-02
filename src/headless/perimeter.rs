@@ -37,6 +37,11 @@ const NORTH_EAST_RIM: &[(f32, f32)] = &[
     (-40.0, -130.7),
     (-13.0, -130.8),
     (13.0, -130.8),
+    (22.0, -130.75),
+];
+// Continue east of the Ice Vault northeast spur breach up to the Beacon Trail breach.
+const NORTH_EAST_CORNER_RIM: &[(f32, f32)] = &[
+    (34.0, -130.72),
     (40.0, -130.7),
     (46.0, -125.0),
     (47.0, -104.0),
@@ -96,7 +101,12 @@ fn check_geometry(
             })
     }));
 
-    for path in [NORTH_EAST_RIM, SOUTH_EAST_RIM, WEST_RIM] {
+    for path in [
+        NORTH_EAST_RIM,
+        NORTH_EAST_CORNER_RIM,
+        SOUTH_EAST_RIM,
+        WEST_RIM,
+    ] {
         for segment in path.windows(2) {
             let start = Vec2::from(segment[0]);
             let end = Vec2::from(segment[1]);
@@ -188,5 +198,18 @@ fn check_geometry(
             )
             .is_none(),
         "the perimeter must leave the northeast mountain pass breach open",
+    );
+    assert!(
+        spatial
+            .cast_shape(
+                capsule,
+                Vec3::new(28.0, 2.0, -129.0),
+                Quat::IDENTITY,
+                Dir3::NEG_Z,
+                &ShapeCastConfig::from_max_distance(3.5),
+                &filter,
+            )
+            .is_none(),
+        "the perimeter must leave the Ice Vault northeast spur breach open",
     );
 }

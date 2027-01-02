@@ -149,6 +149,11 @@
         (id: "clara_camp_leader", enemy: "clan_caster", area: "clara_abbey", position_local: (47.2, 7.5, 233.2), yaw_degrees: 0.0, consequential: true, defense_group: Some("clan_hunting_camp"), speaker: Some("clara_camp_leader")),
         (id: "clara_camp_hunter_west", enemy: "clan_hunter", area: "clara_abbey", position_local: (42.5, 7.5, 236.5), yaw_degrees: 25.0, consequential: true, defense_group: Some("clan_hunting_camp")),
         (id: "clara_camp_hunter_east", enemy: "clan_hunter", area: "clara_abbey", position_local: (55.5, 7.5, 234.8), yaw_degrees: -25.0, consequential: true, defense_group: Some("clan_hunting_camp")),
+        // Disposable lower-band Clan squad holding The Ice Vault off the northeast shelf.
+        (id: "ice_vault_corridor_hunter", enemy: "clan_vault_hunter", area: "ice_vault", position_local: (4.8, -1.0, -15.4), yaw_degrees: 0.0, defense_group: Some("clan_ice_vault")),
+        (id: "ice_vault_staging_hunter_west", enemy: "clan_vault_hunter", area: "ice_vault", position_local: (-5.4, -1.0, -28.4), yaw_degrees: 20.0, defense_group: Some("clan_ice_vault")),
+        (id: "ice_vault_staging_hunter_east", enemy: "clan_vault_hunter", area: "ice_vault", position_local: (6.0, -1.0, -28.6), yaw_degrees: -20.0, defense_group: Some("clan_ice_vault")),
+        (id: "ice_vault_caster", enemy: "clan_vault_caster", area: "ice_vault", position_local: (0.0, -1.0, -34.8), yaw_degrees: 0.0, defense_group: Some("clan_ice_vault")),
     ],
     guard_posts: [
         (id: "guard_west", npc: "sella", position_local: (-4.22, 0.0, -8.77), facing_xz: (1.0, 0.30), interaction_height_m: 0.35, consequential: true),

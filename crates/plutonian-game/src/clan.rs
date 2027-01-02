@@ -17,13 +17,14 @@ use crate::{
     appearance::bind_actor_appearance,
     attributes::{AttributeRanks, CarryLimits, MeleeDamageMultiplier},
     combat::{
-        CombatSystems, ConfirmedHit, Dead, Health, Hit, HitReaction, RemoveColliderOnDeath, Uumma,
+        ActorDefeated, CombatSystems, ConfirmedHit, Dead, Health, Hit, HitReaction,
+        RemoveColliderOnDeath, Uumma,
     },
     content::{
-        ActorCapability, ActorKind, AppearanceChoices, Areas, CLAN_CASTER_POWERS, ClanCasterConfig,
+        ActorCapability, ActorKind, AppearanceChoices, Areas, CLEARED_ICE_VAULT, ClanCasterConfig,
         ClanHunterConfig, ContentId, Enemies, EnemyArchetype, EnemyDefinition, Items,
-        PlacedEncounter, Placements, PlutonianAppearance, Powers, SurfaceRole, clan_loadout,
-        encounter_home,
+        PlacedEncounter, Placements, PlutonianAppearance, PowerTargeting, Powers, SurfaceRole,
+        clan_loadout, encounter_home,
     },
     dialogue::Dialogue,
     enemy::{self, DESTINATION_EPSILON_SQUARED, EncounterClass, Enemy, GroundMovement, LootTable},
@@ -40,8 +41,9 @@ use crate::{
         PLUTONIAN_COLLIDER_RADIUS_M, Player, bind_actor_animation,
     },
     powers::{CastCycle, KnownPowers, RequestCast, caster_components},
+    quest::{FactId, QuestJournal},
     ranged::power_release_point,
-    save::EncounterId,
+    save::{BedSaveSet, EncounterId},
     statuses::{ActorStatuses, StatusProfile},
     terrain::ground_heading,
     weapon::{WeaponAttack, WeaponStance},
@@ -50,11 +52,13 @@ use crate::{
 use avian3d::prelude::*;
 use bevy::{gltf::Gltf, prelude::*};
 
-/// The story hunting camp beyond Clara Abbey and the disposable Basin patrol.
-pub use plutonian_content::{BASIN_PATROL_GROUP, HUNTING_CAMP_GROUP};
+/// The story hunting camp beyond Clara Abbey, the disposable Basin patrol,
+/// and the repeatable Ice Vault hideout squad.
+pub use plutonian_content::{BASIN_PATROL_GROUP, HUNTING_CAMP_GROUP, ICE_VAULT_GROUP};
 
-const CRYSTAL_BOLT: ContentId = CLAN_CASTER_POWERS[0];
-const HEAL: ContentId = CLAN_CASTER_POWERS[1];
+/// Repeatable Clan hideout squads whose full defeat in one visit records a
+/// durable one-time clear fact once (shared across #1120, #1121, and #1122).
+const HIDEOUT_CLEAR_FACTS: [(DefenseGroup, FactId); 1] = [(ICE_VAULT_GROUP, CLEARED_ICE_VAULT)];
 
 /// How far inside the preferred firing distance still counts as the
 /// firing band, mirroring the Spitter roach's tolerance.
@@ -158,6 +162,13 @@ impl Plugin for ClanPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(spawn_clan_camp)
             .add_systems(
+                OnTransition {
+                    exited: GameState::Loading,
+                    entered: GameState::Playing,
+                },
+                sync_hideout_clears.run_if(resource_exists::<QuestJournal>),
+            )
+            .add_systems(
                 Update,
                 renew_clan_encounters
                     .after(crate::save::BedSaveSet)
@@ -203,6 +214,10 @@ impl Plugin for ClanPlugin {
                         .before(InteractionSystems)
                         .run_if(any_with_component::<ClanSpeaker>),
                     record_clan_attackers.in_set(CombatSystems::React),
+                    sync_hideout_clears
+                        .in_set(CombatSystems::React)
+                        .before(BedSaveSet)
+                        .run_if(resource_exists::<QuestJournal>),
                 )
                     .run_if(in_state(GameState::Playing)),
             );
@@ -391,7 +406,7 @@ pub(crate) fn spawn_fighter(
         EnemyArchetype::ClanCaster => {
             let config = definition.clan_caster_config();
             let mut known = KnownPowers::default();
-            for power in CLAN_CASTER_POWERS {
+            for &power in definition.clan_caster_powers() {
                 known.learn(power);
             }
             spawn_clan_fighter(
@@ -1028,7 +1043,175 @@ fn reset_caster_home(
     }
 }
 
-/// Decide whether an engaged Caster casts `Heal` or `CrystalBolt` this tick.
+/// Whether every placed member of `group` is resident and dead (or being
+/// defeated this tick). An absent Area, unloading, a partial squad, or kills
+/// spread across renewals never satisfy `seen == expected && alive == 0`.
+pub(crate) fn is_defense_group_defeated(
+    group: DefenseGroup,
+    placements: &Placements,
+    members: &Query<(Entity, &DefenseGroup, Has<Dead>), With<EncounterId>>,
+    just_defeated: &[Entity],
+) -> bool {
+    let expected = placements
+        .encounters()
+        .filter(|entry| entry.defense_group() == Some(group))
+        .count();
+    if expected == 0 {
+        return false;
+    }
+    let mut seen = 0usize;
+    let mut alive = 0usize;
+    for (entity, member_group, dead) in members {
+        if *member_group != group {
+            continue;
+        }
+        seen += 1;
+        if !dead && !just_defeated.contains(&entity) {
+            alive += 1;
+        }
+    }
+    seen == expected && alive == 0
+}
+
+/// Record the one-time clear fact for each repeatable Clan hideout when its
+/// complete resident squad has been defeated in the current renewal cycle.
+fn sync_hideout_clears(
+    journal: Res<QuestJournal>,
+    placements: Res<Placements>,
+    members: Query<(Entity, &DefenseGroup, Has<Dead>), With<EncounterId>>,
+    mut defeats: MessageReader<ActorDefeated>,
+    mut commands: Commands,
+) {
+    let pending: Vec<(DefenseGroup, FactId)> = HIDEOUT_CLEAR_FACTS
+        .iter()
+        .copied()
+        .filter(|&(_, fact)| !journal.has_fact(fact))
+        .collect();
+    let just_defeated: Vec<Entity> = defeats.read().map(|event| event.0).collect();
+    if pending.is_empty() {
+        return;
+    }
+    let newly_cleared: Vec<FactId> = pending
+        .into_iter()
+        .filter(|&(group, _)| {
+            is_defense_group_defeated(group, &placements, &members, &just_defeated)
+        })
+        .map(|(_, fact)| fact)
+        .collect();
+    if !newly_cleared.is_empty() {
+        commands.queue(move |world: &mut World| {
+            let mut journal = world.resource_mut::<QuestJournal>();
+            for fact in newly_cleared {
+                journal.record_fact(fact);
+            }
+        });
+    }
+}
+
+#[derive(Clone, Copy)]
+struct CasterChoice {
+    power: ContentId,
+    cost: f64,
+}
+
+#[derive(Clone, Copy)]
+struct CasterPulseChoice {
+    power: ContentId,
+    cost: f64,
+    radius_m: f32,
+}
+
+#[derive(Clone, Copy)]
+struct CasterChoices {
+    heal: Option<CasterChoice>,
+    ward: Option<CasterChoice>,
+    pulse: Option<CasterPulseChoice>,
+    projectile: Option<CasterChoice>,
+    /// True when the caster carries a self-status buff or multiple projectiles,
+    /// so it holds fire to save Uumma for its chosen Power instead of dropping
+    /// into a loop of cheaper bolts. Default `[crystal_bolt, heal]` casters
+    /// keep falling through to `crystal_bolt` unchanged.
+    save_for_choice: bool,
+}
+
+/// Powers from `known` grouped by combat role, preferring the strongest heal,
+/// pulse, or projectile and any inactive self-status buff that fits in `max_uumma`.
+fn select_caster_choices(
+    known: &KnownPowers,
+    powers: &Powers,
+    statuses: Option<&ActorStatuses>,
+    max_uumma: f64,
+) -> CasterChoices {
+    let mut best_heal: Option<(u16, CasterChoice)> = None;
+    let mut best_ward: Option<CasterChoice> = None;
+    let mut best_pulse: Option<(u16, CasterPulseChoice)> = None;
+    let mut best_projectile: Option<(u16, CasterChoice)> = None;
+    let mut has_self_status = false;
+    let mut projectile_count = 0usize;
+    for &id in &known.known {
+        let Ok(definition) = powers.get(id) else {
+            continue;
+        };
+        let cost = f64::from(definition.cost);
+        if cost > max_uumma {
+            continue;
+        }
+        let choice = CasterChoice { power: id, cost };
+        match definition.targeting {
+            PowerTargeting::SelfHeal { strength } => {
+                if best_heal.is_none_or(|(best, _)| strength > best) {
+                    best_heal = Some((strength, choice));
+                }
+            }
+            PowerTargeting::SelfStatus { status } => {
+                has_self_status = true;
+                let active = statuses.is_some_and(|active| {
+                    active
+                        .instances()
+                        .iter()
+                        .any(|instance| instance.key.effect_id == status)
+                });
+                if !active && best_ward.is_none() {
+                    best_ward = Some(choice);
+                }
+            }
+            PowerTargeting::OutwardPulse {
+                damage, radius_m, ..
+            } => {
+                if best_pulse.is_none_or(|(best, _)| damage > best) {
+                    best_pulse = Some((
+                        damage,
+                        CasterPulseChoice {
+                            power: id,
+                            cost,
+                            radius_m,
+                        },
+                    ));
+                }
+            }
+            PowerTargeting::Projectile { damage, .. } => {
+                projectile_count += 1;
+                if best_projectile.is_none_or(|(best, _)| damage > best) {
+                    best_projectile = Some((damage, choice));
+                }
+            }
+            PowerTargeting::SelfStamina { .. } => {}
+        }
+    }
+    CasterChoices {
+        heal: best_heal.map(|(_, choice)| choice),
+        ward: best_ward,
+        pulse: best_pulse.map(|(_, choice)| choice),
+        projectile: best_projectile.map(|(_, choice)| choice),
+        save_for_choice: has_self_status || projectile_count > 1,
+    }
+}
+
+/// Decide which Power an engaged Caster commits to this tick, if any.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one focused helper with explicit ECS dependencies"
+)]
 fn choose_caster_cast(
     spatial: &SpatialQuery,
     crowd: &enemy::PursuitCrowd,
@@ -1036,37 +1219,63 @@ fn choose_caster_cast(
     position: Vec3,
     chosen: TargetCandidate,
     config: ClanCasterConfig,
+    known: &KnownPowers,
+    powers: &Powers,
+    statuses: Option<&ActorStatuses>,
     health: &Health,
     uumma: &Uumma,
-    heal_cost: f64,
-    bolt_cost: f64,
     movement: &GroundMovement,
 ) -> Option<(ContentId, Dir3, Quat)> {
+    let choices = select_caster_choices(known, powers, statuses, uumma.maximum());
     let distance = (chosen.position - position).with_y(0.0).length();
     let heading = Dir3::new(chosen.position - position).unwrap_or(Dir3::NEG_Z);
-    // Wounded with breathing room and the Uumma to pay: mend
-    // instead of trading casts. The shared observer still
-    // refuses silently if the pool falls short at payment time.
+    let facing = ground_heading(chosen.position - position);
+    // Close-quarters rush: unleash an outward pulse (such as Frost Pulse)
+    // when the target closes within its burst reach and line of sight is clear.
+    if let Some(pulse) = choices.pulse
+        && distance <= pulse.radius_m
+        && uumma.current() >= pulse.cost
+    {
+        let filter = SpatialQueryFilter::from_excluded_entities([entity, chosen.entity]);
+        if enemy::clear_path(spatial, &filter, position, chosen.position) {
+            return Some((pulse.power, heading, facing));
+        }
+    }
+    // Wounded with breathing room: mend instead of trading casts.
+    // Higher-tier casters hold fire to save Uumma for the heal; default
+    // `[crystal_bolt, heal]` casters keep falling through to bolt.
     if health.current() <= health.maximum() * f64::from(config.heal_below_health_fraction)
         && distance >= config.preferred_range_m - FIRING_ARRIVAL_TOLERANCE_M
-        && uumma.current() >= heal_cost
+        && let Some(heal) = choices.heal
     {
-        return Some((HEAL, heading, ground_heading(chosen.position - position)));
+        if uumma.current() >= heal.cost {
+            return Some((heal.power, heading, facing));
+        }
+        if choices.save_for_choice {
+            return None;
+        }
     }
     let point = firing_point(position, chosen.position, config.preferred_range_m);
     let crowded = distance < config.preferred_range_m - FIRING_ARRIVAL_TOLERANCE_M;
     let cornered = crowded && !movement.can_pass(spatial, &crowd.sight, position, point);
     let in_band =
         distance <= config.preferred_range_m + FIRING_ARRIVAL_TOLERANCE_M && (!crowded || cornered);
-    if in_band && uumma.current() >= bolt_cost {
+    if in_band && let Some(ward) = choices.ward {
+        if uumma.current() >= ward.cost {
+            return Some((ward.power, heading, facing));
+        }
+        if choices.save_for_choice {
+            return None;
+        }
+    }
+    if in_band
+        && let Some(projectile) = choices.projectile
+        && uumma.current() >= projectile.cost
+    {
         let muzzle = power_release_point(position, heading);
         let filter = SpatialQueryFilter::from_excluded_entities([entity, chosen.entity]);
         if enemy::clear_path(spatial, &filter, muzzle, chosen.position) {
-            return Some((
-                CRYSTAL_BOLT,
-                heading,
-                ground_heading(chosen.position - position),
-            ));
+            return Some((projectile.power, heading, facing));
         }
     }
     None
@@ -1097,6 +1306,8 @@ fn plan_casters(
             &mut Transform,
             &mut GroundMovement,
             &CastCycle,
+            &KnownPowers,
+            Option<&ActorStatuses>,
             &Health,
             &Uumma,
             Option<&mut enemy::ReturnPath>,
@@ -1111,15 +1322,19 @@ fn plan_casters(
     let player = players.single().ok();
     let shared_target_ground =
         player.map(|(_, pose)| enemy::target_ground(&crowd, &spatial, pose.translation));
-    let heal_cost = powers
-        .get(HEAL)
-        .ok()
-        .map_or(f64::INFINITY, |power| f64::from(power.cost));
-    let bolt_cost = powers
-        .get(CRYSTAL_BOLT)
-        .map_or(f64::INFINITY, |power| f64::from(power.cost));
-    for (entity, group, mut action, mut pose, mut movement, cycle, health, uumma, mut path) in
-        &mut casters
+    for (
+        entity,
+        group,
+        mut action,
+        mut pose,
+        mut movement,
+        cycle,
+        known,
+        statuses,
+        health,
+        uumma,
+        mut path,
+    ) in &mut casters
     {
         movement.destination = None;
         let position = pose.translation;
@@ -1190,8 +1405,8 @@ fn plan_casters(
             action.last_seen = Some(chosen.ground);
             action.phase = CasterPhase::Engaged;
             if let Some((power, heading, facing)) = choose_caster_cast(
-                &spatial, &crowd, entity, position, chosen, config, health, uumma, heal_cost,
-                bolt_cost, &movement,
+                &spatial, &crowd, entity, position, chosen, config, known, &powers, statuses,
+                health, uumma, &movement,
             ) {
                 pose.rotation = facing;
                 commands.trigger(RequestCast {
@@ -1330,17 +1545,24 @@ mod tests {
     use super::*;
     use crate::{
         combat::{CombatState, HealthRecovery},
-        content::{EnemyArchetype, test_enemies, test_items, test_placements, test_statuses},
+        content::{
+            CLAN_CASTER_POWERS, EnemyArchetype, test_enemies, test_items, test_placements,
+            test_statuses,
+        },
         controls::Keybinds,
         hostility::HostilityPlugin,
         player::Player,
         powers::{CastAim, PowersPlugin},
         ranged::RangedPlugin,
+        statuses::StatusesPlugin,
         test_app::{STEP, spawn_static_floor, step_until},
     };
     use az::CheckedAs;
     use bevy::ecs::system::RunSystemOnce;
     use std::sync::{Arc, Mutex};
+
+    const CRYSTAL_BOLT: ContentId = CLAN_CASTER_POWERS[0];
+    const HEAL: ContentId = CLAN_CASTER_POWERS[1];
 
     fn ticks(seconds: f32) -> usize {
         (seconds / STEP.as_secs_f32())
@@ -1351,15 +1573,21 @@ mod tests {
 
     fn clan_test_app() -> App {
         let mut app = crate::enemy::tests::test_app_builder();
-        app.add_plugins((ClanPlugin, HostilityPlugin, PowersPlugin, RangedPlugin))
-            .add_message::<crate::save::RenewArea>()
-            .insert_resource(test_enemies().clone())
-            .insert_resource(test_placements().clone())
-            .insert_resource(test_statuses().clone())
-            .init_resource::<ButtonInput<KeyCode>>()
-            .init_resource::<ButtonInput<MouseButton>>()
-            .init_resource::<Keybinds>()
-            .insert_resource(Time::<Fixed>::from_duration(STEP));
+        app.add_plugins((
+            ClanPlugin,
+            HostilityPlugin,
+            PowersPlugin,
+            RangedPlugin,
+            StatusesPlugin,
+        ))
+        .add_message::<crate::save::RenewArea>()
+        .insert_resource(test_enemies().clone())
+        .insert_resource(test_placements().clone())
+        .insert_resource(test_statuses().clone())
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<ButtonInput<MouseButton>>()
+        .init_resource::<Keybinds>()
+        .insert_resource(Time::<Fixed>::from_duration(STEP));
         crate::test_app::finish_app(&mut app, 3);
         app
     }
@@ -1369,6 +1597,16 @@ mod tests {
             .spawn((
                 Player::default(),
                 Health::new(500.0),
+                StatusProfile::new(
+                    ActorKind::Player,
+                    [
+                        ActorCapability::Movement,
+                        ActorCapability::Casting,
+                        ActorCapability::MeleeAttack,
+                        ActorCapability::RangedAttack,
+                    ],
+                ),
+                ActorStatuses::default(),
                 RigidBody::Static,
                 Collider::capsule(PLUTONIAN_COLLIDER_RADIUS_M, PLAYER_COLLIDER_LENGTH),
                 Transform::from_translation(position),
@@ -1376,9 +1614,9 @@ mod tests {
             .id()
     }
 
-    fn spawn_clan(
+    fn spawn_clan_id(
         app: &mut App,
-        archetype: EnemyArchetype,
+        definition_id: &str,
         home: Vec3,
         id: &str,
         class: EncounterClass,
@@ -1388,12 +1626,11 @@ mod tests {
         let items = test_items().clone();
         let spawned: Arc<Mutex<Option<Entity>>> = Arc::new(Mutex::new(None));
         let captured = Arc::clone(&spawned);
+        let definition_id = ContentId::new(definition_id);
         let id = ContentId::new(id);
         app.world_mut()
             .run_system_once(move |mut commands: Commands| {
-                let definition = enemies
-                    .get(archetype.id())
-                    .expect("shipped clan definition");
+                let definition = enemies.get(definition_id).expect("shipped clan definition");
                 let entity = spawn_fighter(
                     &mut commands,
                     None,
@@ -1412,6 +1649,17 @@ mod tests {
             .lock()
             .expect("spawn capture")
             .expect("fighter spawned")
+    }
+
+    fn spawn_clan(
+        app: &mut App,
+        archetype: EnemyArchetype,
+        home: Vec3,
+        id: &str,
+        class: EncounterClass,
+        group: DefenseGroup,
+    ) -> Entity {
+        spawn_clan_id(app, archetype.id().as_str(), home, id, class, group)
     }
 
     fn health_of(app: &App, actor: Entity) -> f64 {
@@ -1978,5 +2226,112 @@ mod tests {
         let (renewed, home) = find(world);
         assert_ne!(renewed, fresh);
         assert_eq!(home, expected);
+    }
+
+    /// The Ice Vault Caster fires Crystal Bolt at preferred range, unleashes
+    /// Frost Pulse (damaging and slowing the player) when rushed into pulse
+    /// reach, and casts Heal when wounded with breathing room.
+    #[test]
+    fn vault_caster_casts_bolt_frost_pulse_and_heal() {
+        let frost_pulse = ContentId::new("frost_pulse");
+        let slow_id = ContentId::new("frost_pulse_slow");
+        let config = test_enemies()
+            .get(ContentId::new("clan_vault_caster"))
+            .expect("clan_vault_caster")
+            .clan_caster_config();
+        let mut app = clan_test_app();
+        spawn_static_floor(&mut app);
+
+        let caster_home = Vec3::new(0.0, PLAYER_GROUND_OFFSET, -6.0);
+        let caster = spawn_clan_id(
+            &mut app,
+            "clan_vault_caster",
+            caster_home,
+            "test_vault_caster",
+            EncounterClass::Disposable,
+            ICE_VAULT_GROUP,
+        );
+        let player = spawn_player(&mut app, caster_home + Vec3::Z * config.preferred_range_m);
+
+        // 1. At preferred range, the engage-on-sight Caster fires Crystal Bolt.
+        step_until(&mut app, ticks(4.0), |world| {
+            matches!(
+                world.get::<CastCycle>(caster).expect("cycle"),
+                CastCycle::Casting { power, .. } if *power == CRYSTAL_BOLT
+            )
+        });
+        step_until(&mut app, ticks(4.0), |world| {
+            !world.get::<CastCycle>(caster).expect("cycle").is_casting()
+        });
+
+        // 2. Rush inside Frost Pulse reach: Caster casts Frost Pulse, damaging and slowing the player.
+        let caster_pos = position_of(&app, caster);
+        let player_hp_before = health_of(&app, player);
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player pose")
+            .translation = caster_pos + Vec3::Z * 2.0;
+        let pulse_cost = f64::from(
+            crate::content::test_powers()
+                .get(frost_pulse)
+                .expect("frost_pulse")
+                .cost,
+        );
+        app.world_mut()
+            .get_mut::<Uumma>(caster)
+            .expect("caster uumma")
+            .set_current(pulse_cost + 20.0);
+        step_until(&mut app, ticks(4.0), |world| {
+            matches!(
+                world.get::<CastCycle>(caster).expect("cycle"),
+                CastCycle::Casting { power, aim, .. }
+                    if *power == frost_pulse && *aim == CastAim::Surroundings
+            )
+        });
+        step_until(&mut app, ticks(4.0), |world| {
+            !world.get::<CastCycle>(caster).expect("cycle").is_casting()
+        });
+        app.update();
+        assert!(
+            health_of(&app, player) < player_hp_before,
+            "Frost Pulse damages the rushing player"
+        );
+        assert!(
+            app.world()
+                .get::<ActorStatuses>(player)
+                .expect("player statuses")
+                .instances()
+                .iter()
+                .any(|instance| instance.key.effect_id == slow_id),
+            "Frost Pulse applies frost_pulse_slow to the player"
+        );
+
+        // 3. Wound the caster and back off to preferred range: it casts Heal.
+        let caster_pos = position_of(&app, caster);
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player pose")
+            .translation = caster_pos + Vec3::Z * config.preferred_range_m;
+        let max_hp = app
+            .world()
+            .get::<Health>(caster)
+            .expect("caster health")
+            .maximum();
+        app.world_mut()
+            .get_mut::<Health>(caster)
+            .expect("caster health")
+            .set_current(max_hp * f64::from(config.heal_below_health_fraction) * 0.5);
+        let heal_cost = f64::from(crate::content::test_powers().get(HEAL).expect("heal").cost);
+        app.world_mut()
+            .get_mut::<Uumma>(caster)
+            .expect("caster uumma")
+            .set_current(heal_cost + 20.0);
+        step_until(&mut app, ticks(4.0), |world| {
+            matches!(
+                world.get::<CastCycle>(caster).expect("cycle"),
+                CastCycle::Casting { power, aim, .. }
+                    if *power == HEAL && *aim == CastAim::Caster
+            )
+        });
     }
 }

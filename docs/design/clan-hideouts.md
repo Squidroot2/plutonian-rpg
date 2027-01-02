@@ -73,6 +73,10 @@ Each hideout carries a distinct physical identity, Nivalis Basin region, tactica
   favoring close-to-mid-range skirmishes against disposable Clan Hunters
   and a Clan Caster drawing on foundational and early Novice Powers (such as `Crystal Bolt`, `Frost Pulse`, and `Heal`).
 
+![The northeast shelf spur and the sheltered Ice Vault entrance](images/ice-vault-approach.jpg)
+
+![The split storage corridor, inner staging room, Clan cast telegraph without a lantern, and map sheet](images/ice-vault-interior.jpg)
+
 ### 2. The Sunken Relay *(east Listening Flats — mid Clan band)*
 
 - **Location in Nivalis Basin:**

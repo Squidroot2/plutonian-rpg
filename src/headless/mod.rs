@@ -12,6 +12,7 @@ mod console;
 mod content;
 mod crossing;
 mod headless;
+mod ice_vault;
 mod inn_cellar;
 mod interaction;
 mod methane_mine;
