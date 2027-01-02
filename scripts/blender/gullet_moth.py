@@ -5,7 +5,7 @@ import math
 import bmesh
 import bpy
 from asset_helpers import cone, finish, ico, material, save_export
-from creature_helpers import key_pose, new_action, skin
+from creature_helpers import key_pose, new_action, reset_pose, scene_bounds, skin, smoothstep
 from mathutils import Matrix, Vector
 
 
@@ -286,11 +286,6 @@ def _build_wings(rig, mats):
         )
 
 
-def _smoothstep(t):
-    u = max(0.0, min(1.0, t))
-    return u * u * (3.0 - 2.0 * u)
-
-
 def _pose_wings(rig, frame, inner_l, inner_r, outer_l, outer_r, hind_l, hind_r):
     for suffix, inner, outer, hind, sign in (
         ('L', inner_l, outer_l, hind_l, 1.0),
@@ -357,7 +352,7 @@ def _animate_attack(rig):
     new_action(rig, 'MothAttack')
     for frame in range(frames + 1):
         if frame <= 36:
-            t = _smoothstep(frame / 36.0)
+            t = smoothstep(frame / 36.0)
             y_off = 0.34 * t
             z_off = 0.22 * t
             pitch = -0.34 * t  # nose up (-X in Blender pitches -Y nose toward +Z)
@@ -366,7 +361,7 @@ def _animate_attack(rig):
             wing_hind = -0.45 * t
             gullet_pitch = -0.18 * t
         elif frame <= 52:
-            t = _smoothstep((frame - 36) / 16.0)
+            t = smoothstep((frame - 36) / 16.0)
             y_off = 0.34 - 0.92 * t  # lunges to -0.58 m forward
             z_off = 0.22 - 0.36 * t  # swoops down to -0.14 m
             pitch = -0.34 + 0.60 * t  # snaps nose forward/down
@@ -375,9 +370,9 @@ def _animate_attack(rig):
             wing_hind = -0.45 + 0.95 * t
             gullet_pitch = -0.18 + 0.28 * t
         else:
-            t = _smoothstep((frame - 52) / 38.0)
+            t = smoothstep((frame - 52) / 38.0)
             # Settle smoothly back toward low neutral recovery hover (and close to 0 at end).
-            fade_tail = 1.0 - _smoothstep((frame - 74) / 16.0)
+            fade_tail = 1.0 - smoothstep((frame - 74) / 16.0)
             y_off = -0.58 * (1.0 - t)
             z_off = -0.14 * (1.0 - 0.7 * t) * fade_tail
             pitch = 0.26 * (1.0 - t)
@@ -417,7 +412,7 @@ def _animate_death(rig):
     new_action(rig, 'MothDeath')
     for frame in range(frames + 1):
         t = frame / frames
-        crumple = _smoothstep(t)
+        crumple = smoothstep(t)
         y_slide = -0.14 * crumple
         root_rot = (
             Matrix.Rotation(0.20 * crumple, 3, 'Y')
@@ -459,26 +454,12 @@ def _animate_death(rig):
 
 def _assert_death_floor_clearance(rig):
     """Verify the final MothDeath frame keeps all wings above the floor plane and torso grounded."""
-    rig.animation_data.action = bpy.data.actions['MothDeath']
-    bpy.context.scene.frame_set(54)
-    depsgraph = bpy.context.evaluated_depsgraph_get()
-    all_min_z = math.inf
-    wing_min_z = math.inf
-    for obj in bpy.context.scene.objects:
-        if obj.type != 'MESH':
-            continue
-        eval_obj = obj.evaluated_get(depsgraph)
-        mesh = eval_obj.to_mesh()
-        world = eval_obj.matrix_world
-        min_z = min((world @ v.co).z for v in mesh.vertices)
-        eval_obj.to_mesh_clear()
-        all_min_z = min(all_min_z, min_z)
-        if obj.name.startswith(('Forewing', 'Hindwing')):
-            wing_min_z = min(wing_min_z, min_z)
-    if wing_min_z <= -0.30:
-        raise RuntimeError(f'MothDeath final frame wings dip too low: min_z={wing_min_z:.3f}')
-    if not (-0.38 <= all_min_z <= -0.30):
-        raise RuntimeError(f'MothDeath final frame body base out of range: min_z={all_min_z:.3f}')
+    all_min, _ = scene_bounds(rig, 'MothDeath', 54)
+    wing_min, _ = scene_bounds(rig, 'MothDeath', 54, prefix=('Forewing', 'Hindwing'))
+    if wing_min.z <= -0.30:
+        raise RuntimeError(f'MothDeath final frame wings dip too low: min_z={wing_min.z:.3f}')
+    if not (-0.38 <= all_min.z <= -0.30):
+        raise RuntimeError(f'MothDeath final frame body base out of range: min_z={all_min.z:.3f}')
 
 
 def build():
@@ -503,11 +484,7 @@ def build():
     _animate_death(rig)
     _assert_death_floor_clearance(rig)
 
-    rig.animation_data.action = None
-    bpy.context.scene.frame_set(0)
-    for bone in rig.pose.bones:
-        bone.matrix_basis = Matrix.Identity(4)
-    bpy.context.view_layer.update()
+    reset_pose(rig)
 
 
 def build_membrane_pickup():

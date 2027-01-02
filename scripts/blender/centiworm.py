@@ -4,7 +4,7 @@ import math
 
 import bpy
 from asset_helpers import cone, finish, ico, material, save_export
-from creature_helpers import key_pose, new_action, skin
+from creature_helpers import key_pose, new_action, reset_pose, skin
 from mathutils import Matrix, Vector
 
 # Rig origin sits 0.42 m above the walkable floor (GROUND_OFFSET = 0.42).
@@ -332,11 +332,7 @@ def build():
     _add_attack(rig)
     _add_death(rig)
 
-    rig.animation_data.action = None
-    scene.frame_set(0)
-    for bone in rig.pose.bones:
-        bone.matrix_basis = Matrix.Identity(4)
-    bpy.context.view_layer.update()
+    reset_pose(rig)
     save_export('centiworm')
 
 

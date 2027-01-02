@@ -88,6 +88,7 @@ def scene_bounds(rig, action_name, frame, *, prefix=None):
     depsgraph = bpy.context.evaluated_depsgraph_get()
     mins = Vector((math.inf, math.inf, math.inf))
     maxs = Vector((-math.inf, -math.inf, -math.inf))
+    found_vertex = False
     for obj in bpy.context.scene.objects:
         if obj.type != 'MESH':
             continue
@@ -97,6 +98,7 @@ def scene_bounds(rig, action_name, frame, *, prefix=None):
         mesh = eval_obj.to_mesh()
         world = eval_obj.matrix_world
         for v in mesh.vertices:
+            found_vertex = True
             p = world @ v.co
             mins.x = min(mins.x, p.x)
             mins.y = min(mins.y, p.y)
@@ -105,6 +107,10 @@ def scene_bounds(rig, action_name, frame, *, prefix=None):
             maxs.y = max(maxs.y, p.y)
             maxs.z = max(maxs.z, p.z)
         eval_obj.to_mesh_clear()
+    if not found_vertex:
+        raise RuntimeError(
+            f'No mesh vertices matched in {action_name!r} at frame {frame} (prefix={prefix!r})'
+        )
     return mins, maxs
 
 
@@ -165,23 +171,42 @@ def _smooth_hit_normal(mesh, face_idx, loc_local, fallback_normal):
 def snap_to_surface(target_obj, ray_origin, ray_dir, *, distance=10.0):
     """Raycast onto `target_obj` in world space and return `(hit_location, hit_normal)`.
 
-    Interpolates vertex normals when the hit polygon is smooth-shaded, and returns the exact
-    face normal on flat-shaded facets. Raises `RuntimeError` if the ray misses so feature
-    placement errors fail fast.
+    Interpolates vertex normals against the evaluated mesh when the hit polygon is smooth-shaded,
+    and returns the exact face normal on flat-shaded facets. Raises `RuntimeError` if the ray
+    misses so feature placement errors fail fast.
     """
+    world_dir = Vector(ray_dir)
+    if world_dir.length <= 1e-12:
+        raise ValueError('ray_dir must be non-zero')
+    if distance <= 0.0:
+        raise ValueError(f'distance must be positive (got {distance})')
+    world_dir.normalize()
+
     bpy.context.view_layer.update()
+    depsgraph = bpy.context.evaluated_depsgraph_get()
     world_to_local = target_obj.matrix_world.inverted()
     local_origin = world_to_local @ Vector(ray_origin)
-    local_dir = (world_to_local.to_3x3() @ Vector(ray_dir)).normalized()
+    local_vec = world_to_local.to_3x3() @ world_dir
+    local_scale = local_vec.length
+    if local_scale <= 1e-12:
+        raise ValueError(f'Degenerate transform on {target_obj.name!r} along ray_dir')
+    local_dir = local_vec / local_scale
+    local_distance = distance * local_scale
+
     hit, loc_local, norm_local, face_idx = target_obj.ray_cast(
-        local_origin, local_dir, distance=distance
+        local_origin, local_dir, distance=local_distance, depsgraph=depsgraph
     )
     if not hit:
         raise RuntimeError(
             f'Surface raycast missed {target_obj.name!r} from {tuple(ray_origin)} '
             f'along {tuple(ray_dir)}'
         )
-    norm_local = _smooth_hit_normal(target_obj.data, face_idx, loc_local, norm_local)
+    eval_obj = target_obj.evaluated_get(depsgraph)
+    eval_mesh = eval_obj.to_mesh()
+    try:
+        norm_local = _smooth_hit_normal(eval_mesh, face_idx, loc_local, norm_local)
+    finally:
+        eval_obj.to_mesh_clear()
     world_loc = target_obj.matrix_world @ loc_local
     normal_matrix = world_to_local.transposed().to_3x3()
     world_normal = (normal_matrix @ norm_local).normalized()

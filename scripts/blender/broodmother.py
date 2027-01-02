@@ -4,7 +4,7 @@ import math
 
 import bpy
 from asset_helpers import cone, finish, ico, material, save_export
-from creature_helpers import key_pose, new_action, skin
+from creature_helpers import key_pose, new_action, reset_pose, skin
 from mathutils import Matrix, Vector
 
 # Rig origin sits 1.45 m above the chamber floor (GROUND_OFFSET = 1.45).
@@ -318,9 +318,5 @@ def build():
     _add_slam(rig)
     _add_death(rig)
 
-    rig.animation_data.action = None
-    scene.frame_set(0)
-    for bone in rig.pose.bones:
-        bone.matrix_basis = Matrix.Identity(4)
-    bpy.context.view_layer.update()
+    reset_pose(rig)
     save_export('broodmother')

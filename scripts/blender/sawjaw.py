@@ -589,7 +589,7 @@ def _roost_wing_matrices(side, breath=0.0):
     r_ha_dir = (r_fa_world @ v_ha).rotation_difference(t_ha).to_matrix()
     r_ha_roll = Matrix.Rotation(side * 0.45, 3, t_ha.normalized())
     r_ha = r_ha_roll @ r_ha_dir
-    # Convert world-delta rotations back to parent-relative armature-space rotations for _key_pose.
+    # Convert world-delta rotations back to parent-relative armature-space rotations for key_pose.
     return (
         r_sh,
         r_sh.inverted() @ r_fa_world,

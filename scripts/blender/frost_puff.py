@@ -11,6 +11,7 @@ from creature_helpers import (
     key_pose,
     lerp,
     new_action,
+    place_on_surface,
     reset_pose,
     scene_bounds,
     set_shading,
@@ -499,26 +500,40 @@ def _build_head(rig, mats):
         )
         skin(glint_small, rig, 'Head')
 
-        # Soft glowing aqua oval cheek blush directly under the outer corner of each eye.
+        # Soft glowing aqua oval cheek blush seated flush under the outer corner of each eye.
+        cheek_pos, _, _, cheek_rot = place_on_surface(
+            head,
+            (side * 0.122, -0.40, 0.410),
+            (0.0, 1.0, 0.0),
+            inset=0.004,
+            facing_axis='-Y',
+        )
         cheek = _smooth_sphere(
             f'Cheek {suffix}',
-            (side * 0.122, -0.149, 0.410),
+            cheek_pos,
             (0.028, 0.009, 0.015),
             cheek_glow,
             3,
         )
-        cheek.rotation_euler = (0.0, 0.0, side * -0.44)
+        cheek.rotation_euler = cheek_rot
         skin(cheek, rig, 'Head')
 
-        # Subtle pale ice-crystal brow fleck above each eye (tiny detail from Concept B).
+        # Subtle pale ice-crystal brow fleck seated flush above each eye (Concept B detail).
+        brow_pos, _, _, brow_rot = place_on_surface(
+            head,
+            (side * 0.072, -0.40, 0.514),
+            (0.0, 1.0, 0.0),
+            inset=0.003,
+            facing_axis='-Y',
+        )
         brow = _smooth_sphere(
             f'Brow fleck {suffix}',
-            (side * 0.072, -0.168, 0.514),
+            brow_pos,
             (0.016, 0.008, 0.012),
             crys_mid,
             2,
         )
-        brow.rotation_euler = (0.18, 0.0, side * -0.22)
+        brow.rotation_euler = brow_rot
         skin(brow, rig, 'Head')
 
     # Lush necklace ruff of broad, plump crystal diamonds directly under the chin & cheeks.
