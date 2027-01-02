@@ -6,6 +6,7 @@ use super::{
 };
 use bevy::{
     asset::io::AssetSourceBuilder,
+    post_process::bloom::Bloom,
     prelude::*,
     render::{
         RenderPlugin,
@@ -230,6 +231,7 @@ fn drive_session(
             Entity,
             &mut Transform,
             &mut Projection,
+            &mut Bloom,
             &mut DistanceFog,
             &mut ColorGrading,
         ),
@@ -305,6 +307,7 @@ fn stage_next_job(
             Entity,
             &mut Transform,
             &mut Projection,
+            &mut Bloom,
             &mut DistanceFog,
             &mut ColorGrading,
         ),
@@ -345,8 +348,14 @@ fn stage_next_job(
         }
     };
 
-    let Ok((cam_entity, mut cam_transform, mut cam_projection, mut cam_fog, mut cam_grading)) =
-        camera.single_mut()
+    let Ok((
+        cam_entity,
+        mut cam_transform,
+        mut cam_projection,
+        mut cam_bloom,
+        mut cam_fog,
+        mut cam_grading,
+    )) = camera.single_mut()
     else {
         return Err("Preview camera is missing".into());
     };
@@ -361,9 +370,11 @@ fn stage_next_job(
         job.lighting,
         &job.shot.mount,
         initial_camera,
+        session.ground_anchor,
         session.areas.as_ref(),
         clear_color,
         ambient,
+        &mut cam_bloom,
         &mut cam_fog,
         &mut cam_grading,
         meshes,

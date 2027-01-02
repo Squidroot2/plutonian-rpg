@@ -182,13 +182,17 @@ pub fn run(options: Options) {
     app.run();
 }
 
+pub const DEFAULT_CLEAR_COLOR: Color = Color::srgb(0.008, 0.014, 0.027);
+pub const DEFAULT_AMBIENT_COLOR: Color = Color::srgb(0.70, 0.68, 0.78);
+pub const DEFAULT_AMBIENT_BRIGHTNESS: f32 = 104.0;
+
 pub fn add_desktop_rendering(app: &mut App, window: Window, render: RenderPlugin) {
     let (assets, data) = paths::desktop_roots();
     app.register_asset_source("data", AssetSourceBuilder::platform_default(data, None));
-    app.insert_resource(ClearColor(Color::srgb(0.008, 0.014, 0.027)))
+    app.insert_resource(ClearColor(DEFAULT_CLEAR_COLOR))
         .insert_resource(GlobalAmbientLight {
-            color: Color::srgb(0.70, 0.68, 0.78),
-            brightness: 104.0,
+            color: DEFAULT_AMBIENT_COLOR,
+            brightness: DEFAULT_AMBIENT_BRIGHTNESS,
             ..default()
         })
         .add_plugins(

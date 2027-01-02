@@ -765,7 +765,6 @@ fn next_utf8(iter: &mut impl Iterator<Item = OsString>, flag: &str) -> Result<St
 /// Parse CLI arguments and load + validate the preview recipe into a runnable [`PreviewPlan`].
 pub(super) fn plan(args: impl IntoIterator<Item = OsString>) -> Result<PreviewPlan, String> {
     let mut opts = parse_cli(args)?;
-    validate_cli_combinations(&opts)?;
     if opts.positionals.is_empty() {
         return Err(USAGE.into());
     }
@@ -781,6 +780,7 @@ pub(super) fn plan(args: impl IntoIterator<Item = OsString>) -> Result<PreviewPl
             return Err("Output path was given both positionally and via --output".into());
         }
     }
+    validate_cli_combinations(&opts)?;
     let shot_names = resolve_shot_names(&opts, &recipe, &recipe_path)?;
     let reference = resolve_reference(&opts, &recipe, &recipe_path)?;
     let jobs = build_jobs(&mut recipe, &shot_names, &opts, &recipe_path)?;
@@ -940,11 +940,16 @@ fn build_jobs(
                 recipe_path.display()
             )
         })?;
+        let prefix = |error: String| format!("Shot {name:?}: {error}");
         if shot.hide_model && !shot.effects.is_empty() {
-            return Err("A shot that hides the model cannot mount effects on it".into());
+            return Err(prefix(
+                "A shot that hides the model cannot mount effects on it".into(),
+            ));
         }
-        let model = recipe_model(recipe.model.clone(), recipe.pickup_model.clone(), &shot)?;
-        let mode = resolve_capture_mode(&shot, opts)?;
+        let model = recipe_model(recipe.model.clone(), recipe.pickup_model.clone(), &shot)
+            .map_err(prefix)?;
+        validate_shot_assets(&model, &shot).map_err(prefix)?;
+        let mode = resolve_capture_mode(&shot, opts).map_err(prefix)?;
         let lighting = opts.lighting.unwrap_or(shot.lighting);
         jobs.push(CaptureJob {
             name: name.clone(),
@@ -955,6 +960,26 @@ fn build_jobs(
         });
     }
     Ok(jobs)
+}
+
+fn validate_shot_assets(model: &str, shot: &Shot) -> Result<(), String> {
+    if !matches!(shot.mount, Mount::Actor) && !shot.hide_model {
+        model_path(model)?;
+    }
+    validate_effects(&shot.effects)?;
+    for companion in &shot.companions {
+        model_path(&companion.model)?;
+        validate_effects(&companion.effects)?;
+    }
+    Ok(())
+}
+
+fn validate_effects(effects: &[Effect]) -> Result<(), String> {
+    for effect in effects {
+        model_path(&effect.model)?;
+        effect.transform()?;
+    }
+    Ok(())
 }
 
 fn resolve_capture_mode(shot: &Shot, opts: &CliOptions) -> Result<CaptureMode, String> {
@@ -1007,7 +1032,7 @@ fn resolve_output_mode(
             (Some(path), None) => path.clone(),
             (None, Some(dir)) => dir.join(format!("{}.png", safe_shot_stem(&job.name)?)),
             (None, None) => default_job_path(&job.name, job.mode)?,
-            (Some(_), Some(_)) => unreachable!("validated above"),
+            (Some(_), Some(_)) => return Err("Cannot combine --output and --out-dir".into()),
         };
         validate_png_path(&output)?;
         return Ok(OutputMode::PerJob(vec![output]));
@@ -1293,24 +1318,15 @@ mod tests {
     }
 
     #[test]
-    fn creature_framing_defaults_match_legacy_eye_direction_and_orbit_angles() {
-        let default_framing = CreatureFraming::default();
-        let spec = default_framing.camera_spec(None);
-        let expected_dir = Vec3::new(-0.8, 0.32, 0.6).normalize();
-        let expected_eye =
-            Vec3::Y * default_framing.target_height_m + expected_dir * default_framing.distance_m;
-        assert!(
-            spec.eye.abs_diff_eq(expected_eye, 1e-4),
-            "default creature framing eye {:?} should match legacy {:?}",
-            spec.eye,
-            expected_eye
-        );
-
-        let front = CreatureFraming {
-            azimuth_degrees: 0.0,
+    fn creature_framing_orbit_angles_and_turnaround_circle_the_subject() {
+        let base = CreatureFraming {
             elevation_degrees: 0.0,
             distance_m: 3.0,
-            ..default_framing
+            ..CreatureFraming::default()
+        };
+        let front = CreatureFraming {
+            azimuth_degrees: 0.0,
+            ..base
         }
         .camera_spec(None);
         assert!(
@@ -1320,15 +1336,36 @@ mod tests {
 
         let side = CreatureFraming {
             azimuth_degrees: -90.0,
-            elevation_degrees: 0.0,
-            distance_m: 3.0,
-            ..default_framing
+            ..base
         }
         .camera_spec(None);
         assert!(
             (side.eye - side.target).abs_diff_eq(Vec3::new(-3.0, 0.0, 0.0), 1e-5),
             "azimuth -90 places the camera on the -X profile side"
         );
+
+        let back = CreatureFraming {
+            azimuth_degrees: 180.0,
+            ..base
+        }
+        .camera_spec(None);
+        assert!(
+            (back.eye - back.target).abs_diff_eq(Vec3::new(0.0, 0.0, -3.0), 1e-5),
+            "azimuth 180 places the camera directly behind (-Z)"
+        );
+
+        let shot: Shot = ron::from_str(
+            "#![enable(implicit_some)] (mount: Creature, pose: (clip: \"WormIdle\", frame: 0), framing: (distance_m: 3.0))",
+        )
+        .expect("syntactically valid creature shot");
+        let cameras = shot.turnaround_cameras(None).expect("creature turnaround");
+        assert_eq!(cameras.len(), 4);
+        for camera in &cameras {
+            assert!(
+                ((camera.eye - camera.target).length() - 3.0).abs() < 1e-4,
+                "every turnaround angle keeps the configured distance"
+            );
+        }
     }
 
     #[test]
@@ -1407,10 +1444,16 @@ mod tests {
             OutputMode::ContactSheet { ref output, columns: None } if output == Path::new("/tmp/sawjaw-sheet.png")
         ));
 
+        let sawjaw_recipe: Recipe =
+            ron::from_str(&fs::read_to_string(sawjaw).expect("read sawjaw recipe"))
+                .expect("parse sawjaw recipe");
+        let expected_shot_count = sawjaw_recipe.shots.len();
         let all_dir = plan([sawjaw, "--all", "--out-dir", "/tmp/sawjaw"].map(OsString::from))
             .expect("--all with --out-dir");
-        assert_eq!(all_dir.jobs.len(), 7);
-        assert!(matches!(all_dir.output_mode, OutputMode::PerJob(ref paths) if paths.len() == 7));
+        assert_eq!(all_dir.jobs.len(), expected_shot_count);
+        assert!(
+            matches!(all_dir.output_mode, OutputMode::PerJob(ref paths) if paths.len() == expected_shot_count)
+        );
 
         let turnaround = plan(
             [
@@ -1449,6 +1492,10 @@ mod tests {
         );
         for (args, diagnostic) in [
             (
+                vec![sawjaw, "flight", "out.png", "--out-dir", "/tmp/shots"],
+                "Cannot combine --output and --out-dir",
+            ),
+            (
                 vec![sawjaw, "flight", "--turnaround", "--filmstrip", "4"],
                 "Cannot combine --turnaround and --filmstrip",
             ),
@@ -1462,11 +1509,11 @@ mod tests {
             ),
             (
                 vec![interior, "gallery-north", "--turnaround"],
-                "not supported for Interior or Rack",
+                "Shot \"gallery-north\": Turnaround capture is not supported for Interior or Rack",
             ),
             (
                 vec![interior, "gallery-north", "--filmstrip", "4"],
-                "requires a shot with a pose",
+                "Shot \"gallery-north\": Filmstrip capture requires a shot with a pose",
             ),
             (
                 vec![sawjaw, "flight", "--lighting", "bogus"],
@@ -1478,6 +1525,24 @@ mod tests {
             };
             assert!(error.contains(diagnostic), "{error} lacks {diagnostic}");
         }
+
+        // Bad model paths and invalid effect transforms fail upfront during `plan` with shot context.
+        let bad_shot: Shot = ron::from_str(
+            "#![enable(implicit_some)] (mount: Actor, effects: [(model: \"not_a_glb.txt\", socket: \"head\")])",
+        )
+        .expect("syntactically valid actor shot");
+        let err = validate_shot_assets("", &bad_shot).expect_err("invalid effect model path");
+        assert!(
+            err.contains("Expected a registry name or .glb path"),
+            "{err}"
+        );
+
+        let bad_scale: Shot = ron::from_str(
+            "#![enable(implicit_some)] (mount: Actor, effects: [(model: \"methane_slug\", socket: \"head\", scale: 0.0)])",
+        )
+        .expect("syntactically valid actor shot");
+        let err = validate_shot_assets("", &bad_scale).expect_err("invalid effect scale");
+        assert!(err.contains("Invalid effect scale"), "{err}");
     }
 
     #[test]

@@ -2,7 +2,7 @@ pub mod body_build {
     pub use crate::body_build::apply;
 }
 pub mod camera {
-    pub use crate::camera::{Orbit, world_camera};
+    pub use crate::camera::{GAMEPLAY_BLOOM, Orbit, world_camera};
 }
 pub mod content {
     pub use crate::content::{

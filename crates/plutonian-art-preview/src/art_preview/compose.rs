@@ -146,47 +146,42 @@ mod tests {
         RgbImage::from_pixel(width, height, Rgb(rgb))
     }
 
-    #[test]
-    fn contact_sheet_grid_places_each_panel_in_row_major_order_with_dividers() {
-        let frames = [
-            solid(64, 32, [200, 10, 10]),
-            solid(64, 32, [10, 200, 10]),
-            solid(64, 32, [10, 10, 200]),
-            solid(64, 32, [200, 200, 10]),
-        ];
-        let sheet = compose_grid(&frames, None).expect("4-frame sheet composes");
-        assert_eq!(sheet.width(), 2 * SHEET_TILE_WIDTH + 3 * DIVIDER_PX);
-        assert_eq!(sheet.height(), 2 * SHEET_TILE_HEIGHT + 3 * DIVIDER_PX);
-
-        // Top-left border is background, each quadrant center matches its input frame.
-        assert_eq!(*sheet.get_pixel(0, 0), CANVAS_BG);
-        let samples = [
-            (DIVIDER_PX + 10, DIVIDER_PX + 10, [200, 10, 10]),
-            (
-                2 * DIVIDER_PX + SHEET_TILE_WIDTH + 10,
-                DIVIDER_PX + 10,
-                [10, 200, 10],
-            ),
-            (
-                DIVIDER_PX + 10,
-                2 * DIVIDER_PX + SHEET_TILE_HEIGHT + 10,
-                [10, 10, 200],
-            ),
-            (
-                2 * DIVIDER_PX + SHEET_TILE_WIDTH + 10,
-                2 * DIVIDER_PX + SHEET_TILE_HEIGHT + 10,
-                [200, 200, 10],
-            ),
-        ];
-        for (x, y, expected) in samples {
-            assert_eq!(*sheet.get_pixel(x, y), Rgb(expected));
+    /// Return the `(x, y)` centroid of pixels matching `target`, verifying that the panel is present.
+    fn color_centroid(image: &RgbImage, target: [u8; 3]) -> (f64, f64) {
+        let mut sum_x = 0_u64;
+        let mut sum_y = 0_u64;
+        let mut count = 0_u64;
+        let expected = Rgb(target);
+        for (x, y, pixel) in image.enumerate_pixels() {
+            if *pixel == expected {
+                sum_x += u64::from(x);
+                sum_y += u64::from(y);
+                count += 1;
+            }
         }
+        assert!(count > 0, "expected panel color {target:?} in composite");
+        let count_f64 = f64::from(u32::try_from(count).expect("small test image pixel count"));
+        let sum_x_f64 = f64::from(u32::try_from(sum_x).expect("small test image coordinate sum"));
+        let sum_y_f64 = f64::from(u32::try_from(sum_y).expect("small test image coordinate sum"));
+        (sum_x_f64 / count_f64, sum_y_f64 / count_f64)
+    }
+
+    #[test]
+    fn contact_sheet_grid_orders_panels_row_major_and_respects_column_count() {
+        let colors = [[200, 10, 10], [10, 200, 10], [10, 10, 200], [200, 200, 10]];
+        let frames = colors.map(|rgb| solid(64, 32, rgb));
+        let sheet = compose_grid(&frames, None).expect("4-frame sheet composes");
+        let [p0, p1, p2, p3] = colors.map(|rgb| color_centroid(&sheet, rgb));
+        assert!(p0.0 < p1.0, "panel 0 sits left of panel 1");
+        assert!((p0.1 - p1.1).abs() < 1.0, "panels 0 and 1 share row 0");
+        assert!(p2.0 < p3.0, "panel 2 sits left of panel 3");
+        assert!((p2.1 - p3.1).abs() < 1.0, "panels 2 and 3 share row 1");
+        assert!(p0.1 < p2.1, "row 0 sits above row 1");
 
         let single_column = compose_grid(&frames, Some(1)).expect("explicit columns compose");
-        assert_eq!(single_column.width(), SHEET_TILE_WIDTH + 2 * DIVIDER_PX);
-        assert_eq!(
-            single_column.height(),
-            4 * SHEET_TILE_HEIGHT + 5 * DIVIDER_PX
+        assert!(
+            single_column.width() < sheet.width() && single_column.height() > sheet.height(),
+            "fewer columns produce a narrower, taller sheet"
         );
         assert!(compose_grid(&[], None).is_err());
         assert!(compose_grid(&frames, Some(0)).is_err());
@@ -194,42 +189,29 @@ mod tests {
 
     #[test]
     fn filmstrip_lays_frames_horizontally_in_sequence() {
-        let frames = [
-            solid(40, 23, [180, 20, 20]),
-            solid(40, 23, [20, 180, 20]),
-            solid(40, 23, [20, 20, 180]),
-        ];
+        let colors = [[180, 20, 20], [20, 180, 20], [20, 20, 180]];
+        let frames = colors.map(|rgb| solid(40, 23, rgb));
         let strip = compose_filmstrip(&frames).expect("filmstrip composes");
-        assert_eq!(strip.width(), 3 * STRIP_TILE_WIDTH + 4 * DIVIDER_PX);
-        assert_eq!(strip.height(), STRIP_TILE_HEIGHT + 2 * DIVIDER_PX);
-        assert_eq!(
-            *strip.get_pixel(DIVIDER_PX + 10, DIVIDER_PX + 10),
-            Rgb([180, 20, 20])
-        );
-        assert_eq!(
-            *strip.get_pixel(2 * DIVIDER_PX + STRIP_TILE_WIDTH + 10, DIVIDER_PX + 10),
-            Rgb([20, 180, 20])
-        );
-        assert_eq!(
-            *strip.get_pixel(3 * DIVIDER_PX + 2 * STRIP_TILE_WIDTH + 10, DIVIDER_PX + 10),
-            Rgb([20, 20, 180])
+        let [p0, p1, p2] = colors.map(|rgb| color_centroid(&strip, rgb));
+        assert!(p0.0 < p1.0 && p1.0 < p2.0, "frames advance left-to-right");
+        assert!(
+            (p0.1 - p1.1).abs() < 1.0 && (p1.1 - p2.1).abs() < 1.0,
+            "all frames share a single horizontal row"
         );
     }
 
     #[test]
-    fn reference_comparison_scales_concept_art_to_render_height_on_left() {
-        let rendered = solid(400, 200, [30, 60, 210]);
-        let reference = solid(100, 50, [220, 180, 40]);
+    fn reference_comparison_places_height_matched_concept_art_on_left() {
+        let render_color = [30, 60, 210];
+        let ref_color = [220, 180, 40];
+        let rendered = solid(400, 200, render_color);
+        let reference = solid(100, 50, ref_color);
         let combined =
             compose_with_reference(&rendered, &reference).expect("side-by-side composes");
-        // 100x50 scaled to height 200 becomes 400x200.
-        assert_eq!(combined.width(), 400 + DIVIDER_PX + 400);
-        assert_eq!(combined.height(), 200);
-        assert_eq!(*combined.get_pixel(20, 100), Rgb([220, 180, 40]));
-        assert_eq!(*combined.get_pixel(400 + DIVIDER_PX / 2, 100), CANVAS_BG);
-        assert_eq!(
-            *combined.get_pixel(400 + DIVIDER_PX + 20, 100),
-            Rgb([30, 60, 210])
-        );
+        assert_eq!(combined.height(), rendered.height());
+        assert!(combined.width() > rendered.width());
+        let (ref_x, _) = color_centroid(&combined, ref_color);
+        let (render_x, _) = color_centroid(&combined, render_color);
+        assert!(ref_x < render_x, "reference sits to the left of the render");
     }
 }

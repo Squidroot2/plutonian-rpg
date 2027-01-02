@@ -2,8 +2,12 @@ use super::{
     recipe::{ACTOR_ORIGIN, CameraSpec, Mount},
     scene::ShotEntity,
 };
-use bevy::{light::CascadeShadowConfig, prelude::*, render::view::ColorGrading};
+use bevy::{
+    light::CascadeShadowConfig, post_process::bloom::Bloom, prelude::*, render::view::ColorGrading,
+};
 use plutonian_rpg::runtime::{
+    DEFAULT_AMBIENT_BRIGHTNESS, DEFAULT_AMBIENT_COLOR, DEFAULT_CLEAR_COLOR,
+    camera::{GAMEPLAY_BLOOM, world_camera},
     content::Areas,
     lantern::{LANTERN_LIGHT_COLOR, LANTERN_LIGHT_INTENSITY, LANTERN_LIGHT_RANGE_M},
     world::{
@@ -12,14 +16,6 @@ use plutonian_rpg::runtime::{
     },
 };
 use serde::Deserialize;
-
-// Default exterior clear/ambient/fog values matching `add_desktop_rendering` and `world_camera`.
-const DEFAULT_CLEAR_COLOR: Color = Color::srgb(0.008, 0.014, 0.027);
-const DEFAULT_AMBIENT_COLOR: Color = Color::srgb(0.70, 0.68, 0.78);
-const DEFAULT_AMBIENT_BRIGHTNESS: f32 = 104.0;
-const DEFAULT_FOG_COLOR: Color = Color::srgb(0.092, 0.078, 0.126);
-const DEFAULT_FOG_START_M: f32 = 14.0;
-const DEFAULT_FOG_END_M: f32 = 142.0;
 
 // Dim cool fill for a standalone interior, in place of the surface
 // directional lights: imported fixture point lights carry the scene,
@@ -45,7 +41,7 @@ const BACKDROP_FLOOR_RADIUS_M: f32 = 140.0;
 
 pub(super) const LIGHTING_NAMES: &str = "outpost, surface_trail, high_ice, fractured_ice, cavern, hushcap_caverns, worm_nest, neutral_studio";
 
-/// Lighting preset controlling ambient, fog, color grading, and directional/point lights.
+/// Lighting preset controlling ambient, fog, bloom, color grading, and directional/point lights.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 pub(super) enum PreviewLighting {
     /// Real Nivalis Outpost courtyard lighting (or dim interior fill for `Mount::Interior`).
@@ -124,15 +120,17 @@ impl PreviewLighting {
     }
 }
 
-/// Apply the shot's lighting preset to the clear color, ambient, camera fog/grading,
+/// Apply the shot's lighting preset to the clear color, ambient, camera bloom/fog/grading,
 /// preview light entities, and optional matte backdrop floor.
 pub(super) fn apply(
     lighting: PreviewLighting,
     mount: &Mount,
     camera: CameraSpec,
+    ground_anchor: Option<Entity>,
     areas: Option<&Areas>,
     clear_color: &mut ClearColor,
     ambient: &mut GlobalAmbientLight,
+    bloom: &mut Bloom,
     fog: &mut DistanceFog,
     grading: &mut ColorGrading,
     meshes: &mut Assets<Mesh>,
@@ -142,8 +140,10 @@ pub(super) fn apply(
     let interior = matches!(mount, Mount::Interior);
     match lighting {
         PreviewLighting::Outpost => {
+            let (_, default_bloom, default_fog, _) = world_camera();
             clear_color.0 = DEFAULT_CLEAR_COLOR;
-            *fog = default_fog();
+            *bloom = default_bloom;
+            *fog = default_fog;
             *grading = ColorGrading::default();
             if interior {
                 ambient.color = INTERIOR_AMBIENT_COLOR;
@@ -161,6 +161,7 @@ pub(super) fn apply(
             clear_color.0 = STUDIO_CLEAR_COLOR;
             ambient.color = Color::WHITE;
             ambient.brightness = STUDIO_AMBIENT_BRIGHTNESS;
+            *bloom = GAMEPLAY_BLOOM;
             *fog = DistanceFog {
                 color: STUDIO_CLEAR_COLOR,
                 falloff: FogFalloff::Linear {
@@ -177,7 +178,7 @@ pub(super) fn apply(
                 .game_profile()
                 .expect("every non-Outpost, non-Studio preset maps to a game lighting profile");
             let loc = lighting_preset(profile);
-            apply_location_lighting(loc, clear_color, ambient, fog, grading);
+            apply_location_lighting(loc, clear_color, ambient, bloom, fog, grading);
             if profile.is_dark() {
                 if !interior {
                     spawn_cavern_lantern(commands, camera);
@@ -197,20 +198,9 @@ pub(super) fn apply(
             meshes,
             materials,
             mount,
-            camera.parent,
+            ground_anchor,
             floor_color,
         );
-    }
-}
-
-fn default_fog() -> DistanceFog {
-    DistanceFog {
-        color: DEFAULT_FOG_COLOR,
-        falloff: FogFalloff::Linear {
-            start: DEFAULT_FOG_START_M,
-            end: DEFAULT_FOG_END_M,
-        },
-        ..default()
     }
 }
 
@@ -218,12 +208,17 @@ fn apply_location_lighting(
     loc: LocationLighting,
     clear_color: &mut ClearColor,
     ambient: &mut GlobalAmbientLight,
+    bloom: &mut Bloom,
     fog: &mut DistanceFog,
     grading: &mut ColorGrading,
 ) {
     clear_color.0 = Color::LinearRgba(loc.fog_color);
     ambient.color = Color::LinearRgba(loc.ambient_color);
     ambient.brightness = loc.ambient_brightness;
+    *bloom = Bloom {
+        intensity: GAMEPLAY_BLOOM.intensity * loc.bloom_scale,
+        ..GAMEPLAY_BLOOM
+    };
     *fog = DistanceFog {
         color: Color::LinearRgba(loc.fog_color),
         falloff: FogFalloff::Linear {
@@ -310,7 +305,7 @@ fn spawn_backdrop_floor(
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     mount: &Mount,
-    floor_anchor: Option<Entity>,
+    ground_anchor: Option<Entity>,
     color: Color,
 ) {
     let mesh = meshes.add(Circle::new(BACKDROP_FLOOR_RADIUS_M));
@@ -321,11 +316,16 @@ fn spawn_backdrop_floor(
         ..default()
     });
     let flat = Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);
-    let mut entity = commands.spawn((ShotEntity, Mesh3d(mesh), MeshMaterial3d(material)));
+    let mut entity = commands.spawn((
+        ShotEntity,
+        Mesh3d(mesh),
+        MeshMaterial3d(material),
+        Transform::from_rotation(flat),
+    ));
     match mount {
         Mount::Creature | Mount::Ground => {
-            if let Some(anchor) = floor_anchor {
-                entity.insert((ChildOf(anchor), Transform::from_rotation(flat)));
+            if let Some(anchor) = ground_anchor {
+                entity.insert(ChildOf(anchor));
             }
         }
         _ => {
@@ -337,6 +337,45 @@ fn spawn_backdrop_floor(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn apply_in_app(
+        app: &mut App,
+        preset: PreviewLighting,
+        mount: &Mount,
+        camera: CameraSpec,
+        ground_anchor: Option<Entity>,
+        bloom: &mut Bloom,
+        fog: &mut DistanceFog,
+        grading: &mut ColorGrading,
+    ) {
+        app.world_mut()
+            .resource_scope(|world, mut clear: Mut<ClearColor>| {
+                world.resource_scope(|world, mut ambient: Mut<GlobalAmbientLight>| {
+                    world.resource_scope(|world, mut meshes: Mut<Assets<Mesh>>| {
+                        world.resource_scope(
+                            |world, mut materials: Mut<Assets<StandardMaterial>>| {
+                                apply(
+                                    preset,
+                                    mount,
+                                    camera,
+                                    ground_anchor,
+                                    None,
+                                    &mut clear,
+                                    &mut ambient,
+                                    bloom,
+                                    fog,
+                                    grading,
+                                    &mut meshes,
+                                    &mut materials,
+                                    &mut world.commands(),
+                                );
+                            },
+                        );
+                    });
+                });
+            });
+        app.world_mut().flush();
+    }
 
     #[test]
     fn cli_lighting_parser_accepts_snake_kebab_and_pascal_names_and_rejects_unknown() {
@@ -365,7 +404,7 @@ mod tests {
     }
 
     #[test]
-    fn studio_and_area_presets_apply_distinct_lights_and_backdrop_floor() {
+    fn presets_apply_bloom_scaling_studio_rig_and_horizontal_ground_backdrop() {
         let mut app = App::new();
         app.add_plugins(AssetPlugin::default())
             .init_asset::<Mesh>()
@@ -373,54 +412,80 @@ mod tests {
             .insert_resource(ClearColor::default())
             .insert_resource(GlobalAmbientLight::default());
 
+        let anchor = app.world_mut().spawn(Transform::IDENTITY).id();
+        // Ground mount with an unparented view (e.g. Detail) must still parent the backdrop floor
+        // to the session's ground anchor and lay the disc flat horizontally.
         let camera = CameraSpec {
             eye: Vec3::new(0.0, 1.0, 3.0),
             target: Vec3::new(0.0, 0.5, 0.0),
             fov_degrees: 35.0,
             parent: None,
         };
-        let mut fog = default_fog();
+        let (_, mut bloom, mut fog, _) = world_camera();
         let mut grading = ColorGrading::default();
-        app.world_mut()
-            .resource_scope(|world, mut clear: Mut<ClearColor>| {
-                world.resource_scope(|world, mut ambient: Mut<GlobalAmbientLight>| {
-                    world.resource_scope(|world, mut meshes: Mut<Assets<Mesh>>| {
-                        world.resource_scope(
-                            |world, mut materials: Mut<Assets<StandardMaterial>>| {
-                                apply(
-                                    PreviewLighting::NeutralStudio,
-                                    &Mount::Actor,
-                                    camera,
-                                    None,
-                                    &mut clear,
-                                    &mut ambient,
-                                    &mut fog,
-                                    &mut grading,
-                                    &mut meshes,
-                                    &mut materials,
-                                    &mut world.commands(),
-                                );
-                            },
-                        );
-                    });
-                });
-            });
-        app.world_mut().flush();
 
+        apply_in_app(
+            &mut app,
+            PreviewLighting::HushcapCaverns,
+            &Mount::Ground,
+            camera,
+            Some(anchor),
+            &mut bloom,
+            &mut fog,
+            &mut grading,
+        );
+        let expected_hushcap = GAMEPLAY_BLOOM.intensity
+            * lighting_preset(LightingProfileId::HushcapCaverns).bloom_scale;
+        assert!(
+            (bloom.intensity - expected_hushcap).abs() < 1e-5,
+            "area preset applies the profile's bloom_scale"
+        );
+        let mut floors = app
+            .world_mut()
+            .query_filtered::<(&Transform, Option<&ChildOf>), With<Mesh3d>>();
+        let (floor_transform, floor_parent) = floors
+            .single(app.world())
+            .expect("non-Outpost preset spawns a backdrop floor");
+        assert_eq!(
+            floor_parent.map(ChildOf::parent),
+            Some(anchor),
+            "Ground mount parents its backdrop floor to the ground anchor even when the camera is unparented"
+        );
+        assert!(
+            (floor_transform.rotation * Vec3::Z).abs_diff_eq(Vec3::Y, 1e-5),
+            "backdrop disc normal points straight up (+Y)"
+        );
+
+        // Switching to NeutralStudio resets bloom to default gameplay intensity and spawns the 3-point rig.
+        apply_in_app(
+            &mut app,
+            PreviewLighting::NeutralStudio,
+            &Mount::Actor,
+            camera,
+            None,
+            &mut bloom,
+            &mut fog,
+            &mut grading,
+        );
+        assert_eq!(bloom.intensity, GAMEPLAY_BLOOM.intensity);
         let directional_count = app
             .world_mut()
             .query::<&DirectionalLight>()
             .iter(app.world())
             .count();
-        let floor_count = app.world_mut().query::<&Mesh3d>().iter(app.world()).count();
         assert_eq!(directional_count, 3, "studio rig spawns key, fill, and rim");
-        assert_eq!(
-            floor_count, 1,
-            "studio preset spawns a neutral backdrop floor"
+
+        // Switching to Outpost also resets bloom and fog to world_camera defaults.
+        apply_in_app(
+            &mut app,
+            PreviewLighting::Outpost,
+            &Mount::Actor,
+            camera,
+            None,
+            &mut bloom,
+            &mut fog,
+            &mut grading,
         );
-        assert_eq!(
-            app.world().resource::<GlobalAmbientLight>().brightness,
-            STUDIO_AMBIENT_BRIGHTNESS
-        );
+        assert_eq!(bloom.intensity, GAMEPLAY_BLOOM.intensity);
     }
 }
