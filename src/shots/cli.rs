@@ -135,7 +135,6 @@ fn push_view(views: &mut Vec<arbitrary::ArbitraryView>, spec: &str) -> Result<()
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shots::ShotSuite;
 
     const VIEW_A: &str = "file=a.png;spot=0,0;bearing=0";
     const VIEW_B: &str = "file=b.png;spot=0,0;bearing=0";
@@ -152,7 +151,7 @@ mod tests {
 
     #[test]
     fn no_suite_flag_selects_documentation() {
-        assert_eq!(capture(&[]).suite.key, ShotSuite::Documentation);
+        assert_eq!(capture(&[]).suite, &DOCUMENTATION);
     }
 
     #[test]
@@ -160,14 +159,14 @@ mod tests {
         for (index, suite) in NAMED.iter().enumerate() {
             let flag = suite.flag.expect("named suites have a flag");
             assert_eq!(capture(&[flag, flag]).suite, suite, "{flag}");
+            assert_ne!(suite.flag, ARBITRARY.flag, "{flag} collides with --view");
             assert!(
                 NAMED[index + 1..]
                     .iter()
-                    .all(|other| other.flag != suite.flag && other.key != suite.key),
+                    .all(|other| other.flag != suite.flag),
                 "{flag} is not unique"
             );
         }
-        assert_eq!(capture(&["--crafting"]).suite.key, ShotSuite::Crafting);
     }
 
     #[test]
