@@ -10,6 +10,7 @@ mod crafting;
 mod creation;
 mod dialogue;
 mod documentation;
+mod ice_vault;
 mod inn_cellar;
 mod map;
 mod methane_mine;

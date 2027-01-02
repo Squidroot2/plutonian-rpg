@@ -84,7 +84,7 @@ pub use constraints::{
 };
 pub use defense_groups::{
     AlarmLifetime, BASIN_PATROL_GROUP, DEFENSE_GROUPS, DefenseGroup, Faction, HUNTING_CAMP_GROUP,
-    METHANE_MINE_GROUP, OUTPOST_GROUP, alarm_lifetime,
+    ICE_VAULT_GROUP, METHANE_MINE_GROUP, OUTPOST_GROUP, alarm_lifetime,
 };
 pub use diagnostic::{CatalogDiagnostic, DiagnosticSeverity};
 pub use dialogue::{
@@ -100,7 +100,9 @@ pub use enemies::{
     CLAN_CASTER_POWERS, ClanCasterConfig, ClanHunterConfig, Enemies, EnemyArchetype, EnemyBehavior,
     EnemyDefinition, FrostPuffConfig,
 };
-pub use facts::{FactCatalog, FactId, MINE_LIBERATED, SPOKE_TO_AUDITOR, TALKED_TO_NEMI};
+pub use facts::{
+    CLEARED_ICE_VAULT, FactCatalog, FactId, MINE_LIBERATED, SPOKE_TO_AUDITOR, TALKED_TO_NEMI,
+};
 pub use guard_post::GuardPost;
 pub use id::ContentId;
 pub use items::{

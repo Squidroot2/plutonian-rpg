@@ -202,6 +202,7 @@ impl Enemies {
                     PowerTargeting::SelfHeal { .. }
                         | PowerTargeting::SelfStatus { .. }
                         | PowerTargeting::Projectile { .. }
+                        | PowerTargeting::OutwardPulse { .. }
                 ) {
                     return Err(format!(
                         "entry {id}: field powers: {power_id} uses unsupported Clan Caster targeting"
@@ -896,6 +897,7 @@ mod tests {
     fn clan_caster_powers_validate_list_targeting_focus_and_status_eligibility() {
         let caster = ContentId::new("clan_caster");
         let overseer = ContentId::new("clan_overseer");
+        let vault_caster = ContentId::new("clan_vault_caster");
         let base_powers = test_powers();
         let items = test_items();
 
@@ -917,18 +919,21 @@ mod tests {
                 .clan_caster_powers()
                 .contains(&ContentId::new("crystal_lance"))
         );
+        assert!(
+            test_enemies()
+                .get(vault_caster)
+                .expect("clan_vault_caster")
+                .clan_caster_powers()
+                .contains(&ContentId::new("frost_pulse"))
+        );
 
-        let list_cases: [(Vec<ContentId>, &str); 5] = [
+        let list_cases: [(Vec<ContentId>, &str); 4] = [
             (Vec::new(), "at least one Power"),
             (
                 vec![CLAN_CASTER_POWERS[0], CLAN_CASTER_POWERS[0]],
                 "duplicate Power",
             ),
             (vec![ContentId::new("missing_power")], "missing_power"),
-            (
-                vec![ContentId::new("frost_pulse")],
-                "unsupported Clan Caster targeting",
-            ),
             (
                 vec![ContentId::new("second_wind")],
                 "unsupported Clan Caster targeting",

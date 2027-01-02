@@ -22,6 +22,9 @@ pub const SPOKE_TO_AUDITOR: FactId = FactId::new("spoke_to_auditor");
 /// The Clan no longer holds the methane mine, which opens its bunkhouse bed.
 pub const MINE_LIBERATED: FactId = FactId::new("mine_liberated");
 
+/// Every member of the Clan squad in the Ice Vault was defeated.
+pub const CLEARED_ICE_VAULT: FactId = FactId::new("cleared_ice_vault");
+
 /// Require the dialogue-milestone facts the bespoke Rust readers
 /// depend on. Authored references can stay internally consistent
 /// under a rename while these readers silently stop matching, so
@@ -42,6 +45,12 @@ pub(crate) fn validate_milestone_facts(facts: &FactCatalog) -> Result<(), String
     facts.require(MINE_LIBERATED).map_err(|error| {
         format!(
             "{}: {error} required by the methane mine's bunkhouse bed",
+            FactCatalog::PATH
+        )
+    })?;
+    facts.require(CLEARED_ICE_VAULT).map_err(|error| {
+        format!(
+            "{}: {error} required by the Ice Vault squad-clear check",
             FactCatalog::PATH
         )
     })?;

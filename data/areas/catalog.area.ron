@@ -64,6 +64,8 @@
                 (profile: "cavern_teal_green", position_local: (9.6, -2.5, 137.0), lumens: 65000.0, range_m: 10.5),
                 (profile: "cavern_teal_far", position_local: (6.5, -1.5, 149.0), lumens: 65000.0, range_m: 15.0),
                 (profile: "cavern_violet_far", position_local: (19.0, 1.5, 155.0), lumens: 65000.0, range_m: 16.0),
+                // Northeast shelf Ice Vault overhang fill.
+                (profile: "mine_drift_cold", position_local: (46.0, 5.4, -169.5), lumens: 55000.0, range_m: 14.0, name: Some("Ice Vault overhang fill")),
             ],
         ),
         (
@@ -218,6 +220,28 @@
             ],
             stations: [
                 (kind: CraftingStation, ground_local: (101.6, 7.0, -26.0)),
+            ],
+        ),
+        (
+            id: "ice_vault",
+            hud_label: "THE ICE VAULT",
+            kind: Interior,
+            entrance_area: Some("nivalis_basin"),
+            origin: (46.0, -18.0, -172.0),
+            scenes: [
+                (visual: "models/ice_vault.glb", collision: "models/ice_vault_collision.glb"),
+            ],
+            lighting: surface_cavern,
+            map_sheet: true,
+            point_lights: [
+                (profile: "mine_drift_cold", position_local: (0.0, 3.0, -0.5), lumens: 65000.0, range_m: 12.0, name: Some("Vault vestibule fill")),
+                (profile: "mine_drift_cold", position_local: (0.0, 2.4, -7.2), lumens: 60000.0, range_m: 12.0, name: Some("Vault ramp fill")),
+                (profile: "mine_drift_cold", position_local: (-4.2, 2.6, -15.5), lumens: 85000.0, range_m: 14.0, name: Some("Vault west corridor fill")),
+                (profile: "mine_drift_cold", position_local: (4.4, 2.6, -15.5), lumens: 85000.0, range_m: 14.0, name: Some("Vault east corridor fill")),
+                (profile: "mine_drift_cold", position_local: (0.0, 2.6, -23.0), lumens: 65000.0, range_m: 12.0, name: Some("Vault archway fill")),
+                (profile: "mine_drift_cold", position_local: (-4.5, 3.8, -30.0), lumens: 115000.0, range_m: 18.0, name: Some("Vault staging west fill")),
+                (profile: "mine_drift_cold", position_local: (4.5, 3.8, -30.0), lumens: 115000.0, range_m: 18.0, name: Some("Vault staging east fill")),
+                (profile: "mine_work_amber", position_local: (0.0, 3.4, -35.8), lumens: 95000.0, range_m: 16.0, name: Some("Vault north staging fill")),
             ],
         ),
         (
@@ -500,6 +524,37 @@
                         name: "Trapper pass return",
                         label: "Return to the Flats",
                         obstruction: TrapperPass,
+                        visual: Scene,
+                    ),
+                ),
+            ],
+        ),
+        (
+            id: "ice_vault_doorway",
+            ends: [
+                (
+                    area: "nivalis_basin",
+                    portal: "ice_vault_entrance",
+                    landing_local: (0.0, 2.6, -1.6),
+                    yaw: 0.0,
+                    mouth: (
+                        anchor_local: (46.0, 2.2, -170.0),
+                        name: "Ice Vault entrance",
+                        label: "Enter the Ice Vault",
+                        obstruction: Passage,
+                        visual: Scene,
+                    ),
+                ),
+                (
+                    area: "ice_vault",
+                    portal: "ice_vault_exit",
+                    landing_local: (46.0, 5.2, -166.0),
+                    yaw: 3.1415927,
+                    mouth: (
+                        anchor_local: (0.0, 0.0, 1.8),
+                        name: "Ice Vault return bulkhead",
+                        label: "Return to Nivalis Basin",
+                        obstruction: Passage,
                         visual: Scene,
                     ),
                 ),

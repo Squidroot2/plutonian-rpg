@@ -24,6 +24,7 @@ impl AreaId {
     pub const ClaraAbbey: Self = Self::new("clara_abbey");
     pub const TrapperRidge: Self = Self::new("trapper_ridge");
     pub const MethaneMine: Self = Self::new("methane_mine");
+    pub const IceVault: Self = Self::new("ice_vault");
 }
 
 impl Default for AreaId {
