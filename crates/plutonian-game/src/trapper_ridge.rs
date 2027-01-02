@@ -13,11 +13,6 @@ use bevy::prelude::*;
 
 pub use plutonian_asset_contracts::models::{TRAPPER_PASS_MODEL, TRAPPER_RIDGE_MODEL};
 
-/// Foot of the fallen slab in the Nivalis Basin cutting, east of the Crossing Inn.
-pub const PASS_MOUTH: Vec3 = Vec3::new(-64.4, -1.46, 481.0);
-/// Safe Nivalis Basin landing west of [`PASS_MOUTH`], facing back toward the inn.
-pub const PASS_RETURN: Vec3 = Vec3::new(-69.0, -1.46, 481.0);
-
 /// Player landing in the arrival cutting, facing east up the ridge.
 pub const PASS_LANDING_LOCAL: Vec3 = Vec3::ZERO;
 /// Return-prompt anchor under the arrival slab.

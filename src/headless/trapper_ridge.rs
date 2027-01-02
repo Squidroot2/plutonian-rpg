@@ -20,8 +20,8 @@ use crate::{
     player::PLAYER_GROUND_OFFSET,
     save::{RESPAWN_DAYS, RespawnClock},
     trapper_ridge::{
-        BURROW_MOUTH_LOCAL, CAMP_LOCAL, PASS_EXIT_LOCAL, PASS_LANDING_LOCAL, PASS_MOUTH,
-        PASS_RETURN, SNARE_RIG_LOCAL, SnareRig, SnareRigVisual,
+        BURROW_MOUTH_LOCAL, CAMP_LOCAL, PASS_EXIT_LOCAL, PASS_LANDING_LOCAL, SNARE_RIG_LOCAL,
+        SnareRig, SnareRigVisual,
     },
 };
 use std::f32::consts::FRAC_PI_2;
@@ -31,7 +31,7 @@ const TRAPPER_CAMP_BED: ContentId = ContentId::new("trapper_camp_bed");
 pub(super) const RIDGE: Pass = Pass {
     area: AreaId::TrapperRidge,
     entrance: "trapper_pass_entrance",
-    entrance_stand: Vec3::new(PASS_MOUTH.x - 1.2, PASS_MOUTH.y, PASS_MOUTH.z),
+    entrance_stand_offset: Vec3::new(-1.2, 0.0, 0.0),
     arrival_local: PASS_LANDING_LOCAL,
     arrival_yaw: -FRAC_PI_2,
     exit: "trapper_pass_exit",
@@ -40,7 +40,6 @@ pub(super) const RIDGE: Pass = Pass {
         PASS_EXIT_LOCAL.y,
         PASS_EXIT_LOCAL.z,
     ),
-    home: PASS_RETURN,
     home_yaw: FRAC_PI_2,
     obstructed: NoticeId::TrapperPassObstructed,
     bed: TRAPPER_CAMP_BED,

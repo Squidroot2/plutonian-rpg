@@ -20,7 +20,6 @@ use avian3d::prelude::*;
 use bevy::prelude::*;
 use plutonian_content::HATCH_INSPECT_REQUIREMENT;
 
-pub const HATCH: Vec3 = Vec3::new(-3.0, 0.0, 1.0);
 pub const GATE_LOCAL: Vec3 = Vec3::new(0.0, 0.05, -37.0);
 pub const SERVICE_GATE_LOCAL: Vec3 = Vec3::new(14.5, 0.05, -30.2);
 pub(crate) const SWITCH_LOCAL: Vec3 = Vec3::new(28.9, -1.8, -30.0);

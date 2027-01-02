@@ -482,10 +482,8 @@ fn enter_quiet_worm_nest(app: &mut App) {
     crate::content::add_test_worm_nest_bed(
         &mut app.world_mut().resource_mut::<crate::content::Areas>(),
     );
-    place_player(
-        app,
-        crate::worm_nest::SURFACE_RETURN_LEDGE + Vec3::Y * PLAYER_GROUND_OFFSET,
-    );
+    let ledge = crate::headless_harness::worm_nest_return_floor(app);
+    place_player(app, ledge + Vec3::Y * PLAYER_GROUND_OFFSET);
     assert_eq!(
         app.world().resource::<Nearby>().0.map(|(_, target)| target),
         Some(InteractionTarget::Portal(ContentId::new(
@@ -504,11 +502,8 @@ fn enter_quiet_worm_nest(app: &mut App) {
 }
 
 fn return_to_surface(app: &mut App) {
-    transfer_to_area(
-        app,
-        AreaId::NivalisBasin,
-        crate::worm_nest::surface_return_probe(),
-    );
+    let probe = crate::campaign_sites::worm_nest_return_probe(app.world().resource());
+    transfer_to_area(app, AreaId::NivalisBasin, probe);
 }
 
 /// A bed save that cannot write changes nothing, here or in the absent Area,
@@ -725,11 +720,8 @@ fn interior_checkpoint_returns_an_undisturbed_keeper_to_the_current_inn() {
             .resource::<LiveAreaRecords>()
             .is_absent(AreaId::NivalisBasin)
     );
-    transfer_to_area(
-        &mut app,
-        AreaId::NivalisBasin,
-        crate::worm_nest::surface_return_probe(),
-    );
+    let probe = crate::campaign_sites::worm_nest_return_probe(app.world().resource());
+    transfer_to_area(&mut app, AreaId::NivalisBasin, probe);
     assert_keeper_at_post(&mut app, post);
     fs::remove_dir_all(directory).expect("remove test saves");
 }
@@ -822,11 +814,12 @@ fn checkpoint_at_an_interior_bed_loads_and_recovers_in_its_area() {
 
     // Entering Nivalis Basin rebuilds it from the absent checkpoint records:
     // the defeated innkeeper stays defeated and the guards stay hostile.
+    let probe = crate::campaign_sites::worm_nest_return_probe(app.world().resource());
     app.world_mut()
         .resource_mut::<crate::world::transfer::Transfer>()
         .request(crate::world::transfer::Arrival {
             area: AreaId::NivalisBasin,
-            probe: crate::worm_nest::surface_return_probe(),
+            probe,
             yaw: None,
             notice: crate::dialogue::NoticeId::AreaFallRecoveryUnavailable,
             effect: None,
@@ -867,10 +860,8 @@ fn interior_bed_sleep_save_load_and_death_recovery_preserve_the_absent_surface()
     crate::content::add_test_worm_nest_bed(
         &mut app.world_mut().resource_mut::<crate::content::Areas>(),
     );
-    place_player(
-        &mut app,
-        crate::worm_nest::SURFACE_RETURN_LEDGE + Vec3::Y * PLAYER_GROUND_OFFSET,
-    );
+    let ledge = crate::headless_harness::worm_nest_return_floor(&mut app);
+    place_player(&mut app, ledge + Vec3::Y * PLAYER_GROUND_OFFSET);
     assert_eq!(
         app.world().resource::<Nearby>().0.map(|(_, target)| target),
         Some(InteractionTarget::Portal(crate::content::ContentId::new(
@@ -974,11 +965,8 @@ fn interior_bed_sleep_save_load_and_death_recovery_preserve_the_absent_surface()
 
     // Returning to the Nivalis Basin rebuilds it from the absent records the
     // interior checkpoint carried.
-    transfer_to_area(
-        &mut app,
-        AreaId::NivalisBasin,
-        crate::worm_nest::surface_return_probe(),
-    );
+    let probe = crate::campaign_sites::worm_nest_return_probe(app.world().resource());
+    transfer_to_area(&mut app, AreaId::NivalisBasin, probe);
     let restored_keeper = innkeeper(app.world_mut());
     assert_ne!(restored_keeper, keeper);
     assert!(
@@ -1597,10 +1585,8 @@ fn inn_cellar_key_corpse_loot_survives_partial_travel_sleep_and_checkpoint() {
 
     // Travel away and back with Nivalis Basin absent; the unlooted key
     // waits in the corpse exactly as left.
-    place_player(
-        &mut app,
-        crate::worm_nest::SURFACE_RETURN_LEDGE + Vec3::Y * PLAYER_GROUND_OFFSET,
-    );
+    let ledge = crate::headless_harness::worm_nest_return_floor(&mut app);
+    place_player(&mut app, ledge + Vec3::Y * PLAYER_GROUND_OFFSET);
     tap_key(&mut app, KeyCode::KeyE, "e");
     wait_for_playable_area(&mut app, AreaId::WormNest);
     let worm_nest_exit = super::super::area_point(

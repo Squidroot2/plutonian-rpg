@@ -31,11 +31,6 @@ pub const CLARA_CAMP_PERSUADED: FactId = FactId::new("clara_camp_persuaded");
 pub const CLARA_CAMP_DEFEATED: FactId = FactId::new("clara_camp_defeated");
 pub const HOLLIS_FREED: FactId = FactId::new("hollis_freed");
 
-/// Foot of the cleft in the Nivalis Basin pass, south of the Crossing Inn.
-pub const PASS_MOUTH: Vec3 = Vec3::new(-110.0, -1.46, 529.2);
-/// Safe Nivalis Basin landing north of [`PASS_MOUTH`], facing back over the Flats.
-pub const PASS_RETURN: Vec3 = Vec3::new(-110.0, -1.46, 524.6);
-
 /// Player landing between the arrival cairns, facing south up the ridge.
 pub const PASS_LANDING_LOCAL: Vec3 = Vec3::ZERO;
 /// Return-prompt anchor at the foot of the arrival cleft.

@@ -293,7 +293,7 @@ pub(crate) fn worm_nest_return_floor(app: &mut App) -> Vec3 {
     walkable_floor_below(app, probe, "worm nest return")
 }
 
-fn walkable_floor_below(app: &mut App, probe: Vec3, site: &'static str) -> Vec3 {
+pub(crate) fn walkable_floor_below(app: &mut App, probe: Vec3, site: &'static str) -> Vec3 {
     use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
     use bevy::ecs::system::RunSystemOnce;
 
