@@ -12,51 +12,28 @@ use super::{
 use bevy::prelude::*;
 use std::path::PathBuf;
 
-/// Which screenshot suite is running, for watchdog diagnostics.
-/// Drivers bind their own inputs at installation instead of reading it.
-#[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum ShotSuite {
-    #[default]
-    Documentation,
-    Map,
-    Cast,
-    Bombs,
-    Crafting,
-    WormNest,
-    InnCellar,
-    ClaraAbbey,
-    TrapperRidge,
-    Relay,
-    PowerCavern,
-    Roster,
-    Outfits,
-    Swatches,
-    Creation,
-    QuestHud,
-    SleepAllocation,
-    Orbit,
-    Settings,
-    Dialogue,
-    Arbitrary,
-}
-
 /// One selectable screenshot suite.
 #[derive(Debug)]
 pub(super) struct Descriptor {
     /// The exact argument that selects the suite; `None` for the default.
     pub(super) flag: Option<&'static str>,
     pub(super) description: &'static str,
-    /// The suite's identity.
-    pub(super) key: ShotSuite,
     /// Adds the suite's own driver; only the selected suite's is called.
     pub(super) install: fn(&mut App),
     pub(super) launch: Launch,
 }
 
-/// Function pointers do not compare reliably, so the key is the identity.
+/// Function pointers do not compare reliably, so the unique flag is the identity.
 impl PartialEq for Descriptor {
     fn eq(&self, other: &Self) -> bool {
-        self.key == other.key
+        self.flag == other.flag
+    }
+}
+
+impl Descriptor {
+    /// A short label for diagnostics.
+    pub(super) fn label(&self) -> &'static str {
+        self.flag.unwrap_or("documentation")
     }
 }
 
@@ -92,16 +69,10 @@ impl Launch {
     };
 }
 
-const fn named(
-    flag: &'static str,
-    key: ShotSuite,
-    install: fn(&mut App),
-    description: &'static str,
-) -> Descriptor {
+const fn named(flag: &'static str, install: fn(&mut App), description: &'static str) -> Descriptor {
     Descriptor {
         flag: Some(flag),
         description,
-        key,
         install,
         launch: Launch::NORMAL,
     }
@@ -122,7 +93,6 @@ fn install_creation_only(app: &mut App) {
 pub(super) static DOCUMENTATION: Descriptor = Descriptor {
     flag: None,
     description: "Capture the documentation and README screenshots.",
-    key: ShotSuite::Documentation,
     install: documentation::install,
     launch: Launch {
         entry: Entry::Documentation,
@@ -131,18 +101,13 @@ pub(super) static DOCUMENTATION: Descriptor = Descriptor {
 };
 
 /// Caller-specified views, selected by `--view`.
-pub(super) static ARBITRARY: Descriptor = named(
-    "--view",
-    ShotSuite::Arbitrary,
-    arbitrary::install,
-    arbitrary::VIEW_USAGE,
-);
+pub(super) static ARBITRARY: Descriptor =
+    named("--view", arbitrary::install, arbitrary::VIEW_USAGE);
 
 /// Every suite selected by a flag of its own, in help order.
 pub(super) static NAMED: &[Descriptor] = &[
     named(
         "--map",
-        ShotSuite::Map,
         map::install,
         "Capture only the Map tab: map-fresh.png, map-partly-explored.png, map-partly-explored-compact.png, map-two-sheets.png, map-two-sheets-compact.png, map-neighbor-sheet.png, map-neighbor-sheet-compact.png, map-relay-loaded.png, map-relay-loaded-compact.png.",
     )
@@ -152,7 +117,6 @@ pub(super) static NAMED: &[Descriptor] = &[
     }),
     named(
         "--cast",
-        ShotSuite::Cast,
         cast::install,
         "Capture Crystal Bolt from windup to flight in Nivalis (cast-before-release.png, cast-release.png, cast-in-flight.png), then every outward Power on the unlit Flats (cast-dim-<power>.png).",
     )
@@ -162,20 +126,17 @@ pub(super) static NAMED: &[Descriptor] = &[
     }),
     named(
         "--bombs",
-        ShotSuite::Bombs,
         bombs::install,
         "Capture Methane Bomb and Frost Bomb lobbed arcs, detonation cues in dim light, and HUD slot icons.",
     )
     .launched(Launch::CONTINUOUS),
     named(
         "--crafting",
-        ShotSuite::Crafting,
         crafting::install,
         "Check and capture the crafting station and cooking pot menus.",
     ),
     named(
         "--creation",
-        ShotSuite::Creation,
         install_creation_only,
         "Capture the character creation screen at 1280x800 and at ultrawide (1400x600) and narrow (560x800) window shapes.",
     )
@@ -186,80 +147,67 @@ pub(super) static NAMED: &[Descriptor] = &[
     }),
     named(
         "--worm-nest",
-        ShotSuite::WormNest,
         worm_nest::install,
         "Capture the Worm Nest surface entrance and staged interior rooms.",
     ),
     named(
         "--inn-cellar",
-        ShotSuite::InnCellar,
         inn_cellar::install,
         "Capture the Crossing Inn storeroom and staged cellar infestation sequence.",
     ),
     named(
         "--clara-abbey",
-        ShotSuite::ClaraAbbey,
         outdoor_area::install_clara_abbey,
         "Capture the pass, ridge, abbey rooms, Fellow's trail, hunting camp, and map panel.",
     ),
     named(
         "--trapper-ridge",
-        ShotSuite::TrapperRidge,
         outdoor_area::install_trapper_ridge,
         "Capture the inn crossroads, approach ridge, Trapper's camp, burrow mouth, haul trail, both snare rig states, and map panel.",
     ),
     named(
         "--relay",
-        ShotSuite::Relay,
         relay::install,
         "Capture the Old Relay vestibule, maintenance wing, and archive.",
     ),
     named(
         "--power-cavern",
-        ShotSuite::PowerCavern,
         power_cavern::install,
         "Capture the power-core cavern entrance and plinth under game lighting.",
     ),
     named(
         "--roster",
-        ShotSuite::Roster,
         roster::install_residents,
         "Capture every named Plutonian for the recognition review: named lineups, then shuffled label-free views with their answers in roster-key.csv.",
     ),
     named(
         "--outfits",
-        ShotSuite::Outfits,
         roster::install_outfits,
         "Compare Clan and settlement outfits on every build in both lighting conditions.",
     ),
     named(
         "--swatches",
-        ShotSuite::Swatches,
         roster::install_swatches,
         "Capture every player colour choice, one surface per lineup, front and rear in lit and dark conditions.",
     ),
     named(
         "--quest-hud",
-        ShotSuite::QuestHud,
         quest_hud::install,
         "Capture the tracked quest HUD and the Rest Before the Relay Quest Log entry.",
     )
     .launched(Launch::SHOW_FPS),
     named(
         "--sleep-allocation",
-        ShotSuite::SleepAllocation,
         sleep_allocation::install,
         "Capture normal (1280x800) and compact (640x704) sleep allocation screen layouts.",
     ),
     named(
         "--orbit",
-        ShotSuite::Orbit,
         orbit::install,
         "Verify and capture the native Bevy Orbit graph at desktop, scaled, and compact layouts.",
     ),
     named(
         "--settings",
-        ShotSuite::Settings,
         settings::install,
         "Capture every Settings page at normal (1280x800) and compact (640x704) panel sizes, plus the last Keybinds row and the Restore defaults confirmation prompt.",
     )
@@ -269,7 +217,6 @@ pub(super) static NAMED: &[Descriptor] = &[
     }),
     named(
         "--dialogue",
-        ShotSuite::Dialogue,
         dialogue::install,
         "Capture conversations: Nemi's topics and a reply, after leaving, a large UI scale, and the Innkeeper.",
     ),
