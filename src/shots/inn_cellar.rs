@@ -6,7 +6,7 @@ use crate::{
     camera::Orbit,
     charger_roach::{ChargerPhase, ChargerPursuit},
     combat::{Health, Hit},
-    content::{Areas, ContentId, ItemKind, Items},
+    content::{Areas, ContentId, ItemKind, Items, world_point},
     dungeon::{PortalMouth, UseDungeonTarget},
     enemy::Enemy,
     experience::ExperienceNotice,
@@ -273,12 +273,17 @@ fn start_common_room_wait(drive: &mut InnCellarShotDrive, filter: &SpatialQueryF
     let _ = drive.player.5.add(ItemKind::CellarKey, 1, &items);
     // Park just outside the storeroom doorway so the inn discovery notice
     // expires before entering aggro range of the storeroom roach.
+    let (probe, look_target) = basin_points(
+        drive,
+        Vec3::new(-102.0, 0.5, 502.6),
+        Vec3::new(-95.0, -0.8, 504.0),
+    );
     place_shot(
         drive,
         filter,
         AreaId::NivalisBasin,
-        Vec3::new(-102.0, 0.5, 502.6),
-        Vec3::new(-95.0, -0.8, 504.0),
+        probe,
+        look_target,
         0.20,
         3.2,
         0.0,
@@ -287,17 +292,30 @@ fn start_common_room_wait(drive: &mut InnCellarShotDrive, filter: &SpatialQueryF
 }
 
 fn start_storeroom_shot(drive: &mut InnCellarShotDrive, filter: &SpatialQueryFilter) {
+    let (probe, look_target) = basin_points(
+        drive,
+        Vec3::new(-95.6, 0.5, 503.6),
+        Vec3::new(-92.0, -1.0, 508.5),
+    );
     place_shot(
         drive,
         filter,
         AreaId::NivalisBasin,
-        Vec3::new(-95.6, 0.5, 503.6),
-        Vec3::new(-92.0, -1.0, 508.5),
+        probe,
+        look_target,
         0.30,
         3.6,
         0.0,
     );
     *drive.step = Step::SettleStoreroom(SETTLE_FRAMES);
+}
+
+/// Resolve a Basin-local camera probe and aim point to world space once.
+fn basin_points(drive: &InnCellarShotDrive, probe: Vec3, look_at: Vec3) -> (Vec3, Vec3) {
+    (
+        world_point(&drive.areas, AreaId::NivalisBasin, probe),
+        world_point(&drive.areas, AreaId::NivalisBasin, look_at),
+    )
 }
 
 fn descend_to_cellar(drive: &mut InnCellarShotDrive, filter: &SpatialQueryFilter) {
@@ -396,14 +414,14 @@ fn place_shot(
     distance: f32,
     yaw_offset: f32,
 ) {
-    // Surface shots arrive in world coordinates; cellar shots are authored in
-    // Inn Cellar local metres and resolve through the Area catalog.
+    // Surface shots arrive already resolved in world coordinates; cellar shots
+    // are authored in Inn Cellar local metres and resolve through the Area catalog.
     let (probe, look_target) = if area == AreaId::NivalisBasin {
         (probe, look_target)
     } else {
         (
-            crate::content::world_point(&drive.areas, area, probe),
-            crate::content::world_point(&drive.areas, area, look_target),
+            world_point(&drive.areas, area, probe),
+            world_point(&drive.areas, area, look_target),
         )
     };
     let (_, player, dodge, transform, _, _) = &mut *drive.player;

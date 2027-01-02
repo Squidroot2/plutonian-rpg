@@ -7,14 +7,15 @@ use std::path::Path;
 
 use super::{
     campaign::{
-        TENT_COT_APPROACH, close_dialogue, defeat_the_cavern_hushcaps, fresh_guard,
-        report_the_archive_hushcap, report_the_cavern_hushcaps, require_complete, talk,
+        close_dialogue, defeat_the_cavern_hushcaps, fresh_guard, report_the_archive_hushcap,
+        report_the_cavern_hushcaps, require_complete, talk,
     },
     golden_capture::wait_for_combat_clear,
 };
 use crate::{
+    campaign_sites,
     combat::Dead,
-    content::{ContentId, NpcId, ShopId},
+    content::{Areas, ContentId, NpcId, ShopId, world_point},
     crossing::{Caravan, CrossingGate, village::Homebound},
     dialogue::Speaker,
     headless_harness::{
@@ -26,6 +27,7 @@ use crate::{
     quest::{QuestAction, QuestId, QuestJournal, QuestStatus},
     save::{EncounterId, RunSave, STARTING_TENT_BED},
     trading::ShopUnlocks,
+    world::AreaId,
 };
 use bevy::prelude::*;
 
@@ -106,11 +108,17 @@ fn welcome_the_caravan(app: &mut App) -> Result<(), String> {
         .map_err(|error| format!("no southwest gate: {error}"))?
         .translation;
     close_dialogue(app);
+    let gate_height = world_point(
+        app.world().resource::<Areas>(),
+        AreaId::NivalisBasin,
+        Vec3::Y * GATE_APPROACH_HEIGHT,
+    )
+    .y;
     place_player(
         app,
         Vec3::new(
             gate.x + GATE_APPROACH_OFFSET.x,
-            GATE_APPROACH_HEIGHT,
+            gate_height,
             gate.z + GATE_APPROACH_OFFSET.y,
         ),
     );
@@ -184,14 +192,10 @@ fn sell_tovan_the_samples(app: &mut App) -> Result<(), String> {
 /// allocation screen defaults to Spend Later).
 fn sleep_at_the_tent(app: &mut App) -> Result<(), String> {
     close_dialogue(app);
-    place_player(app, TENT_COT_APPROACH);
+    let approach = campaign_sites::tent_approach(app.world().resource::<Areas>());
+    place_player(app, approach);
     wait_for_combat_clear(app)?;
-    sleep_through_menu(
-        app,
-        TENT_COT_APPROACH,
-        "tent cot",
-        SleepMenuChoice::SleepAndSave,
-    );
+    sleep_through_menu(app, approach, "tent cot", SleepMenuChoice::SleepAndSave);
 
     let world = app.world_mut();
     let dead: Vec<NpcId> = world

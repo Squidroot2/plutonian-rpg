@@ -281,13 +281,24 @@ pub(crate) fn place_player(app: &mut App, point: Vec3) {
 /// [`crate::crossing::inn_cellar_return_probe`]:
 /// the ground the probe lands on, before any player or camera offset.
 pub(crate) fn inn_cellar_return_floor(app: &mut App) -> Vec3 {
+    let probe =
+        crate::crossing::inn_cellar_return_probe(app.world().resource::<crate::content::Areas>());
+    walkable_floor_below(app, probe, "inn return")
+}
+
+/// The walkable Nivalis Basin return ledge below
+/// [`crate::campaign_sites::worm_nest_return_probe`], before any player offset.
+pub(crate) fn worm_nest_return_floor(app: &mut App) -> Vec3 {
+    let probe = crate::campaign_sites::worm_nest_return_probe(app.world().resource());
+    walkable_floor_below(app, probe, "worm nest return")
+}
+
+fn walkable_floor_below(app: &mut App, probe: Vec3, site: &'static str) -> Vec3 {
     use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
     use bevy::ecs::system::RunSystemOnce;
 
     const RETURN_PROBE_RANGE_M: f32 = 4.0;
 
-    let probe =
-        crate::crossing::inn_cellar_return_probe(app.world().resource::<crate::content::Areas>());
     app.world_mut()
         .run_system_once(
             move |spatial: SpatialQuery, player: Single<Entity, With<Player>>| {
@@ -300,10 +311,10 @@ pub(crate) fn inn_cellar_return_floor(app: &mut App) -> Vec3 {
                     0.0,
                 )
                 .map(|y| probe.with_y(y))
-                .unwrap_or_else(|| panic!("no walkable floor below the inn return probe {probe}"))
+                .unwrap_or_else(|| panic!("no walkable floor below the {site} probe {probe}"))
             },
         )
-        .expect("the inn return floor probe must run")
+        .expect("the return floor probe must run")
 }
 
 /// Take the corpse reward stack at `index` through the gameplay request.
