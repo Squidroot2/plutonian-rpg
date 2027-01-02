@@ -166,6 +166,11 @@ pub(super) static NAMED: &[Descriptor] = &[
         "Capture the inn crossroads, approach ridge, Trapper's camp, burrow mouth, haul trail, both snare rig states, and map panel.",
     ),
     named(
+        "--methane-mine",
+        outdoor_area::install_methane_mine,
+        "Capture the trek over the far shelf, both mine mouths, the workings from the adit to the old drift, and map panel.",
+    ),
+    named(
         "--relay",
         relay::install,
         "Capture the Old Relay vestibule, maintenance wing, and archive.",

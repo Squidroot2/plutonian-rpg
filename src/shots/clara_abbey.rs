@@ -1,4 +1,4 @@
-use super::outdoor_area::{Shot, Tour};
+use super::outdoor_area::{Leg, Shot, Tour};
 use crate::{
     clara_abbey::{CAMP_LOCAL, HALL_LOCAL, PASS_LANDING_LOCAL},
     world::AreaId,
@@ -6,10 +6,12 @@ use crate::{
 use bevy::prelude::*;
 
 pub(super) const TOUR: Tour = Tour {
-    area: AreaId::ClaraAbbey,
-    entrance: "clara_pass_entrance",
     surface: &[SURFACE_SHOT],
-    shots: &HIGH_ICE_SHOTS,
+    legs: &[Leg {
+        entrance: "clara_pass_entrance",
+        area: AreaId::ClaraAbbey,
+        shots: &HIGH_ICE_SHOTS,
+    }],
     map_file: "clara-map.png",
 };
 

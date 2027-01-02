@@ -19,6 +19,8 @@ pub const CLARA_PASS_MODEL: &str = "models/clara_pass.glb";
 pub const TRAPPER_RIDGE_MODEL: &str = "models/trapper_ridge.glb";
 /// Visual scene for the pass mouth east of the Crossing Inn, in world coordinates.
 pub const TRAPPER_PASS_MODEL: &str = "models/trapper_pass.glb";
+/// Visual scene for the methane mine interior.
+pub const METHANE_MINE_MODEL: &str = "models/methane_mine.glb";
 /// Visual scene for the Crossing Inn cellar interior.
 pub const INN_CELLAR_MODEL: &str = "models/inn_cellar.glb";
 

@@ -27,7 +27,7 @@ any character can develop in any direction from there.
 After you confirm your profession,
 the loading screen stays up until the world is ready to explore.
 
-Rest at an eligible bed (your tent cot in Nivalis, the travelers' cot at Ilo's camp along the waystone road, the Crossing Inn guest bed once earned, the travelers' guest bed at Clara Abbey, or the open cot at the Trapper's camp) using Interact (E by default) when you are not in combat:
+Rest at an eligible bed (your tent cot in Nivalis, the travelers' cot at Ilo's camp along the waystone road, the Crossing Inn guest bed once earned, the travelers' guest bed at Clara Abbey, the open cot at the Trapper's camp, or the methane mine's bunkhouse cot once the Clan no longer holds the mine) using Interact (E by default) when you are not in combat:
 
 - **Sleep** advances the day and heals every living character and creature without saving.
 - **Sleep and Save** does the same and writes a bed checkpoint.
@@ -85,6 +85,10 @@ Behind the inn, stacked stone cairns lead south to a pass onto the high ice.
 Follow the cairns and the crystal chimes up the ridge to Clara Abbey,
 where the guest bed is free to any traveler.
 A fainter trail runs east from the abbey forecourt to an outer shelf.
+Past the hunting camp, sled ruts and dropped ice carry on east for a long walk,
+until amber work lamps show the mouth of a methane mine.
+The broad haulage tunnel is the obvious way in;
+scout the ridge around it and you may find an older one.
 
 East of the inn, a lantern mast marks sled tracks into a cutting under a fallen slab.
 Beyond it, climb toward the lamps of the Trapper's camp,

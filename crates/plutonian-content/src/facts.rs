@@ -19,6 +19,9 @@ pub const TALKED_TO_NEMI: FactId = FactId::new("talked_to_nemi");
 /// expectation to keep the arrival shot scripted.
 pub const SPOKE_TO_AUDITOR: FactId = FactId::new("spoke_to_auditor");
 
+/// The Clan no longer holds the methane mine, which opens its bunkhouse bed.
+pub const MINE_LIBERATED: FactId = FactId::new("mine_liberated");
+
 /// Require the dialogue-milestone facts the bespoke Rust readers
 /// depend on. Authored references can stay internally consistent
 /// under a rename while these readers silently stop matching, so
@@ -33,6 +36,12 @@ pub(crate) fn validate_milestone_facts(facts: &FactCatalog) -> Result<(), String
     facts.require(SPOKE_TO_AUDITOR).map_err(|error| {
         format!(
             "{}: {error} required by the auditor arrival camera shot",
+            FactCatalog::PATH
+        )
+    })?;
+    facts.require(MINE_LIBERATED).map_err(|error| {
+        format!(
+            "{}: {error} required by the methane mine's bunkhouse bed",
             FactCatalog::PATH
         )
     })?;

@@ -27,9 +27,11 @@ Wayfinding relies on visible landmarks rather than quest markers:
   Three more cairns lead from the Crossing Inn to the pass itself.
 - **The Fellow's trail** branches off from the abbey toward a colder outer shelf,
   marked by calm field notes and small cairns that end in signs of a struggle near the Clan's hunting camp.
+- **The Clan's haul road** runs on east from there over the far shelf,
+  marked only by sled ruts and dropped ice, to the [methane mine](methane-mine.md#geography-route-and-area-boundary).
 - **Discoverable Locations and Regions** follow [locations.md](locations.md),
-  giving Clara Abbey and the Clan hunting camp their own map pins and compass headings once found,
-  with a fallback Area display name and bounded HUD Regions for the ridge and outer shelf.
+  giving Clara Abbey, the Clan hunting camp and the methane mine their own map pins and compass headings once found,
+  with a fallback Area display name and bounded HUD Regions for the ridge, the shelves and the mine head.
 
 The pass is open from the player's first visit to the inn.
 

@@ -6,7 +6,7 @@ use crate::{
     GameState,
     attributes::PriceMultiplier,
     combat::{Dead, Health, Hit},
-    content::{ContentId, Items, Locations, NpcId},
+    content::{Areas, ContentId, Items, Locations, NpcId},
     crafting::KnownRecipes,
     dialogue::{
         Dialogue, DialogueCatalog, DialogueContextMut, NoticeId, Page, Screen, choose_shipped_topic,
@@ -24,9 +24,9 @@ use crate::{
     powers::KnownPowers,
     quest::{INN_INFESTATION, QuestAction, QuestJournal, QuestStatus},
     save::{
-        CROSSING_INN_BED, CheckpointBed, EncounterId, LiveAreaRecords, RespawnClock, RunSave,
-        STARTING_TENT_BED, SaveAtBed, SaveNotice, SaveSlot, SleepWithoutSaving, TEST_WORM_NEST_BED,
-        checkpoint_origin,
+        CROSSING_INN_BED, CheckpointBed, EncounterId, LiveAreaRecords, RespawnClock, RestMode,
+        RestPreview, RestPreviews, RunSave, STARTING_TENT_BED, SaveAtBed, SaveNotice, SaveSlot,
+        SleepWithoutSaving, TEST_WORM_NEST_BED, checkpoint_origin,
     },
     skills::SkillRanks,
     trading::{Merchant, Scrip, ShopUnlocks},
@@ -36,7 +36,7 @@ use crate::{
     guard::{GuardPost, OUTPOST_GROUP},
     hostility::Hostility,
 };
-use bevy::{input::ButtonState, prelude::*};
+use bevy::{ecs::system::RunSystemOnce, input::ButtonState, prelude::*};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -1836,14 +1836,29 @@ fn stage_hurt_and_fed(app: &mut App) {
     assert!(app.world().actor_data::<Meal>().has_eaten());
 }
 
-/// Attempt the inn bed both ways at the current stage: interacting
+fn assert_inn_bed_refused(app: &mut App, expected: NoticeId) {
+    let approach = checkpoint_origin(&crate::content::test_areas(), CROSSING_INN_BED)
+        .expect("inn checkpoint")
+        .arrival;
+    place_player(app, approach);
+    // Arriving at the inn settles its discovery record; take the
+    // baseline only after that one-off journal change has landed.
+    step_until(app, 50, |world| {
+        world
+            .resource::<QuestJournal>()
+            .is_location_discovered(crate::content::ContentId::new("inn"))
+    });
+    assert_bed_refused(app, CROSSING_INN_BED, expected);
+}
+
+/// Attempt `bed`, in the resident Area, both ways: interacting
 /// must show `expected` and open no menu, and direct sleep requests
 /// must change nothing — no day, healing, meal, journal rest, notice,
 /// checkpoint, or save file.
-fn assert_inn_bed_refused(app: &mut App, expected: NoticeId) {
+pub(in crate::headless) fn assert_bed_refused(app: &mut App, bed: ContentId, expected: NoticeId) {
     stage_hurt_and_fed(app);
-    let approach = checkpoint_origin(&crate::content::test_areas(), CROSSING_INN_BED)
-        .expect("inn checkpoint")
+    let approach = checkpoint_origin(app.world().resource::<Areas>(), bed)
+        .expect("the bed is a checkpoint")
         .arrival;
     place_player(app, approach);
     assert!(
@@ -1851,15 +1866,8 @@ fn assert_inn_bed_refused(app: &mut App, expected: NoticeId) {
             app.world().resource::<Nearby>().0,
             Some((_, InteractionTarget::Bed))
         ),
-        "the guest room stays accessible before completion"
+        "{bed} stays in reach while it is refused"
     );
-    // Arriving at the inn settles its discovery record; capture the
-    // baseline only after that one-off journal change has landed.
-    step_until(app, 50, |world| {
-        world
-            .resource::<QuestJournal>()
-            .is_location_discovered(crate::content::ContentId::new("inn"))
-    });
     let (day, revision, rested, checkpoint, save_notice, files) = {
         let world = app.world();
         (
@@ -1882,7 +1890,7 @@ fn assert_inn_bed_refused(app: &mut App, expected: NoticeId) {
     assert_eq!(
         *app.world().resource::<State<GameState>>().get(),
         GameState::Playing,
-        "a refused inn bed opens no sleep menu"
+        "a refused bed opens no sleep menu"
     );
     assert!(
         matches!(
@@ -1899,8 +1907,18 @@ fn assert_inn_bed_refused(app: &mut App, expected: NoticeId) {
         .world_mut()
         .query::<(Entity, &CheckpointBed)>()
         .iter(app.world())
-        .find_map(|(entity, bed)| (bed.0 == CROSSING_INN_BED).then_some(entity))
-        .expect("the shipped inn bed");
+        .find_map(|(entity, found)| (found.0 == bed).then_some(entity))
+        .expect("the bed is resident");
+    for mode in [RestMode::Sleep, RestMode::SleepAndSave] {
+        let preview = app
+            .world_mut()
+            .run_system_once(move |previews: RestPreviews| previews.preview(bed, mode))
+            .expect("the preview runs");
+        assert!(
+            matches!(preview, RestPreview::Refused),
+            "the preview agrees"
+        );
+    }
     app.world_mut().write_message(SaveAtBed::new(bed));
     app.update();
     app.update();

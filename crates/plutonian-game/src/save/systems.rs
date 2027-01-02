@@ -1,7 +1,7 @@
 use super::capture::{EncounterToSave, ResidentNpcToSave};
 use super::*;
+use crate::content::Areas;
 use crate::content::starter_stock;
-use crate::{content::Areas, dialogue::DialogueCatalog};
 
 #[derive(Event)]
 pub struct SleepCommitted(pub PlutonianDate);
@@ -30,24 +30,6 @@ pub(super) fn record_disposable_deaths(
             clock.record_kill(loot.area, day);
         }
     }
-}
-
-/// Whether the inn bed's sleep choices are refused, by the dialogue
-/// catalog's authored decision: both stay shut until the
-/// *Something in the Stores* hand-in completes the quest, and stay
-/// open forever after, including after the keeper's death.
-/// Interaction explains the refusal; this check is the enforcement,
-/// so a request that reaches execution changes nothing at all. A
-/// world without a dialogue catalog authors no refusals, so it
-/// refuses nothing; fixture worlds seed the shipped catalog.
-pub fn inn_bed_refuses_sleep(
-    bed: ContentId,
-    journal: &QuestJournal,
-    catalog: Option<&DialogueCatalog>,
-) -> bool {
-    bed == CROSSING_INN_BED
-        && catalog
-            .is_some_and(|catalog| crate::dialogue::inn_bed_refusal(catalog, journal).is_some())
 }
 
 /// One rest projected on copies of the live journal, XP, and progression.

@@ -14,6 +14,7 @@ mod crossing;
 mod headless;
 mod inn_cellar;
 mod interaction;
+mod methane_mine;
 mod navigation;
 mod outdoor_pass;
 mod outpost;

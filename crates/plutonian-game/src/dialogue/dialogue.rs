@@ -5,7 +5,7 @@ use crate::{
     combat::{ConfirmedHit, Dead},
     content::BackgroundId,
     content::composition::register_modular,
-    content::{Items, NpcId},
+    content::{CROSSING_INN_BED, ContentId, Items, METHANE_MINE_BED, MINE_LIBERATED, NpcId},
     controls::{Control, Keybinds},
     crafting::KnownRecipes,
     interaction::{INTERACT_HEIGHT, INTERACT_RANGE, unobstructed},
@@ -63,13 +63,31 @@ pub(crate) fn interrupt_on_player_hit(
     }
 }
 
+/// Why `bed` cannot be slept in right now, or `None` when it is open.
+/// The one decision behind the prompt, the preview, and the night itself,
+/// so all three agree. Each refusing bed answers by its own rule.
+/// A world without a dialogue catalog has no inn rules, so its inn bed is open.
+pub fn bed_refusal(
+    bed: ContentId,
+    catalog: Option<&DialogueCatalog>,
+    journal: &QuestJournal,
+) -> Option<NoticeId> {
+    if bed == CROSSING_INN_BED {
+        inn_bed_refusal(catalog?, journal)
+    } else if bed == METHANE_MINE_BED && !journal.has_fact(MINE_LIBERATED) {
+        Some(NoticeId::MethaneMineBedOccupied)
+    } else {
+        None
+    }
+}
+
 /// The refusal notice for the crossing inn bed, or `None` when the
 /// first matching authored refusal leaves the bed available.
 /// Read-only: evaluating a refusal never records journal state,
 /// advances time, or saves. A validated catalog ends with an
 /// unconditional `Available` fallback, so the decision is total;
 /// an unvalidated catalog with no match also decides available.
-pub fn inn_bed_refusal(catalog: &DialogueCatalog, journal: &QuestJournal) -> Option<NoticeId> {
+fn inn_bed_refusal(catalog: &DialogueCatalog, journal: &QuestJournal) -> Option<NoticeId> {
     for refusal in &catalog.bed_refusals {
         if refusal
             .when

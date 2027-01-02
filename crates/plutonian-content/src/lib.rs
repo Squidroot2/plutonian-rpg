@@ -63,7 +63,7 @@ pub use appearance_swatches::{Height, PLAYER_HEIGHTS, Swatch};
 pub use areas::{
     AreaBackdropDefinition, AreaDefinition, AreaId, AreaKind, AreaPointLightDefinition, AreaScene,
     AreaStationDefinition, AreaTransition, Areas, BedDefinition, CROSSING_INN_BED,
-    LightingProfileId, MouthGate, MouthGateKind, MouthObstruction, MouthVisual,
+    LightingProfileId, METHANE_MINE_BED, MouthGate, MouthGateKind, MouthObstruction, MouthVisual,
     PointLightProfileDefinition, RELAY_ENTRANCE, REQUIRED_STORY_BINDINGS, ReadableNoticeDefinition,
     RequiredStoryBinding, ResolvedBed, ResolvedTransition, RouteIdentity, STARTING_TENT_BED,
     SheetBorder, StoryEffect, TransitionEnd, TransitionMouth,
@@ -100,7 +100,7 @@ pub use enemies::{
     CLAN_CASTER_POWERS, ClanCasterConfig, ClanHunterConfig, Enemies, EnemyArchetype, EnemyBehavior,
     EnemyDefinition,
 };
-pub use facts::{FactCatalog, FactId, SPOKE_TO_AUDITOR, TALKED_TO_NEMI};
+pub use facts::{FactCatalog, FactId, MINE_LIBERATED, SPOKE_TO_AUDITOR, TALKED_TO_NEMI};
 pub use guard_post::GuardPost;
 pub use id::ContentId;
 pub use items::{

@@ -1,8 +1,8 @@
-//! Drives one capture tour: the border mouth in Nivalis Basin, the walk through the
-//! outdoor Area beyond it, and that Area's map sheet.
+//! Drives one capture tour: a walk from Nivalis Basin through one Area after
+//! another, and the map sheet of the last.
 
 use super::{
-    OutputDir, SETTLE_FRAMES, capture_to, clara_abbey, place_player,
+    OutputDir, SETTLE_FRAMES, capture_to, clara_abbey, methane_mine, place_player,
     runner::{DriverSystems, track},
     trapper_ridge,
 };
@@ -47,28 +47,51 @@ impl Shot {
     };
 }
 
-/// Everything that differs between one outdoor Area's captures and another's.
-pub(super) struct Tour {
-    pub(super) area: AreaId,
+/// One Area on a tour: how to get there from the Area before it, and its views.
+pub(super) struct Leg {
     pub(super) entrance: &'static str,
-    /// Views in Nivalis Basin before crossing, in that Area's local coordinates.
-    pub(super) surface: &'static [Shot],
+    pub(super) area: AreaId,
     pub(super) shots: &'static [Shot],
+}
+
+/// Everything that differs between one tour and another.
+pub(super) struct Tour {
+    /// Views in Nivalis Basin before leaving it, which may be none.
+    pub(super) surface: &'static [Shot],
+    pub(super) legs: &'static [Leg],
     pub(super) map_file: &'static str,
 }
 
-/// The tour the selected installer bound: Clara Abbey or Trapper Ridge.
+impl Tour {
+    /// The Area and views of `stop`, counting Nivalis Basin as the first.
+    fn stop(&self, stop: usize) -> (AreaId, &'static [Shot]) {
+        match stop.checked_sub(1) {
+            None => (AreaId::NivalisBasin, self.surface),
+            Some(leg) => (self.legs[leg].area, self.legs[leg].shots),
+        }
+    }
+}
+
+/// The tour the selected installer bound.
 #[derive(Resource, Clone, Copy)]
 struct SelectedTour(&'static Tour);
 
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {
     WaitPlaying,
-    SettleSurface { index: usize, remaining: u8 },
-    WaitSurfaceCapture { index: usize, entity: Entity },
-    WaitTransfer,
-    Settle { index: usize, remaining: u8 },
-    WaitCapture { index: usize, entity: Entity },
+    WaitTransfer {
+        stop: usize,
+    },
+    Settle {
+        stop: usize,
+        index: usize,
+        remaining: u8,
+    },
+    WaitCapture {
+        stop: usize,
+        index: usize,
+        entity: Entity,
+    },
     SettleMap(u8),
     WaitMapCapture(Entity),
 }
@@ -81,6 +104,11 @@ pub(super) fn install_clara_abbey(app: &mut App) {
 /// Installs the Trapper Ridge tour and its typed progress.
 pub(super) fn install_trapper_ridge(app: &mut App) {
     install(app, &trapper_ridge::TOUR);
+}
+
+/// Installs the methane mine tour and its typed progress.
+pub(super) fn install_methane_mine(app: &mut App) {
+    install(app, &methane_mine::TOUR);
 }
 
 fn install(app: &mut App, tour: &'static Tour) {
@@ -123,7 +151,7 @@ fn drive(mut drive: OutdoorAreaDrive) {
     let tour = drive.tour.0;
     if *drive.step == Step::WaitPlaying {
         drive.keys.release(KeyCode::Enter);
-        *drive.step = stage_surface(&mut drive, tour, 0);
+        *drive.step = advance(&mut drive, tour, 0, 0);
         return;
     }
     let step = *drive.step;
@@ -131,46 +159,28 @@ fn drive(mut drive: OutdoorAreaDrive) {
     // Discovery notices would cover the view they announce.
     let clear = drive.banners.is_empty() && drive.notice.text.is_none();
     let next = match step {
-        Step::SettleSurface { index, remaining } if remaining > 0 => Step::SettleSurface {
+        Step::WaitTransfer { stop } if drive.player.1.area == tour.stop(stop).0 => {
+            advance(&mut drive, tour, stop, 0)
+        }
+        Step::Settle {
+            stop,
+            index,
+            remaining,
+        } if remaining > 0 => Step::Settle {
+            stop,
             index,
             remaining: remaining - 1,
         },
-        Step::SettleSurface { index, .. } if clear => Step::WaitSurfaceCapture {
+        Step::Settle { stop, index, .. } if clear => Step::WaitCapture {
+            stop,
             index,
-            entity: shoot(&mut drive, tour.surface[index].file),
+            entity: shoot(&mut drive, tour.stop(stop).1[index].file),
         },
-        Step::WaitSurfaceCapture { index, entity } if captured(entity) => {
-            if index + 1 < tour.surface.len() {
-                stage_surface(&mut drive, tour, index + 1)
-            } else {
-                let pass = drive
-                    .targets
-                    .iter()
-                    .find_map(|(entity, target)| {
-                        (target.key.as_str() == tour.entrance).then_some(entity)
-                    })
-                    .expect("Nivalis Basin has the mouth of this border");
-                drive.commands.trigger(UseDungeonTarget(pass));
-                Step::WaitTransfer
-            }
-        }
-        Step::WaitTransfer if drive.player.1.area == tour.area => stage(&mut drive, tour, 0),
-        Step::Settle { index, remaining } if remaining > 0 => Step::Settle {
+        Step::WaitCapture {
+            stop,
             index,
-            remaining: remaining - 1,
-        },
-        Step::Settle { index, .. } if clear => Step::WaitCapture {
-            index,
-            entity: shoot(&mut drive, tour.shots[index].file),
-        },
-        Step::WaitCapture { index, entity } if captured(entity) => {
-            if index + 1 < tour.shots.len() {
-                stage(&mut drive, tour, index + 1)
-            } else {
-                drive.menu.show(MenuTab::Map);
-                Step::SettleMap(SETTLE_FRAMES)
-            }
-        }
+            entity,
+        } if captured(entity) => advance(&mut drive, tour, stop, index + 1),
         Step::SettleMap(remaining) if remaining > 0 => Step::SettleMap(remaining - 1),
         Step::SettleMap(_) => Step::WaitMapCapture(shoot(&mut drive, tour.map_file)),
         Step::WaitMapCapture(entity) if captured(entity) => {
@@ -186,20 +196,28 @@ fn shoot(drive: &mut OutdoorAreaDrive, file: &str) -> Entity {
     capture_to(&mut drive.commands, &drive.out_dir.0, file)
 }
 
-fn stage_surface(drive: &mut OutdoorAreaDrive, tour: &Tour, index: usize) -> Step {
-    place(drive, AreaId::NivalisBasin, &tour.surface[index]);
-    Step::SettleSurface {
-        index,
-        remaining: SETTLE_FRAMES,
+/// Stage view `index` of `stop`, or move on once that stop has no more.
+fn advance(drive: &mut OutdoorAreaDrive, tour: &Tour, stop: usize, index: usize) -> Step {
+    let (area, shots) = tour.stop(stop);
+    if let Some(shot) = shots.get(index) {
+        place(drive, area, shot);
+        return Step::Settle {
+            stop,
+            index,
+            remaining: SETTLE_FRAMES,
+        };
     }
-}
-
-fn stage(drive: &mut OutdoorAreaDrive, tour: &Tour, index: usize) -> Step {
-    place(drive, tour.area, &tour.shots[index]);
-    Step::Settle {
-        index,
-        remaining: SETTLE_FRAMES,
-    }
+    let Some(next) = tour.legs.get(stop) else {
+        drive.menu.show(MenuTab::Map);
+        return Step::SettleMap(SETTLE_FRAMES);
+    };
+    let mouth = drive
+        .targets
+        .iter()
+        .find_map(|(entity, target)| (target.key.as_str() == next.entrance).then_some(entity))
+        .expect("the resident Area has the mouth of the next leg");
+    drive.commands.trigger(UseDungeonTarget(mouth));
+    Step::WaitTransfer { stop: stop + 1 }
 }
 
 fn place(drive: &mut OutdoorAreaDrive, area: AreaId, shot: &Shot) {

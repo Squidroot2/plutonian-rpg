@@ -17,9 +17,7 @@ pub use save_io::{InspectorDocument, create_from_json, data_path, read_document}
 pub use slot::SaveEntry;
 pub use slot::{RunSave, SaveSlot};
 pub use snapshot::Snapshot;
-pub use systems::{
-    SessionReset, SleepCommitted, bed_area, inn_bed_refuses_sleep, project_rest, reset_session,
-};
+pub use systems::{SessionReset, SleepCommitted, bed_area, project_rest, reset_session};
 pub use types::{
     ActiveBed, Bed, BedSaveSet, CROSSING_INN_BED, CheckpointBed, EncounterId, STARTING_TENT_BED,
     SaveAtBed, SleepFadeSet, SleepWithoutSaving, checkpoint_origin,

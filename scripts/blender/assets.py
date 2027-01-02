@@ -37,6 +37,7 @@ import gullet_moth
 import ilos_lantern
 import inn_cellar
 import markings
+import methane_mine
 import musket
 import old_relay
 import perimeter
@@ -3503,7 +3504,7 @@ def build_inn_cellar():
     save_export('inn_cellar_collision')
 
 
-def build_outdoor_area(*scenes):
+def build_area_scenes(*scenes):
     """Export each (name, builder) scene with the collision companion its builder names."""
     for name, builder in scenes:
         reset()
@@ -3516,14 +3517,18 @@ def build_outdoor_area(*scenes):
 
 
 def build_clara_abbey():
-    build_outdoor_area(
+    build_area_scenes(
         ('clara_abbey', clara_abbey.build),
         ('clara_pass', clara_abbey.build_pass),
     )
 
 
+def build_methane_mine():
+    build_area_scenes(('methane_mine', methane_mine.build))
+
+
 def build_trapper_ridge():
-    build_outdoor_area(
+    build_area_scenes(
         ('trapper_ridge', trapper_ridge.build),
         ('trapper_pass', trapper_ridge.build_pass),
     )
@@ -3702,6 +3707,14 @@ ASSET_REGISTRY = (
         export_selector=True,
         export_order=38,
         rebuild_order=32,
+    ),
+    AssetEntry(
+        '--methane-mine',
+        ('methane_mine', 'methane_mine_collision'),
+        build_methane_mine,
+        export_selector=True,
+        export_order=39,
+        rebuild_order=33,
     ),
     AssetEntry(
         '--listening-flats',

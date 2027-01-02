@@ -972,6 +972,10 @@
             text: "INN GUEST ROOM\n\nThe innkeeper who could open this room is gone, and the guest room stays shut.\n\nNo hand-in can be made here now. Your own tent bed to the south still stands open, if you need a night's rest.",
         ),
         (
+            id: "methane_mine_bed_occupied",
+            text: "MINERS' BUNKHOUSE\n\nClan packs are stacked against the cots, and the lamps here never go out for long. Nobody sleeps in this room unless the Clan allows it.\n\nThe bunkhouse will be safe to rest in once the Clan no longer holds the mine.",
+        ),
+        (
             id: "inn_cellar_hatch_obstructed",
             text: "The cellar hatch landing is obstructed.",
         ),

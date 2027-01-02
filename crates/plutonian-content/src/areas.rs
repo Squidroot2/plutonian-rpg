@@ -23,6 +23,7 @@ impl AreaId {
     pub const InnCellar: Self = Self::new("inn_cellar");
     pub const ClaraAbbey: Self = Self::new("clara_abbey");
     pub const TrapperRidge: Self = Self::new("trapper_ridge");
+    pub const MethaneMine: Self = Self::new("methane_mine");
 }
 
 impl Default for AreaId {
@@ -71,14 +72,22 @@ pub const STARTING_TENT_BED: ContentId = ContentId::new("starting_tent_bed");
 /// hand-in.
 pub const CROSSING_INN_BED: ContentId = ContentId::new("crossing_inn_bed");
 
+/// The methane mine's bunkhouse cot, refused while the Clan holds the mine.
+pub const METHANE_MINE_BED: ContentId = ContentId::new("methane_mine_bed");
+
 /// Beds Rust mechanics name, with the Area each one has to stand in.
-const BED_HOOKS: [(ContentId, AreaId, &str); 2] = [
+const BED_HOOKS: [(ContentId, AreaId, &str); 3] = [
     (
         STARTING_TENT_BED,
         AreaId::NivalisBasin,
         "the Campaign start",
     ),
     (CROSSING_INN_BED, AreaId::NivalisBasin, "the inn policy"),
+    (
+        METHANE_MINE_BED,
+        AreaId::MethaneMine,
+        "the occupied mine policy",
+    ),
 ];
 
 /// Identity of a lighting profile authored on an Area or resolved at runtime.

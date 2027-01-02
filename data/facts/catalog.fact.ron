@@ -54,4 +54,6 @@
     (id: "debriefed_auditor_abbey", description: "The player debriefed the auditor at the Crossing Inn about the Clan and Clara Abbey."),
     // TODO(#1110): recorded when the methane mine quest phase lands.
     (id: "found_clan_mine", description: "The player located the Clan's methane mine beyond Clara Abbey."),
+    // TODO(#1114): recorded when the garrison's defeat lands.
+    (id: "mine_liberated", description: "The Clan garrison was driven out of the methane mine."),
 ]
