@@ -98,7 +98,7 @@ pub use dialogue_rules::{
 pub use encounter::{EncounterClass, EncounterId};
 pub use enemies::{
     CLAN_CASTER_POWERS, ClanCasterConfig, ClanHunterConfig, Enemies, EnemyArchetype, EnemyBehavior,
-    EnemyDefinition,
+    EnemyDefinition, FrostPuffConfig,
 };
 pub use facts::{FactCatalog, FactId, SPOKE_TO_AUDITOR, TALKED_TO_NEMI};
 pub use guard_post::GuardPost;

@@ -158,7 +158,9 @@ fn interior_routes_reach_every_ground_encounter_from_the_entrance() {
         let posts = ground_posts(world, instance);
         assert!(!posts.is_empty(), "{area:?} has ground encounters");
         for (post, size) in posts {
-            let goal = ground(world, instance, post);
+            // Lift slightly above feet-origin actors (`ground_offset == 0.0`) so
+            // the downward probe does not start coplanar with a sloped floor.
+            let goal = ground(world, instance, post + Vec3::Y * 0.5);
             route(world, area, size, start, goal);
         }
     }
@@ -172,7 +174,7 @@ fn every_surface_ground_enemy_has_its_post_on_its_mesh() {
     let posts = ground_posts(world, surface);
     assert!(!posts.is_empty(), "Nivalis Basin has ground encounters");
     for (post, size) in posts {
-        let goal = ground(world, surface, post);
+        let goal = ground(world, surface, post + Vec3::Y * 0.5);
         route(world, AreaId::NivalisBasin, size, goal, goal);
     }
 }

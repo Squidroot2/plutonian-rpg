@@ -56,6 +56,7 @@ pub(crate) fn enemy_stats(
     EnemyArchetype::VARIANTS
         .iter()
         .copied()
+        .filter(|archetype| !archetype.is_passive())
         .map(|archetype| enemy_stats_for(archetype, items, enemies, npcs, powers))
         .collect()
 }
@@ -151,6 +152,9 @@ fn enemy_stats_for(
                 .ok_or_else(|| "the clan hunter needs a main-hand weapon".to_owned())
         }
         EnemyArchetype::ClanCaster => caster_stats(archetype, definition, items, powers),
+        EnemyArchetype::FrostPuff => {
+            unreachable!("passive wildlife is excluded from combat matchup simulation")
+        }
     }
 }
 
