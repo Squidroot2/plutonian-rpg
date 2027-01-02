@@ -3539,16 +3539,12 @@ fn surface_nest_worms_stay_hidden_until_the_last_leg_of_the_canyon() {
         })
         .collect();
 
-    let (trail, searching, last_leg, return_ledge) = {
+    let (trail, searching, last_leg) = {
         let areas = app.world().resource::<crate::content::Areas>();
         let resolve = |local| crate::content::world_point(areas, AreaId::NivalisBasin, local);
-        (
-            resolve(TRAIL),
-            SEARCHING.map(resolve),
-            resolve(LAST_LEG),
-            crate::campaign_sites::worm_nest_return_probe(areas),
-        )
+        (resolve(TRAIL), SEARCHING.map(resolve), resolve(LAST_LEG))
     };
+    let return_ledge = crate::headless_harness::worm_nest_return_floor(&mut app);
 
     app.world_mut()
         .run_system_once(
@@ -3585,8 +3581,9 @@ fn surface_nest_worms_stay_hidden_until_the_last_leg_of_the_canyon() {
                 let stops: Vec<_> = [trail]
                     .into_iter()
                     .chain(searching)
-                    .chain([last_leg, return_ledge])
+                    .chain([last_leg])
                     .map(ground)
+                    .chain([return_ledge])
                     .collect();
                 for leg in stops.windows(2) {
                     navigation

@@ -50,27 +50,13 @@ impl Pass {
 
     fn entrance_stand(&self, world: &World) -> Vec3 {
         let areas = world.resource::<crate::content::Areas>();
-        let mouth = areas
-            .transition_ends_in(AreaId::NivalisBasin)
-            .find(|(end, _)| end.portal.as_str() == self.entrance)
-            .map(|(_, anchor)| Vec3::from_array(anchor))
-            .unwrap_or_else(|| panic!("Nivalis Basin must resolve a {:?} mouth", self.entrance));
-        mouth + self.entrance_stand_offset
+        crate::campaign_sites::basin_mouth(areas, self.entrance) + self.entrance_stand_offset
     }
 
     /// Ground the reverse route's `landing_world` while Nivalis Basin is resident.
     fn home(&self, app: &mut App) -> Vec3 {
-        let probe = app
-            .world()
-            .resource::<crate::content::Areas>()
-            .transition_from(self.area, self.exit)
-            .map(|route| Vec3::from_array(route.landing_world))
-            .unwrap_or_else(|| {
-                panic!(
-                    "{:?} exit {:?} must resolve a return route",
-                    self.area, self.exit
-                )
-            });
+        let probe =
+            crate::campaign_sites::return_probe(app.world().resource(), self.area, self.exit);
         crate::headless_harness::walkable_floor_below(app, probe, self.exit)
     }
 

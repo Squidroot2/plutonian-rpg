@@ -740,7 +740,7 @@ def build():
     return solids()
 
 
-# Matches PASS_MOUTH in crates/plutonian-game/src/clara_abbey.rs.
+# Matches the `clara_pass_entrance` mouth anchor in data/areas/catalog.area.ron.
 SURFACE_PASS = (-110.0, -1.46, 529.2)
 
 

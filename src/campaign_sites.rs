@@ -13,7 +13,7 @@ use bevy::prelude::Vec3;
 /// Starting tent cot approach in Nivalis Basin local metres.
 const TENT_APPROACH_LOCAL: Vec3 = Vec3::new(9.45, 0.08, -3.55);
 
-fn basin_mouth(areas: &Areas, portal: &str) -> Vec3 {
+pub(crate) fn basin_mouth(areas: &Areas, portal: &str) -> Vec3 {
     areas
         .transition_ends_in(AreaId::NivalisBasin)
         .find(|(end, _)| end.portal.as_str() == portal)
@@ -21,7 +21,7 @@ fn basin_mouth(areas: &Areas, portal: &str) -> Vec3 {
         .unwrap_or_else(|| panic!("Nivalis Basin must resolve a {portal:?} mouth"))
 }
 
-fn return_probe(areas: &Areas, source_area: AreaId, exit_portal: &str) -> Vec3 {
+pub(crate) fn return_probe(areas: &Areas, source_area: AreaId, exit_portal: &str) -> Vec3 {
     areas
         .transition_from(source_area, exit_portal)
         .map(|route| Vec3::from_array(route.landing_world))
