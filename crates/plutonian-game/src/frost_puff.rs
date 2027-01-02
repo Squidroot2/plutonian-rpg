@@ -523,7 +523,7 @@ mod tests {
     }
 
     #[test]
-    fn frost_puff_returns_home_once_safe_and_drops_frost_crystal_when_hunted() {
+    fn frost_puff_returns_home_once_safe_and_has_rare_eye_drop_with_no_xp() {
         let mut app = test_app();
         let home = Vec3::new(0.0, 0.0, 0.0);
         let puff = spawn_puff(&mut app, home);
@@ -568,7 +568,23 @@ mod tests {
             "puff should return near home, ended at {final_pos:?}"
         );
 
-        // Hunting it with a lethal hit kills it and rolls frost_crystal loot.
+        // Shipped Frost Puff grants 0 XP and only a rare 1-in-50 Frost Puff Eye drop.
+        let definition = test_enemies()
+            .get(EnemyArchetype::FrostPuff.id())
+            .expect("frost puff definition");
+        assert_eq!(definition.xp(), 0);
+        let table = definition.loot_table();
+        assert_eq!(table.len(), 1);
+        let rare_hit = crate::enemy::roll_loot_table(table, || 0.01);
+        assert_eq!(rare_hit.stacks.len(), 1);
+        assert_eq!(rare_hit.stacks[0].item, ItemKind::FrostPuffEye);
+        assert_eq!(rare_hit.stacks[0].quantity, 1);
+        assert_eq!(rare_hit.scrip, 0);
+        let ordinary_miss = crate::enemy::roll_loot_table(table, || 0.50);
+        assert!(ordinary_miss.stacks.is_empty());
+        assert_eq!(ordinary_miss.scrip, 0);
+
+        // Hunting it with a lethal hit kills it and never drops anything other than an eye.
         app.world_mut().write_message(Hit {
             source: player,
             target: puff,
@@ -579,10 +595,11 @@ mod tests {
         assert!(app.world().get::<Dead>(puff).is_some());
         let loot = app.world().get::<CorpseLoot>(puff).expect("corpse loot");
         assert!(
-            loot.stacks
-                .iter()
-                .any(|stack| stack.item == ItemKind::FrostCrystal && stack.quantity == 1),
-            "hunted Frost Puff should drop a frost_crystal, got {:?}",
+            loot.stacks.is_empty()
+                || (loot.stacks.len() == 1
+                    && loot.stacks[0].item == ItemKind::FrostPuffEye
+                    && loot.stacks[0].quantity == 1),
+            "hunted Frost Puff should drop only a rare frost_puff_eye or nothing, got {:?}",
             loot.stacks
         );
     }

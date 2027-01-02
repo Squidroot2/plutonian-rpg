@@ -471,6 +471,16 @@
         kind: Material,
     ),
     (
+        id: "frost_puff_eye",
+        name: "Frost puff eye",
+        description: "A cut-faceted aquamarine gemstone from a frost puff, still holding a cold inner gleam. Prized by frontier traders.",
+        weight_hg: 2,
+        pickup_model: "models/frost_puff_eye.glb",
+        pickup_size_m: (0.32, 0.20, 0.24),
+        base_value: Some(1000),
+        kind: Material,
+    ),
+    (
         id: "roach_meat",
         name: "Roach meat",
         description: "A piece of relay roach meat with shell attached.",

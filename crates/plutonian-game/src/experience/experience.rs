@@ -114,7 +114,6 @@ pub struct ExperienceReward {
 
 impl ExperienceReward {
     pub const fn new(amount: u16) -> Self {
-        assert!(amount > 0, "experience rewards must have a positive amount");
         Self {
             amount,
             disposable_level: None,
@@ -374,6 +373,30 @@ mod tests {
             );
         }
         assert_eq!(reward.award(Level::FIRST), 35);
+    }
+
+    #[test]
+    fn zero_experience_reward_grants_no_xp_and_shows_no_notice() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin, CombatPlugin, ExperiencePlugin))
+            .insert_state(GameState::Playing)
+            .init_resource::<QuestJournal>()
+            .init_resource::<Dialogue>();
+        let world = app.world_mut();
+        let player = world.spawn(Player::default()).id();
+        let puff = world
+            .spawn((
+                Health::new(12.0),
+                ExperienceReward::disposable(0, Level::FIRST),
+            ))
+            .id();
+
+        hit(world, player, puff, 20);
+        app.update();
+        let world = app.world();
+        assert!(world.get::<Dead>(puff).is_some());
+        assert_eq!(world.get::<Experience>(player), Some(&Experience(0)));
+        assert!(world.resource::<ExperienceNotice>().text.is_none());
     }
 
     #[test]
