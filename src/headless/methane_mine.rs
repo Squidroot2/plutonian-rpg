@@ -2,32 +2,34 @@
 //! workings, and the bunkhouse cot the Clan keeps shut.
 
 use super::{
-    clara_abbey::CLARA,
+    clara_abbey::{CLARA, camp_member, obstructions},
     crossing::assert_bed_refused,
+    doorway::{Doorway, cross, landing, sprint_to_mouth},
     navigation::{ground, instance_of, route},
     outdoor_pass::*,
     *,
 };
 use crate::{
     camera::Orbit,
-    content::{Areas, ContentId, METHANE_MINE_BED, MINE_LIBERATED},
-    dialogue::{Dialogue, NoticeId},
+    clan::METHANE_MINE_GROUP,
+    combat::{Dead, Health},
+    content::{Areas, ContentId, METHANE_MINE_BED, MINE_LIBERATED, NpcId},
+    dialogue::NoticeId,
+    enemy::{EncounterClass, Enemy},
+    equipment::{Equipment, EquipmentSlot},
     experience::DiscoveredLocations,
-    headless_harness::{SleepMenuChoice, place_player, sleep_through_menu, walkable_floor_below},
+    headless_harness::{SleepMenuChoice, place_player, sleep_through_menu},
+    hostility::{DefenseGroup, Hostility},
+    interaction::CorpseLoot,
+    inventory::{ItemKind, Pickup},
     navigation::AgentSize,
-    save::{SaveSlot, checkpoint_origin},
+    player::PLAYER_GROUND_OFFSET,
+    save::{RESPAWN_DAYS, RespawnClock, SaveSlot, checkpoint_origin},
     world::AreaMember,
 };
 use bevy::ecs::system::RunSystemOnce;
 
 const MINE: ContentId = ContentId::new("methane_mine");
-
-/// One doorway: its mouth out on the shelf and its mouth in the workings.
-#[derive(Clone, Copy)]
-struct Doorway {
-    outside: &'static str,
-    inside: &'static str,
-}
 
 const ADIT: Doorway = Doorway {
     outside: "methane_mine_adit_entrance",
@@ -45,81 +47,12 @@ const EXTRACTION_FLOOR: Vec3 = Vec3::new(52.0, -4.0, 10.0);
 const WORK_LEDGE: Vec3 = Vec3::new(72.0, -2.6, 7.0);
 const BUNKHOUSE: Vec3 = Vec3::new(54.8, -4.0, -19.5);
 
-/// Stand just inside reach of `portal`, on the side its arrivals come out.
-fn stand_at(world: &World, area: AreaId, portal: &str) -> Vec3 {
-    let areas = world.resource::<Areas>();
-    let (end, anchor) = areas
-        .transition_ends_in(area)
-        .find(|(end, _)| end.portal.as_str() == portal)
-        .expect("the doorway is authored");
-    let toward_room = match end.area {
-        AreaId::MethaneMine => Vec3::X,
-        _ => Vec3::NEG_X,
-    };
-    Vec3::from_array(anchor) + toward_room * 1.4
-}
-
-/// Where taking `portal` out of `area` sets the player down, and facing where.
-fn landing(world: &World, area: AreaId, portal: &str) -> (Vec3, f32) {
-    let route = world
-        .resource::<Areas>()
-        .transition_from(area, portal)
-        .expect("the doorway is authored");
-    (Vec3::from_array(route.landing_world), route.yaw)
-}
-
-fn take(app: &mut App, area: AreaId, portal: &'static str) {
-    let stand = stand_at(app.world(), area, portal);
-    take_pass(app, stand, portal);
-}
-
-/// Take `portal` and check the player lands on the floor under its probe.
-fn cross(app: &mut App, from: AreaId, portal: &'static str, to: AreaId) {
-    let (probe, yaw) = landing(app.world(), from, portal);
-    take(app, from, portal);
-    wait_for_transfer(app, to);
-    let floor = walkable_floor_below(app, probe, portal);
-    assert_landed(app, to, floor, yaw);
-}
-
-/// Take `portal` with its landing blocked and check the player stays put,
-/// is told why, and can still walk away.
-fn cross_blocked(app: &mut App, from: AreaId, portal: &'static str, to: AreaId) {
-    let (probe, _) = landing(app.world(), from, portal);
-    take(app, from, portal);
-    let departure = app.world().actor_data::<Transform>().translation;
-    block_next_landing(app, to, probe.with_y(probe.y - 2.6));
-    wait_for_transfer(app, from);
-    let returned = app.world().actor_data::<Transform>().translation;
-    assert!(
-        returned.distance(departure) < LANDING_TOLERANCE_M,
-        "{portal}"
-    );
-    assert_notice(app, NoticeId::PassageObstructed);
-    tap_key(app, KeyCode::KeyE, "e");
-    assert!(!app.world().resource::<Dialogue>().is_open());
-}
-
 #[test]
 fn each_doorway_carries_the_player_both_ways_and_rolls_back_an_obstructed_landing() {
     let mut app = playing_game();
     CLARA.enter(&mut app);
-    for Doorway { outside, inside } in [ADIT, SHAFT] {
-        cross_blocked(&mut app, AreaId::ClaraAbbey, outside, AreaId::MethaneMine);
-        cross(&mut app, AreaId::ClaraAbbey, outside, AreaId::MethaneMine);
-
-        // A fall sets the player back down at the doorway they came in by.
-        let entered = app.world().actor_data::<Transform>().translation;
-        app.world_mut().actor_data_mut::<Transform>().translation.y -= 60.0;
-        step_until(&mut app, 200, |world| {
-            let position = world.actor_data::<Transform>().translation;
-            world.actor_data::<Player>().grounded
-                && !world.resource::<crate::world::transfer::Transfer>().busy()
-                && position.distance(entered) < LANDING_TOLERANCE_M
-        });
-
-        cross_blocked(&mut app, AreaId::MethaneMine, inside, AreaId::ClaraAbbey);
-        cross(&mut app, AreaId::MethaneMine, inside, AreaId::ClaraAbbey);
+    for doorway in [ADIT, SHAFT] {
+        doorway.assert_crossings_and_rollback(&mut app, AreaId::ClaraAbbey, AreaId::MethaneMine);
     }
 }
 
@@ -128,12 +61,6 @@ fn discovered(app: &App) -> bool {
         .actor_data::<DiscoveredLocations>()
         .0
         .contains(&MINE)
-}
-
-/// Sprint to the mouth at `portal` in the resident Area.
-fn sprint_to_mouth(app: &mut App, area: AreaId, portal: &str) {
-    let stand = stand_at(app.world(), area, portal);
-    sprint_route(app, stand + Vec3::Y * 2.0);
 }
 
 #[test]
@@ -181,6 +108,15 @@ fn assert_walk_through(way_in: Doorway, way_out: Doorway) {
         way_in.outside,
         AreaId::MethaneMine,
     );
+    // Clear the garrison so this geometry walk-through is not blocked or killed in transit.
+    let garrison: Vec<Entity> = app
+        .world_mut()
+        .query_filtered::<Entity, With<Enemy>>()
+        .iter(app.world())
+        .collect();
+    for entity in garrison {
+        app.world_mut().despawn(entity);
+    }
     for room in [
         GALLERY,
         PASSAGE,
@@ -324,6 +260,250 @@ fn the_bunkhouse_cot_opens_once_the_mine_is_liberated_and_keeps_a_checkpoint() {
         METHANE_MINE_BED.as_str(),
         SleepMenuChoice::Sleep,
     );
+    let directory = app
+        .world()
+        .resource::<SaveSlot>()
+        .directory()
+        .expect("test save directory")
+        .to_owned();
+    std::fs::remove_dir_all(directory).expect("remove test saves");
+}
+
+fn find_npc(world: &mut World, id: NpcId) -> Entity {
+    let found: Vec<Entity> = world
+        .query::<(Entity, &NpcId)>()
+        .iter(world)
+        .filter_map(|(entity, other)| (*other == id).then_some(entity))
+        .collect();
+    assert_eq!(found.len(), 1, "exactly one {id}");
+    found[0]
+}
+
+fn assert_mine_placements_clear(app: &mut App, garrison: &[&str], miners: &[NpcId]) {
+    let mining_gear = ItemKind::parse("mining_gear").expect("mining_gear");
+    let pickaxe = ItemKind::parse("pickaxe").expect("pickaxe");
+
+    // Zero wildlife: every Enemy in the mine belongs to the Clan garrison.
+    let enemy_groups: Vec<Option<DefenseGroup>> = app
+        .world_mut()
+        .query_filtered::<Option<&DefenseGroup>, With<Enemy>>()
+        .iter(app.world())
+        .map(|group| group.copied())
+        .collect();
+    assert_eq!(enemy_groups.len(), garrison.len());
+    assert!(
+        enemy_groups
+            .iter()
+            .all(|group| *group == Some(METHANE_MINE_GROUP))
+    );
+
+    let world = app.world_mut();
+    let instance = instance_of(world, AreaId::MethaneMine);
+    let (shaft_probe, _) = landing(world, AreaId::ClaraAbbey, SHAFT.outside);
+    let shaft_arrival = ground(world, instance, shaft_probe);
+    let (adit_probe, _) = landing(world, AreaId::ClaraAbbey, ADIT.outside);
+    let adit_arrival = ground(world, instance, adit_probe);
+    for &id in miners {
+        let entity = find_npc(app.world_mut(), id);
+        let collider = app.world().get::<Collider>(entity).expect("miner collider");
+        let radius = super::crossing::capsule_radius_m(collider);
+        assert!(
+            (radius - AgentSize::Humanoid.radius_m()).abs() < f32::EPSILON,
+            "{id}: {radius} m"
+        );
+        let equipment = app.world().get::<Equipment>(entity).expect("miner gear");
+        assert_eq!(equipment.get(EquipmentSlot::Body), Some(mining_gear));
+        assert_eq!(equipment.get(EquipmentSlot::MainHand), Some(pickaxe));
+        let pose = *app.world().get::<Transform>(entity).expect("miner pose");
+        let feet = ground(app.world_mut(), instance, pose.translation + Vec3::Y);
+        assert!(
+            feet.distance(pose.translation) < LANDING_TOLERANCE_M,
+            "{id} stands at {} over floor {feet}",
+            pose.translation
+        );
+        route(
+            app.world_mut(),
+            AreaId::MethaneMine,
+            AgentSize::Humanoid,
+            shaft_arrival,
+            feet,
+        );
+        let blocked = obstructions(app.world_mut(), entity, feet);
+        assert!(blocked.is_empty(), "{id} is inside {blocked:?}");
+    }
+
+    for &id in garrison {
+        let entity = camp_member(app.world_mut(), id);
+        assert_eq!(
+            app.world().get::<DefenseGroup>(entity),
+            Some(&METHANE_MINE_GROUP),
+            "{id}"
+        );
+        assert_eq!(
+            app.world().get::<EncounterClass>(entity),
+            Some(&EncounterClass::Consequential),
+            "{id}"
+        );
+        let pose = *app.world().get::<Transform>(entity).expect("fighter pose");
+        let feet_pose = pose.translation - Vec3::Y * PLAYER_GROUND_OFFSET;
+        let feet = ground(app.world_mut(), instance, feet_pose + Vec3::Y);
+        assert!(
+            feet.distance(feet_pose) < LANDING_TOLERANCE_M,
+            "{id} stands at {feet_pose} over floor {feet}"
+        );
+        route(
+            app.world_mut(),
+            AreaId::MethaneMine,
+            AgentSize::Humanoid,
+            adit_arrival,
+            feet,
+        );
+        let blocked = obstructions(app.world_mut(), entity, feet_pose);
+        assert!(blocked.is_empty(), "{id} is inside {blocked:?}");
+    }
+}
+
+fn assert_overseer_corpse(app: &mut App, expected_loot: &[Pickup], expected_scrip: u64) {
+    let overseer = camp_member(app.world_mut(), "mine_overseer");
+    assert!(app.world().get::<Dead>(overseer).is_some());
+    let loot = app
+        .world()
+        .get::<CorpseLoot>(overseer)
+        .expect("overseer corpse loot");
+    assert_eq!(loot.stacks, expected_loot);
+    assert_eq!(loot.scrip, expected_scrip);
+}
+
+#[test]
+fn garrison_and_miners_spawn_quietly_and_persist_through_transfer_sleep_and_reload() {
+    let garrison = [
+        "mine_watch_hunter_north",
+        "mine_watch_hunter_south",
+        "mine_overseer",
+        "mine_cavern_caster",
+        "mine_cavern_hunter_north",
+        "mine_cavern_hunter_south",
+    ];
+    let miners = [
+        NpcId::new("doren"),
+        NpcId::new("tessa"),
+        NpcId::new("kerr"),
+        NpcId::new("senna"),
+    ];
+
+    let mut app = playing_game();
+    CLARA.enter(&mut app);
+    cross(
+        &mut app,
+        AreaId::ClaraAbbey,
+        SHAFT.outside,
+        AreaId::MethaneMine,
+    );
+    assert!(
+        !app.world()
+            .resource::<Hostility>()
+            .is_hostile(METHANE_MINE_GROUP),
+        "entering through the side shaft must not alert the garrison"
+    );
+    assert_mine_placements_clear(&mut app, &garrison, &miners);
+
+    // Stage a defeated Overseer with partial remaining corpse loot, a raised
+    // alarm, and one dead miner.
+    let remaining_loot = vec![Pickup {
+        item: ItemKind::Scrap,
+        quantity: 2,
+    }];
+    let remaining_scrip = 12;
+    let overseer = camp_member(app.world_mut(), "mine_overseer");
+    app.world_mut()
+        .get_mut::<Health>(overseer)
+        .expect("overseer health")
+        .set_current(0.0);
+    app.world_mut().entity_mut(overseer).insert((
+        Dead,
+        CorpseLoot {
+            stacks: remaining_loot.clone(),
+            scrip: remaining_scrip,
+            area: AreaId::MethaneMine,
+        },
+    ));
+    let fallen_miner = find_npc(app.world_mut(), miners[1]);
+    app.world_mut()
+        .get_mut::<Health>(fallen_miner)
+        .expect("miner health")
+        .set_current(0.0);
+    app.world_mut().entity_mut(fallen_miner).insert(Dead);
+    app.world_mut()
+        .resource_mut::<Hostility>()
+        .raise(METHANE_MINE_GROUP);
+
+    // Leave through the side shaft and return: LiveAreaRecords preserves all of it.
+    cross(
+        &mut app,
+        AreaId::MethaneMine,
+        SHAFT.inside,
+        AreaId::ClaraAbbey,
+    );
+    cross(
+        &mut app,
+        AreaId::ClaraAbbey,
+        SHAFT.outside,
+        AreaId::MethaneMine,
+    );
+    assert_overseer_corpse(&mut app, &remaining_loot, remaining_scrip);
+    let miner = find_npc(app.world_mut(), miners[1]);
+    assert!(app.world().get::<Dead>(miner).is_some());
+    assert!(
+        app.world()
+            .resource::<Hostility>()
+            .is_hostile(METHANE_MINE_GROUP)
+    );
+
+    // Sleep past renewal and save at the bunkhouse cot.
+    app.world_mut()
+        .resource_mut::<QuestJournal>()
+        .record_declared_fact(&crate::quest::test_facts(), MINE_LIBERATED)
+        .expect("shipped fact");
+    let arrival = checkpoint_origin(app.world().resource::<Areas>(), METHANE_MINE_BED)
+        .expect("the cot is a checkpoint")
+        .arrival;
+    let start_day = app.world().resource::<RespawnClock>().day();
+    while app.world().resource::<RespawnClock>().day() < start_day + RESPAWN_DAYS {
+        sleep_through_menu(
+            &mut app,
+            arrival,
+            METHANE_MINE_BED.as_str(),
+            SleepMenuChoice::Sleep,
+        );
+    }
+    sleep_through_menu(
+        &mut app,
+        arrival,
+        METHANE_MINE_BED.as_str(),
+        SleepMenuChoice::SleepAndSave,
+    );
+    assert_overseer_corpse(&mut app, &remaining_loot, remaining_scrip);
+
+    // Reload from the checkpoint: deaths, partial loot, dead miner, and hostility persist.
+    reload(&mut app);
+    assert_resident(app.world_mut(), AreaId::MethaneMine);
+    assert_overseer_corpse(&mut app, &remaining_loot, remaining_scrip);
+    let miner = find_npc(app.world_mut(), miners[1]);
+    assert!(app.world().get::<Dead>(miner).is_some());
+    assert!(
+        app.world()
+            .resource::<Hostility>()
+            .is_hostile(METHANE_MINE_GROUP)
+    );
+    assert_eq!(
+        app.world()
+            .resource::<RunSave>()
+            .checkpoint()
+            .expect("saved checkpoint")
+            .checkpoint_bed(),
+        METHANE_MINE_BED
+    );
+
     let directory = app
         .world()
         .resource::<SaveSlot>()

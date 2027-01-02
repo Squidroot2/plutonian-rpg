@@ -579,7 +579,7 @@ impl EnemyDefinition {
         if self.name.trim().is_empty() {
             return Err("field name: is required".into());
         }
-        if self.xp == 0 {
+        if !self.archetype().is_passive() && self.xp == 0 {
             return Err("field xp: must be positive".into());
         }
         if self.archetype() == EnemyArchetype::Guard {
@@ -781,6 +781,12 @@ mod tests {
             assert!(error.contains("level"), "{error}");
         }
         rejection(|enemy| enemy.xp = 0);
+
+        let frost_puff = test_enemies()
+            .get(EnemyArchetype::FrostPuff.id())
+            .expect("shipped frost puff");
+        assert_eq!(frost_puff.xp(), 0);
+        assert!(test_enemies().validate(test_items()).is_ok());
     }
 
     #[test]
@@ -890,10 +896,12 @@ mod tests {
     #[test]
     fn clan_caster_powers_validate_list_targeting_focus_and_status_eligibility() {
         let caster = ContentId::new("clan_caster");
+        let overseer = ContentId::new("clan_overseer");
         let vault_caster = ContentId::new("clan_vault_caster");
         let base_powers = test_powers();
         let items = test_items();
 
+        // Default shipped casters stay valid and keep their expected loadouts.
         test_enemies()
             .validate_powers(items, base_powers)
             .expect("shipped Clan Casters validate");
@@ -903,6 +911,13 @@ mod tests {
                 .expect("clan_caster")
                 .clan_caster_powers(),
             &CLAN_CASTER_POWERS
+        );
+        assert!(
+            test_enemies()
+                .get(overseer)
+                .expect("clan_overseer")
+                .clan_caster_powers()
+                .contains(&ContentId::new("crystal_lance"))
         );
         assert!(
             test_enemies()
@@ -938,17 +953,15 @@ mod tests {
 
         // Raised past any authored rank, since the shipped minimums admit every Caster.
         let mut powers = base_powers.clone();
-        powers.set_test_min_focus(ContentId::new("frost_pulse"), u8::MAX);
+        powers.set_test_min_focus(ContentId::new("crystal_lance"), u8::MAX);
         let error = test_enemies()
             .validate_powers(items, &powers)
             .expect_err("too little Focus to cast");
         assert!(
-            error.contains(vault_caster.as_str()) && error.contains("attributes.focus"),
+            error.contains(overseer.as_str()) && error.contains("attributes.focus"),
             "{error}"
         );
 
-        let mut enemies = test_enemies().clone();
-        enemies.set_test_clan_caster_powers(caster, vec![ContentId::new("crystalline_ward")]);
         let mut statuses = crate::test_support::test_statuses().clone();
         let ward = statuses
             .statuses
@@ -956,11 +969,11 @@ mod tests {
             .find(|status| status.id == ContentId::new("crystalline_ward"))
             .expect("shipped crystalline_ward");
         ward.eligible_actors = vec![ActorKind::Player];
-        let error = enemies
+        let error = test_enemies()
             .validate_caster_statuses(base_powers, &statuses)
             .expect_err("SelfStatus excluding Enemy must fail");
         assert!(
-            error.contains(caster.as_str()) && error.contains("crystalline_ward"),
+            error.contains(overseer.as_str()) && error.contains("crystalline_ward"),
             "{error}"
         );
     }

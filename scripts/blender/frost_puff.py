@@ -4,7 +4,7 @@ import math
 
 import bmesh
 import bpy
-from asset_helpers import ico, material
+from asset_helpers import ico, material, save_export
 from creature_helpers import (
     assert_grounded,
     assert_loop_seam,
@@ -1084,3 +1084,305 @@ def build():
     _assert_contract(rig)
 
     reset_pose(rig)
+
+
+def _cut_eye_gem(name, center, radii, rot_euler, mats, sides=12):
+    """Build a single cohesive multi-faceted aquamarine gemstone eye facing local -Y.
+
+    ``mats`` is ``(sapphire_deep, gem_mid, gem_aqua, gem_core, gem_highlight)`` assigned
+    per geometric facet so upper crown planes read deep oceanic sapphire, mid crown planes
+    catch crisp aquamarine facets, and the lower heart glows with internal caustic fire.
+    """
+    rx, ry, rz = radii
+    bm = bmesh.new()
+
+    v_front = bm.verts.new((0.0, -ry, 0.0))
+    v_back = bm.verts.new((0.0, ry * 0.88, 0.0))
+
+    def ring_at(scale_xz, y_frac, phase=0.0):
+        verts = []
+        for i in range(sides):
+            a = i * math.tau / sides + phase
+            ca = math.cos(a)
+            sa = math.sin(a)
+            # Subtle almond/oval eye taper at outer X corners (keeps it mystical, not round).
+            pinch = 1.0 - 0.06 * (ca * ca) * (1.0 - abs(sa))
+            verts.append(
+                bm.verts.new(
+                    (
+                        ca * rx * scale_xz,
+                        ry * y_frac,
+                        sa * rz * scale_xz * pinch,
+                    )
+                )
+            )
+        return verts
+
+    half_step = math.pi / sides
+    ring_pav = ring_at(0.60, 0.56, half_step)
+    ring_girdle = ring_at(1.00, 0.00, 0.0)
+    ring_crown = ring_at(0.80, -0.46, half_step)
+    ring_star = ring_at(0.54, -0.78, 0.0)
+    ring_table = ring_at(0.28, -0.95, half_step)
+
+    def stitch_staggered(r_a, r_b, tag):
+        tagged = []
+        for i in range(sides):
+            nxt = (i + 1) % sides
+            f0 = bm.faces.new((r_a[i], r_a[nxt], r_b[i]))
+            f1 = bm.faces.new((r_a[nxt], r_b[nxt], r_b[i]))
+            tagged.append((f0, tag, i, 0))
+            tagged.append((f1, tag, i, 1))
+        return tagged
+
+    tagged_faces = []
+    for i in range(sides):
+        nxt = (i + 1) % sides
+        tagged_faces.append((bm.faces.new((v_back, ring_pav[i], ring_pav[nxt])), 'pav', i, 0))
+    tagged_faces.extend(stitch_staggered(ring_pav, ring_girdle, 'pav'))
+    tagged_faces.extend(stitch_staggered(ring_girdle, ring_crown, 'outer_crown'))
+    tagged_faces.extend(stitch_staggered(ring_crown, ring_star, 'mid_crown'))
+    tagged_faces.extend(stitch_staggered(ring_star, ring_table, 'star'))
+    for i in range(sides):
+        nxt = (i + 1) % sides
+        tagged_faces.append(
+            (bm.faces.new((ring_table[i], ring_table[nxt], v_front)), 'table', i, 0)
+        )
+
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+
+    # Assign per-facet gemstone materials based on band and vertical position (z in local space):
+    # 0 = deep sapphire, 1 = mid cerulean-aquamarine, 2 = bright aqua, 3 = luminous core, 4 = highlight
+    for face, band, idx, sub in tagged_faces:
+        c = face.calc_center_median()
+        nz = c.z / max(rz, 1e-5)  # +1 top of eye, -1 bottom of eye
+        nx = c.x / max(rx, 1e-5)  # -1 left, +1 right
+        if band == 'pav':
+            mat_idx = 0
+        elif band == 'outer_crown':
+            if nz > 0.15:
+                mat_idx = 0
+            elif nz < -0.45 and sub == 1:
+                mat_idx = 2
+            else:
+                mat_idx = 1 if (idx + sub) % 2 == 0 else 0
+        elif band == 'mid_crown':
+            if nz > 0.42:
+                mat_idx = 0 if sub == 0 else 1
+            elif nz < -0.30:
+                mat_idx = 3 if sub == 1 else 2
+            else:
+                mat_idx = 1 if (idx + sub) % 2 == 0 else 2
+        elif band == 'star':
+            # Upper-left & subtle lower-right diamond facets catch crisp glints; lower crescent glows.
+            is_glint = (-0.55 < nx < -0.08 and nz > 0.18 and sub == 1) or (
+                0.32 < nx < 0.62 and -0.45 < nz < -0.10 and sub == 0
+            )
+            if is_glint:
+                mat_idx = 4
+            elif nz > 0.18:
+                mat_idx = 1 if (idx + sub) % 2 == 0 else 2
+            elif nz < -0.15:
+                mat_idx = 3
+            else:
+                mat_idx = 2 if sub == 0 else 3
+        else:  # 'table'
+            if nz < -0.02:
+                mat_idx = 3
+            elif nx < -0.05 and nz > 0.08:
+                mat_idx = 2
+            else:
+                mat_idx = 2 if idx % 2 == 0 else 1
+        face.material_index = mat_idx
+
+    mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh)
+    bm.free()
+    mesh.update()
+    for mat in mats:
+        mesh.materials.append(mat)
+
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(obj)
+    obj.location = Vector(center)
+    obj.rotation_euler = rot_euler
+    set_shading(obj, False)
+    return obj
+
+
+def _socket_cup(name, center, radii, rot_euler, mat, sides=12):
+    """Build a sleek sculpted dark-navy crystalline bezel cup cradling the gemstone eye."""
+    rx, ry, rz = radii
+    bm = bmesh.new()
+
+    v_back = bm.verts.new((0.0, ry * 0.94, 0.0))
+    half_step = math.pi / sides
+
+    def ring_at(scale_xz, y_frac, phase=0.0, scallop=0.0):
+        verts = []
+        for i in range(sides):
+            a = i * math.tau / sides + phase
+            ca = math.cos(a)
+            sa = math.sin(a)
+            pinch = 1.0 - 0.06 * (ca * ca) * (1.0 - abs(sa))
+            s = scale_xz * (1.0 + scallop * (1.0 if i % 2 == 0 else -1.0))
+            verts.append(bm.verts.new((ca * rx * s, ry * y_frac, sa * rz * s * pinch)))
+        return verts
+
+    ring_base = ring_at(0.62, 0.66, half_step)
+    ring_mid = ring_at(1.03, 0.14, 0.0)
+    ring_lip = ring_at(1.06, -0.14, half_step, scallop=0.03)
+    ring_inner = ring_at(0.92, -0.06, half_step)
+    v_well = bm.verts.new((0.0, ry * 0.28, 0.0))
+
+    def stitch_staggered(r_a, r_b):
+        for i in range(sides):
+            nxt = (i + 1) % sides
+            bm.faces.new((r_a[i], r_a[nxt], r_b[i]))
+            bm.faces.new((r_a[nxt], r_b[nxt], r_b[i]))
+
+    for i in range(sides):
+        nxt = (i + 1) % sides
+        bm.faces.new((v_back, ring_base[i], ring_base[nxt]))
+    stitch_staggered(ring_base, ring_mid)
+    stitch_staggered(ring_mid, ring_lip)
+    for i in range(sides):
+        nxt = (i + 1) % sides
+        bm.faces.new((ring_lip[i], ring_lip[nxt], ring_inner[nxt], ring_inner[i]))
+        bm.faces.new((ring_inner[i], ring_inner[nxt], v_well))
+
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh)
+    bm.free()
+    mesh.update()
+    mesh.materials.append(mat)
+
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(obj)
+    obj.location = Vector(center)
+    obj.rotation_euler = rot_euler
+    set_shading(obj, False)
+    return obj
+
+
+def _center_pickup_on_ground():
+    """Apply rotation/scale, center horizontally at the origin, and rest cleanly on z = 0."""
+    bpy.context.view_layer.update()
+    meshes = [obj for obj in bpy.context.scene.objects if obj.type == 'MESH']
+    if not meshes:
+        raise ValueError('Cannot ground an empty pickup scene')
+    with bpy.context.temp_override(active_object=meshes[0], selected_editable_objects=meshes):
+        bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+    bpy.context.view_layer.update()
+    world_verts = [obj.matrix_world @ v.co for obj in meshes for v in obj.data.vertices]
+    min_x = min(v.x for v in world_verts)
+    max_x = max(v.x for v in world_verts)
+    min_y = min(v.y for v in world_verts)
+    max_y = max(v.y for v in world_verts)
+    min_z = min(v.z for v in world_verts)
+    max_z = max(v.z for v in world_verts)
+    shift = Vector((-(min_x + max_x) * 0.5, -(min_y + max_y) * 0.5, -min_z))
+    for obj in meshes:
+        obj.location += shift
+    bpy.context.view_layer.update()
+    print(
+        f'FrostPuffEye pickup bounds — '
+        f'size=({max_x - min_x:.3f}, {max_y - min_y:.3f}, {max_z - min_z:.3f}) m'
+    )
+
+
+def build_eye_pickup():
+    """Build the rare Frost Puff Eye gemstone trophy pickup and save/export it."""
+    # Match the Frost Puff's mystical aquamarine gemstone eye & snowy frost-crystal palette,
+    # graded across cut facets so every bevel reads crisply under polar-night lighting.
+    eye_rim = material('Frost puff eye bezel', (0.030, 0.072, 0.140), roughness=0.22, metal=0.28)
+    eye_clasp = material(
+        'Frost puff eye clasp', (0.20, 0.44, 0.60), emission=0.22, roughness=0.18, metal=0.45
+    )
+    gem_sapphire = material(
+        'Frost puff eye sapphire', (0.018, 0.18, 0.36), emission=0.14, roughness=0.07, metal=0.34
+    )
+    gem_mid = material(
+        'Frost puff eye gem', (0.045, 0.44, 0.66), emission=0.34, roughness=0.06, metal=0.26
+    )
+    gem_aqua = material(
+        'Frost puff eye aqua', (0.12, 0.76, 0.90), emission=0.72, roughness=0.05, metal=0.16
+    )
+    gem_core = material(
+        'Frost puff eye core', (0.34, 0.96, 1.00), emission=1.55, roughness=0.04, metal=0.08
+    )
+    gem_highlight = material(
+        'Frost puff eye highlight', (0.95, 0.99, 1.00), emission=2.20, roughness=0.03
+    )
+    crys_bright = material(
+        'Frost crystal bright', (0.94, 0.98, 1.00), emission=0.28, roughness=0.20, metal=0.06
+    )
+    crys_mid = material(
+        'Frost crystal mid', (0.76, 0.90, 0.99), emission=0.20, roughness=0.24, metal=0.08
+    )
+    crys_sea = material(
+        'Frost crystal sea', (0.48, 0.78, 0.92), emission=0.16, roughness=0.28, metal=0.10
+    )
+
+    # Negative X rotation tilts local -Y upward toward +Z so the cut gemstone eye faces
+    # forward and up (~38 deg) toward both third-person players and front/3-4 cameras.
+    eye_center = Vector((0.0, -0.005, 0.092))
+    eye_rot = (math.radians(-38.0), 0.0, 0.0)
+    eye_frame = Euler(eye_rot, 'XYZ').to_matrix()
+    eye_normal = eye_frame @ Vector((0.0, -1.0, 0.0))
+    eye_up = eye_frame @ Vector((0.0, 0.0, 1.0))
+    eye_right = eye_frame @ Vector((1.0, 0.0, 0.0))
+
+    # Sleek midnight-navy crystalline bezel cup cradling the lower/rear hemisphere of the eye.
+    _socket_cup(
+        'Eye bezel cup',
+        eye_center - eye_normal * 0.006,
+        (0.106, 0.072, 0.088),
+        eye_rot,
+        eye_rim,
+        sides=12,
+    )
+
+    # Four subtle frosted-alloy crystal bezel prongs gripping the gem's girdle.
+    for idx, angle_deg in enumerate((26.0, 154.0, 214.0, 326.0)):
+        ang = math.radians(angle_deg)
+        dir_ring = eye_right * math.cos(ang) * 0.105 + eye_up * math.sin(ang) * 0.087
+        base = eye_center + dir_ring - eye_normal * 0.018
+        tip = eye_center + dir_ring * 0.85 + eye_normal * 0.024
+        _crystal_tuft(f'Bezel clasp {idx}', base, tip, 0.013, 0.010, eye_clasp, sides=5)
+
+    # Hero 12-sided cut-faceted aquamarine gemstone eye with layered sapphire-to-caustic fire.
+    _cut_eye_gem(
+        'Eye gem main',
+        eye_center + eye_normal * 0.004,
+        (0.095, 0.068, 0.078),
+        eye_rot,
+        (gem_sapphire, gem_mid, gem_aqua, gem_core, gem_highlight),
+        sides=12,
+    )
+
+    # Organic asymmetric frost-crystal cluster cradling the rear & flanks of the eye bezel
+    # (echoing the Frost Puff's crystal tufts while leaving the gemstone face unobstructed).
+    calyx_specs = [
+        # Tall off-center snowy hero crystal rising behind the right-upper edge.
+        (0.022, 0.044, 0.068, 0.056, 0.106, 0.194, 0.044, 0.026, crys_bright),
+        # Complementary medium crest crystal leaning gently left-back.
+        (-0.036, 0.042, 0.064, -0.094, 0.100, 0.164, 0.038, 0.023, crys_mid),
+        # Sculpted rear center scale hugging the back of the dark bezel dome.
+        (-0.004, 0.050, 0.062, -0.012, 0.136, 0.138, 0.044, 0.026, crys_bright),
+        # Right flank crystal shard rooted deeply in the bezel and grounding the right side.
+        (0.070, 0.020, 0.050, 0.150, 0.046, 0.094, 0.034, 0.022, crys_bright),
+        # Left flank crystal shard balancing the silhouette asymmetrically.
+        (-0.068, 0.012, 0.046, -0.146, 0.028, 0.080, 0.032, 0.021, crys_bright),
+        # Low rear-flank grounding crystals stabilizing the cradle cleanly on the floor.
+        (0.048, 0.044, 0.034, 0.118, 0.112, 0.048, 0.030, 0.019, crys_sea),
+        (-0.052, 0.040, 0.032, -0.120, 0.098, 0.042, 0.028, 0.018, crys_mid),
+        # Low rear keel shard completing the crystalline nest from behind.
+        (0.008, 0.056, 0.030, 0.022, 0.148, 0.046, 0.034, 0.020, crys_sea),
+    ]
+    for idx, (bx, by, bz, tx, ty, tz, w, th, mat) in enumerate(calyx_specs):
+        _crystal_tuft(f'Calyx crystal {idx}', (bx, by, bz), (tx, ty, tz), w, th, mat)
+
+    _center_pickup_on_ground()
+    save_export('frost_puff_eye')

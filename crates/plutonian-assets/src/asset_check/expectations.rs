@@ -3,8 +3,8 @@
 use plutonian_asset_contracts::crossing::FLATS_MODEL;
 use plutonian_asset_contracts::models::{
     CLARA_ABBEY_MODEL, CLARA_PASS_MODEL, ICE_VAULT_MODEL, INN_CELLAR_MODEL, METHANE_MINE_MODEL,
-    OUTPOST_MODEL, RELAY_MODEL, SOUTH_BASIN_MODEL, TRAPPER_PASS_MODEL, TRAPPER_RIDGE_MODEL,
-    WORM_NEST_INTERIOR_MODEL,
+    OUTPOST_MODEL, RELAY_MODEL, SOUTH_BASIN_MODEL, THOLIN_BURROW_MODEL, TRAPPER_PASS_MODEL,
+    TRAPPER_RIDGE_MODEL, WORM_NEST_INTERIOR_MODEL,
 };
 use plutonian_content::ItemKind;
 
@@ -281,6 +281,19 @@ pub(super) const AREAS: &[AreaRequirements] = &[
         homes: &[],
     },
     AreaRequirements {
+        visual: THOLIN_BURROW_MODEL,
+        bodies: &[
+            "Burrow solid Rock floor",
+            "Burrow solid Rock roof",
+            "Burrow solid Rock walls",
+            "Burrow solid Mouth stones",
+            "Burrow solid Chamber column",
+            "Burrow solid Vent craters",
+            "Burrow solid Crystal footings",
+        ],
+        homes: &[],
+    },
+    AreaRequirements {
         visual: CLARA_PASS_MODEL,
         bodies: &["Pass solid Pass fins"],
         homes: &[],
@@ -335,6 +348,7 @@ pub(super) const LOOSE_PICKUP_CENTER_TOLERANCES: &[(ItemKind, f32)] = &[
     (ItemKind::WormMeat, POSITION_TOLERANCE_M),
     (ItemKind::CentiwormChitin, POSITION_TOLERANCE_M),
     (ItemKind::GulletMembrane, POSITION_TOLERANCE_M),
+    (ItemKind::FrostPuffEye, POSITION_TOLERANCE_M),
     (ItemKind::RoachMeat, POSITION_TOLERANCE_M),
     (ItemKind::Mycelium, 0.08),
     (ItemKind::Tuber, POSITION_TOLERANCE_M),

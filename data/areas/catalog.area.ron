@@ -244,6 +244,30 @@
                 (profile: "mine_work_amber", position_local: (0.0, 3.4, -35.8), lumens: 95000.0, range_m: 16.0, name: Some("Vault north staging fill")),
             ],
         ),
+        (
+            id: "tholin_burrow",
+            hud_label: "THE THOLIN BURROW",
+            kind: Interior,
+            entrance_area: Some("trapper_ridge"),
+            // Under its own mouth on the plan, and below everything built on the Ridge.
+            origin: (72.0, -30.0, 431.0),
+            scenes: [
+                (visual: "models/tholin_burrow.glb", collision: "models/tholin_burrow_collision.glb"),
+            ],
+            lighting: worm_nest,
+            map_sheet: true,
+            // The vents and crystals carry their own lights; these fill the rooms between them.
+            point_lights: [
+                (profile: "burrow_rim_cold", position_local: (0.0, 2.0, -1.5), lumens: 60000.0, range_m: 12.0, name: Some("Burrow mouth")),
+                (profile: "burrow_vent_amber", position_local: (0.6, 1.3, -10.4), lumens: 150000.0, range_m: 15.0, name: Some("Burrow entry fill")),
+                (profile: "burrow_vent_amber", position_local: (11.5, 1.8, -17.6), lumens: 280000.0, range_m: 20.0, name: Some("Burrow chamber fill")),
+                (profile: "burrow_vent_amber", position_local: (5.4, 1.0, -23.4), lumens: 160000.0, range_m: 16.0, name: Some("Burrow chamber west vent")),
+                (profile: "burrow_rim_cold", position_local: (-9.5, 1.2, -25.5), lumens: 150000.0, range_m: 16.0, name: Some("Burrow crystal pocket")),
+                (profile: "burrow_vent_amber", position_local: (19.6, -0.4, -30.8), lumens: 170000.0, range_m: 16.0, name: Some("Burrow bend fill")),
+                (profile: "burrow_vent_amber", position_local: (10.5, 0.4, -43.0), lumens: 380000.0, range_m: 22.0, name: Some("Burrow deep vents")),
+                (profile: "burrow_rim_cold", position_local: (18.0, -0.4, -44.0), lumens: 50000.0, range_m: 11.0, name: Some("Burrow deep crystals")),
+            ],
+        ),
     ],
     point_light_profiles: [
         (id: "relay_cyan", srgb: (0.24, 0.88, 1.0), radius_m: 0.45, contact_shadows: false),
@@ -260,6 +284,8 @@
         (id: "mine_work_amber", srgb: (1.0, 0.74, 0.48), radius_m: 0.45, contact_shadows: false),
         (id: "mine_seam_teal", srgb: (0.34, 0.86, 0.80), radius_m: 0.45, contact_shadows: false),
         (id: "mine_drift_cold", srgb: (0.44, 0.64, 0.92), radius_m: 0.45, contact_shadows: false),
+        (id: "burrow_vent_amber", srgb: (1.0, 0.50, 0.22), radius_m: 0.45, contact_shadows: false),
+        (id: "burrow_rim_cold", srgb: (0.34, 0.62, 0.92), radius_m: 0.45, contact_shadows: false),
         (id: "nivalis_surface_warm", srgb: (1.0, 0.63, 0.33), radius_m: 0.0, contact_shadows: false),
         (id: "nivalis_surface_cyan", srgb: (0.15, 0.8, 1.0), radius_m: 0.0, contact_shadows: false),
         (id: "nivalis_lantern_amber", srgb: (1.0, 0.57, 0.28), radius_m: 0.0, contact_shadows: false),
@@ -528,6 +554,38 @@
                         anchor_local: (0.0, 0.0, 1.8),
                         name: "Ice Vault return bulkhead",
                         label: "Return to Nivalis Basin",
+                        obstruction: Passage,
+                        visual: Scene,
+                    ),
+                ),
+            ],
+        ),
+        (
+            id: "tholin_burrow_mouth",
+            ends: [
+                (
+                    area: "trapper_ridge",
+                    portal: "tholin_burrow_entrance",
+                    landing_local: (0.0, 2.6, -3.4),
+                    yaw: 0.0,
+                    mouth: (
+                        // Clear of the arch overhead, which the 3 m ground probe would land on.
+                        anchor_local: (118.65, 6.0, -49.2),
+                        name: "Tholin Burrow mouth",
+                        label: "Enter the burrow",
+                        obstruction: Passage,
+                        visual: Scene,
+                    ),
+                ),
+                (
+                    area: "tholin_burrow",
+                    portal: "tholin_burrow_exit",
+                    landing_local: (117.8, 9.0, -45.6),
+                    yaw: 2.8889,
+                    mouth: (
+                        anchor_local: (0.0, 0.0, 0.0),
+                        name: "Tholin Burrow return",
+                        label: "Climb out to the Ridge",
                         obstruction: Passage,
                         visual: Scene,
                     ),

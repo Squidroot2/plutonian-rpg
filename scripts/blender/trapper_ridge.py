@@ -495,7 +495,8 @@ def material_sources(mats):
 def burrow_mouth(mats):
     """The Tholin Burrow from outside: thawed pitch sweating out of a low dark arch.
 
-    The way in is #1150's; until then the arch is closed rock behind the glow.
+    Matches the `tholin_burrow_entrance` mouth anchor in data/areas/catalog.area.ron,
+    which carries the player into `tholin_burrow.py`; the arch itself is backed with rock.
     """
     rng = random.Random(1150)
     parts = [mats[name] for name in ('basalt', 'shadow ice', 'pitch', 'pitch glow', 'hollow')]

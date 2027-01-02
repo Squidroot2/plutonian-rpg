@@ -48,6 +48,7 @@ import powers
 import roach_variants
 import sawjaw
 import scatter_pistol
+import tholin_burrow
 import training_ground
 import trapper_ridge
 import village
@@ -3503,6 +3504,13 @@ def build_frost_puff():
     reset()
     frost_puff.build()
     save_export('frost_puff')
+    reset()
+    frost_puff.build_eye_pickup()
+
+
+def build_frost_puff_eye():
+    reset()
+    frost_puff.build_eye_pickup()
 
 
 def build_charger_roach():
@@ -3562,6 +3570,10 @@ def build_methane_mine():
 
 def build_ice_vault():
     build_area_scenes(('ice_vault', ice_vault.build))
+
+
+def build_tholin_burrow():
+    build_area_scenes(('tholin_burrow', tholin_burrow.build))
 
 
 def build_trapper_ridge():
@@ -3675,11 +3687,18 @@ ASSET_REGISTRY = (
     ),
     AssetEntry(
         '--frost-puff',
-        ('frost_puff',),
+        ('frost_puff', 'frost_puff_eye'),
         build_frost_puff,
         export_selector=True,
         export_order=38,
         rebuild_order=32,
+    ),
+    AssetEntry(
+        '--frost-puff-eye',
+        ('frost_puff_eye',),
+        build_frost_puff_eye,
+        export_selector=True,
+        export_all=False,
     ),
     AssetEntry(
         '--charger-roach',
@@ -3754,12 +3773,20 @@ ASSET_REGISTRY = (
         rebuild_order=33,
     ),
     AssetEntry(
+        '--tholin-burrow',
+        ('tholin_burrow', 'tholin_burrow_collision'),
+        build_tholin_burrow,
+        export_selector=True,
+        export_order=40,
+        rebuild_order=34,
+    ),
+    AssetEntry(
         '--ice-vault',
         ('ice_vault', 'ice_vault_collision'),
         build_ice_vault,
         export_selector=True,
-        export_order=40,
-        rebuild_order=34,
+        export_order=41,
+        rebuild_order=35,
     ),
     AssetEntry(
         '--listening-flats',

@@ -10,7 +10,7 @@ use super::{
 use crate::{
     camera::Orbit,
     clan::{ClanCaster, ClanHunter, ICE_VAULT_GROUP},
-    content::{Areas, CLEARED_ICE_VAULT, ContentId},
+    content::{Areas, CLEARED_ICE_VAULT, ContentId, Enemies, EnemyArchetype, Placements},
     dialogue::{Dialogue, NoticeId},
     enemy::EncounterClass,
     experience::DiscoveredLocations,
@@ -108,6 +108,34 @@ fn vault_squad(world: &mut World) -> Vec<(Entity, ContentId, bool)> {
         .collect();
     members.sort_by_key(|(_, id, _)| *id);
     members
+}
+
+fn expected_vault_squad_counts(world: &World) -> (usize, usize, usize) {
+    let placements = world.resource::<Placements>();
+    let enemies = world.resource::<Enemies>();
+    let mut total = 0;
+    let mut hunters = 0;
+    let mut casters = 0;
+    for encounter in placements.encounters() {
+        if encounter.defense_group() != Some(ICE_VAULT_GROUP) {
+            continue;
+        }
+        total += 1;
+        match enemies
+            .get(encounter.enemy)
+            .expect("authored Ice Vault enemy definition")
+            .archetype()
+        {
+            EnemyArchetype::ClanHunter => hunters += 1,
+            EnemyArchetype::ClanCaster => casters += 1,
+            other => panic!("unexpected Ice Vault squad archetype {other:?}"),
+        }
+    }
+    assert!(
+        total >= 2,
+        "Ice Vault squad must support partial-clear testing"
+    );
+    (total, hunters, casters)
 }
 
 fn defeat_entity(app: &mut App, target: Entity) {
@@ -225,9 +253,15 @@ fn northeast_spur_discovers_vault_crosses_both_ways_navigates_rooms_and_charts_s
     app.update();
     assert_eq!(super::inn_cellar::earned_xp(app.world()), once);
 
-    // Standing south of the breach and looking north-northeast pins The Ice Vault on the compass.
+    // Standing south of the breach and looking toward the Ice Vault pins it on the compass.
+    let vault_world = Vec3::from_array(
+        place
+            .position_world(app.world().resource::<Areas>())
+            .expect("authored Ice Vault location position"),
+    );
+    let bearing = vault_world - approach;
     place_player(&mut app, approach);
-    app.world_mut().resource_mut::<Orbit>().yaw = -0.35;
+    app.world_mut().resource_mut::<Orbit>().yaw = (-bearing.x).atan2(-bearing.z);
     app.update();
     assert!(pins(app.world_mut()).contains(&ICE_VAULT_LOCATION));
 }
@@ -259,8 +293,14 @@ fn ice_vault_squad_clear_fact_ignores_partial_or_split_kills_and_survives_renewa
 fn assert_partial_and_split_kills_earn_no_fact_before_full_clear(app: &mut App, tent: Vec3) {
     // Enter Day 1: squad is present, disposable, and engages on sight.
     cross(app, AreaId::NivalisBasin, ENTRANCE_PORTAL, AreaId::IceVault);
+    let (expected_total, expected_hunters, expected_casters) =
+        expected_vault_squad_counts(app.world());
     let initial = vault_squad(app.world_mut());
-    assert_eq!(initial.len(), 4, "3 Clan Hunters and 1 Clan Caster");
+    assert_eq!(
+        initial.len(),
+        expected_total,
+        "full authored Ice Vault squad"
+    );
     let hunters = app
         .world_mut()
         .query_filtered::<&EncounterClass, With<ClanHunter>>()
@@ -273,7 +313,7 @@ fn assert_partial_and_split_kills_earn_no_fact_before_full_clear(app: &mut App, 
         .iter(app.world())
         .filter(|&&class| class == EncounterClass::Disposable)
         .count();
-    assert_eq!((hunters, casters), (3, 1));
+    assert_eq!((hunters, casters), (expected_hunters, expected_casters));
 
     // Stepping into sight of the corridor hunter provokes the engage-on-sight squad.
     let corridor_spot = area_point(app.world(), AreaId::IceVault, EAST_CORRIDOR + Vec3::Y * 1.0);
@@ -282,9 +322,10 @@ fn assert_partial_and_split_kills_earn_no_fact_before_full_clear(app: &mut App, 
         world.resource::<Hostility>().is_hostile(ICE_VAULT_GROUP)
     });
 
-    // Partial clear (2 of 4) earns no fact, even after leaving and unloading the Area.
-    let first_half: Vec<ContentId> = initial.iter().take(2).map(|(_, id, _)| *id).collect();
-    for &(entity, _, _) in initial.iter().take(2) {
+    // Partial clear earns no fact, even after leaving and unloading the Area.
+    let split = expected_total / 2;
+    let first_half: Vec<ContentId> = initial.iter().take(split).map(|(_, id, _)| *id).collect();
+    for &(entity, _, _) in initial.iter().take(split) {
         defeat_entity(app, entity);
     }
     assert!(
@@ -321,7 +362,7 @@ fn assert_partial_and_split_kills_earn_no_fact_before_full_clear(app: &mut App, 
     // Re-enter after renewal: killing ONLY the other 2 members (split across renewals) earns no fact.
     cross(app, AreaId::NivalisBasin, ENTRANCE_PORTAL, AreaId::IceVault);
     let renewed = vault_squad(app.world_mut());
-    assert_eq!(renewed.len(), 4);
+    assert_eq!(renewed.len(), expected_total);
     assert!(
         renewed.iter().all(|(_, _, dead)| !dead),
         "fresh squad renewed alive"
@@ -422,8 +463,9 @@ fn assert_clear_survives_renewal_reload_and_keeps_independent_clocks(app: &mut A
         "reloaded Ice Vault alarm starts calm until sighted"
     );
     cross(app, AreaId::NivalisBasin, ENTRANCE_PORTAL, AreaId::IceVault);
+    let (expected_total, _, _) = expected_vault_squad_counts(app.world());
     let post_reload = vault_squad(app.world_mut());
-    assert_eq!(post_reload.len(), 4);
+    assert_eq!(post_reload.len(), expected_total);
     assert!(
         post_reload.iter().all(|(_, _, dead)| !dead),
         "reloaded Ice Vault holds a fresh living squad"

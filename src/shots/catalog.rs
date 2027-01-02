@@ -177,6 +177,11 @@ pub(super) static NAMED: &[Descriptor] = &[
     )
     .launched(Launch::CONTINUOUS),
     named(
+        "--tholin-burrow",
+        outdoor_area::install_tholin_burrow,
+        "Capture the burrow mouth on the Trapper's Ridge, its vents, crystals, a Centiworm rearing to bite, and map panel.",
+    ),
+    named(
         "--relay",
         relay::install,
         "Capture the Old Relay vestibule, maintenance wing, and archive.",

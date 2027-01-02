@@ -219,7 +219,7 @@ fn robe_color(world: &World, person: Entity) -> Color {
 
 /// The colliders a standing person at `feet` would be inside of, other than
 /// their own and the floor under them.
-fn obstructions(world: &mut World, own: Entity, feet: Vec3) -> Vec<Entity> {
+pub(super) fn obstructions(world: &mut World, own: Entity, feet: Vec3) -> Vec<Entity> {
     let radius = PLUTONIAN_COLLIDER_RADIUS_M;
     world
         .run_system_once(move |spatial: SpatialQuery| {
@@ -389,7 +389,7 @@ fn a_death_in_the_house_persists_across_areas_and_either_checkpoint() {
     assert_dead_members(&mut app, &[NpcId::Aumer, NpcId::Hollis, NpcId::Pim]);
 }
 
-fn camp_member(world: &mut World, id: &str) -> Entity {
+pub(super) fn camp_member(world: &mut World, id: &str) -> Entity {
     let target = EncounterId::Added(ContentId::new(id));
     let found: Vec<Entity> = world
         .query::<(Entity, &EncounterId)>()

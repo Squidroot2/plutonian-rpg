@@ -98,12 +98,24 @@ pub const ICE_VAULT_GROUP: DefenseGroup = DefenseGroup {
     lifetime: AlarmLifetime::UntilRenewal(AreaId::IceVault),
 };
 
+/// The Clan garrison occupying the methane mine: consequential, so its
+/// alarm, deaths, and corpses persist for the rest of the run, and it
+/// engages intruders on sight.
+pub const METHANE_MINE_GROUP: DefenseGroup = DefenseGroup {
+    id: ContentId::new("clan_methane_mine"),
+    faction: Faction::Clan,
+    area: AreaId::MethaneMine,
+    engage_on_sight: true,
+    lifetime: AlarmLifetime::Permanent,
+};
+
 /// Every authored defending group a save or catalog may refer to.
 pub const DEFENSE_GROUPS: &[DefenseGroup] = &[
     OUTPOST_GROUP,
     HUNTING_CAMP_GROUP,
     BASIN_PATROL_GROUP,
     ICE_VAULT_GROUP,
+    METHANE_MINE_GROUP,
 ];
 
 impl DefenseGroup {

@@ -181,6 +181,7 @@ const RIDGE_SHOTS: [Shot; 18] = [
         distance: 6.0,
         rig: SnareRig::Shattered,
         player_hidden: true,
+        ..Shot::DEFAULT
     },
     Shot {
         file: "ridge-snare-ruin-core.png",
@@ -190,5 +191,6 @@ const RIDGE_SHOTS: [Shot; 18] = [
         distance: 3.6,
         rig: SnareRig::Shattered,
         player_hidden: true,
+        ..Shot::DEFAULT
     },
 ];

@@ -53,8 +53,11 @@ use avian3d::prelude::*;
 use bevy::{gltf::Gltf, prelude::*};
 
 /// The story hunting camp beyond Clara Abbey, the disposable Basin patrol,
-/// and the repeatable Ice Vault hideout squad.
-pub use plutonian_content::{BASIN_PATROL_GROUP, HUNTING_CAMP_GROUP, ICE_VAULT_GROUP};
+/// the permanent garrison occupying the methane mine, and the repeatable
+/// Ice Vault hideout squad.
+pub use plutonian_content::{
+    BASIN_PATROL_GROUP, HUNTING_CAMP_GROUP, ICE_VAULT_GROUP, METHANE_MINE_GROUP,
+};
 
 /// Repeatable Clan hideout squads whose full defeat in one visit records a
 /// durable one-time clear fact once (shared across #1120, #1121, and #1122).
@@ -166,7 +169,9 @@ impl Plugin for ClanPlugin {
                     exited: GameState::Loading,
                     entered: GameState::Playing,
                 },
-                sync_hideout_clears.run_if(resource_exists::<QuestJournal>),
+                sync_hideout_clears
+                    .run_if(resource_exists::<QuestJournal>)
+                    .run_if(any_hideout_clear_pending),
             )
             .add_systems(
                 Update,
@@ -217,7 +222,8 @@ impl Plugin for ClanPlugin {
                     sync_hideout_clears
                         .in_set(CombatSystems::React)
                         .before(BedSaveSet)
-                        .run_if(resource_exists::<QuestJournal>),
+                        .run_if(resource_exists::<QuestJournal>)
+                        .run_if(any_hideout_clear_pending),
                 )
                     .run_if(in_state(GameState::Playing)),
             );
@@ -1043,6 +1049,17 @@ fn reset_caster_home(
     }
 }
 
+/// True while at least one repeatable Clan hideout has not yet recorded its
+/// one-time clear fact, keeping `sync_hideout_clears` idle once all are done.
+fn any_hideout_clear_pending(journal: Option<Res<QuestJournal>>) -> bool {
+    let Some(journal) = journal else {
+        return false;
+    };
+    HIDEOUT_CLEAR_FACTS
+        .iter()
+        .any(|&(_, fact)| !journal.has_fact(fact))
+}
+
 /// Whether every placed member of `group` is resident and dead (or being
 /// defeated this tick). An absent Area, unloading, a partial squad, or kills
 /// spread across renewals never satisfy `seen == expected && alive == 0`.
@@ -1082,29 +1099,16 @@ fn sync_hideout_clears(
     mut defeats: MessageReader<ActorDefeated>,
     mut commands: Commands,
 ) {
-    let pending: Vec<(DefenseGroup, FactId)> = HIDEOUT_CLEAR_FACTS
-        .iter()
-        .copied()
-        .filter(|&(_, fact)| !journal.has_fact(fact))
-        .collect();
     let just_defeated: Vec<Entity> = defeats.read().map(|event| event.0).collect();
-    if pending.is_empty() {
-        return;
-    }
-    let newly_cleared: Vec<FactId> = pending
-        .into_iter()
-        .filter(|&(group, _)| {
-            is_defense_group_defeated(group, &placements, &members, &just_defeated)
-        })
-        .map(|(_, fact)| fact)
-        .collect();
-    if !newly_cleared.is_empty() {
-        commands.queue(move |world: &mut World| {
-            let mut journal = world.resource_mut::<QuestJournal>();
-            for fact in newly_cleared {
-                journal.record_fact(fact);
-            }
-        });
+    for &(group, fact) in &HIDEOUT_CLEAR_FACTS {
+        if journal.has_fact(fact) {
+            continue;
+        }
+        if is_defense_group_defeated(group, &placements, &members, &just_defeated) {
+            commands.queue(move |world: &mut World| {
+                world.resource_mut::<QuestJournal>().record_fact(fact);
+            });
+        }
     }
 }
 
@@ -1557,6 +1561,7 @@ mod tests {
         statuses::StatusesPlugin,
         test_app::{STEP, spawn_static_floor, step_until},
     };
+
     use az::CheckedAs;
     use bevy::ecs::system::RunSystemOnce;
     use std::sync::{Arc, Mutex};
@@ -2171,6 +2176,193 @@ mod tests {
         );
     }
 
+    /// Under sustained natural Uumma recovery (with no manual refills),
+    /// the Overseer opens with Crystalline Ward, keeps casting Crystal Lance
+    /// instead of dropping to plain Crystal Bolts, refreshes Ward when it
+    /// expires, saves for Heal when wounded, and retreats instead of casting
+    /// Ward at point-blank range when it has room to back off.
+    #[test]
+    fn overseer_sustains_ward_lance_and_heal_and_retreats_instead_of_point_blank_ward() {
+        let ward_id = ContentId::new("crystalline_ward");
+        let lance_id = ContentId::new("crystal_lance");
+        let config = test_enemies()
+            .get(ContentId::new("clan_overseer"))
+            .expect("clan_overseer definition")
+            .clan_caster_config();
+        let powers = crate::content::test_powers();
+        let ward_cost = f64::from(powers.get(ward_id).expect("crystalline_ward").cost);
+        let lance_cost = f64::from(powers.get(lance_id).expect("crystal_lance").cost);
+        let heal_cost = f64::from(powers.get(HEAL).expect("heal").cost);
+        let bolt_cost = f64::from(powers.get(CRYSTAL_BOLT).expect("crystal_bolt").cost);
+        assert!(bolt_cost < ward_cost && ward_cost < heal_cost && heal_cost < lance_cost);
+
+        let mut app = clan_test_app();
+        spawn_static_floor(&mut app);
+        let caster_home = Vec3::new(0.0, PLAYER_GROUND_OFFSET, 4.0);
+        // Rush close enough to crowd the Overseer with open room behind it on the 20m floor.
+        let player = spawn_player(&mut app, caster_home + Vec3::Z * 2.0);
+        // Keep the target alive through 22s of sustained Crystal Lance volleys.
+        app.world_mut()
+            .entity_mut(player)
+            .insert(Health::new(5000.0));
+        let overseer = spawn_clan_id(
+            &mut app,
+            "clan_overseer",
+            caster_home,
+            "test_overseer",
+            EncounterClass::Consequential,
+            METHANE_MINE_GROUP,
+        );
+        let known = app
+            .world()
+            .get::<KnownPowers>(overseer)
+            .expect("known powers");
+        for power in [CRYSTAL_BOLT, lance_id, ward_id, HEAL] {
+            assert!(known.knows(power), "overseer knows {power}");
+        }
+
+        // Crowded with room to retreat, the Overseer backs off instead of warding.
+        let start_distance = position_of(&app, overseer)
+            .xz()
+            .distance(position_of(&app, player).xz());
+        let mut cast_while_crowded = false;
+        for _ in 0..ticks(0.6) {
+            app.update();
+            cast_while_crowded |= app
+                .world()
+                .get::<CastCycle>(overseer)
+                .expect("overseer cycle")
+                .is_casting();
+        }
+        assert!(
+            !cast_while_crowded,
+            "overseer must not stop to cast Ward at point-blank range when able to retreat"
+        );
+        assert!(
+            position_of(&app, overseer)
+                .xz()
+                .distance(position_of(&app, player).xz())
+                > start_distance + 1.0,
+            "overseer retreats toward casting range"
+        );
+
+        // Place the player at preferred casting range and let sustained combat run
+        // purely on natural Uumma recovery (no manual refills).
+        let overseer_pos = position_of(&app, overseer);
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player pose")
+            .translation = overseer_pos + Vec3::Z * config.preferred_range_m;
+        let mut casts = Vec::new();
+        let mut was_casting = false;
+        let mut saw_in_bolt_only_band = false;
+        let mut lance_after_low_uumma = false;
+        for _ in 0..ticks(22.0) {
+            app.update();
+            let current_uumma = app
+                .world()
+                .get::<Uumma>(overseer)
+                .expect("overseer uumma")
+                .current();
+            saw_in_bolt_only_band |= current_uumma >= bolt_cost && current_uumma < lance_cost;
+            match app.world().get::<CastCycle>(overseer).expect("cycle") {
+                CastCycle::Casting { power, .. } if !was_casting => {
+                    casts.push(*power);
+                    lance_after_low_uumma |= saw_in_bolt_only_band && *power == lance_id;
+                    was_casting = true;
+                }
+                CastCycle::Idle => was_casting = false,
+                CastCycle::Casting { .. } => {}
+            }
+        }
+        let ward_casts = casts.iter().filter(|&&id| id == ward_id).count();
+        let bolt_casts = casts.iter().filter(|&&id| id == CRYSTAL_BOLT).count();
+        assert_eq!(casts.first().copied(), Some(ward_id), "opens with Ward");
+        assert!(
+            ward_casts >= 2,
+            "refreshes Ward under natural recovery: {casts:?}"
+        );
+        assert!(
+            saw_in_bolt_only_band,
+            "pool naturally fell between Bolt and Lance costs during sustained fire"
+        );
+        assert!(
+            lance_after_low_uumma,
+            "saves Uumma past Bolt cost to keep casting Crystal Lance: {casts:?}"
+        );
+        assert_eq!(
+            bolt_casts, 0,
+            "never degrades into a Crystal Bolt loop: {casts:?}"
+        );
+
+        assert_overseer_saves_for_heal(&mut app, player, overseer, config);
+    }
+
+    fn assert_overseer_saves_for_heal(
+        app: &mut App,
+        player: Entity,
+        overseer: Entity,
+        config: ClanCasterConfig,
+    ) {
+        // Wait for any in-flight cast from the sustained window to end before
+        // draining Uumma and wounding the Overseer.
+        step_until(app, ticks(5.0), |world| {
+            !world
+                .get::<CastCycle>(overseer)
+                .expect("overseer cycle")
+                .is_casting()
+        });
+        let maximum_hp = app
+            .world()
+            .get::<Health>(overseer)
+            .expect("overseer health")
+            .maximum();
+        let bolt_cost = f64::from(
+            crate::content::test_powers()
+                .get(CRYSTAL_BOLT)
+                .expect("crystal_bolt")
+                .cost,
+        );
+        app.world_mut()
+            .get_mut::<Health>(overseer)
+            .expect("overseer health")
+            .set_current(maximum_hp * f64::from(config.heal_below_health_fraction) * 0.5);
+        app.world_mut()
+            .get_mut::<Uumma>(overseer)
+            .expect("overseer uumma")
+            .set_current(bolt_cost);
+        // Apply a real hit so the shared post-hit pause holds natural HP regen
+        // long enough for the wounded Overseer to save from Bolt cost to Heal cost.
+        hit(app, player, overseer, 1);
+        let overseer_pos = position_of(app, overseer);
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player pose")
+            .translation = overseer_pos + Vec3::Z * config.preferred_range_m;
+        let mut saw_early_cast = false;
+        let mut saw_heal = false;
+        for _ in 0..ticks(12.0) {
+            app.update();
+            if let CastCycle::Casting { power, aim, .. } =
+                app.world().get::<CastCycle>(overseer).expect("cycle")
+            {
+                if *power == HEAL && *aim == CastAim::Caster {
+                    saw_heal = true;
+                    break;
+                }
+                saw_early_cast = true;
+            }
+        }
+        assert!(
+            !saw_early_cast,
+            "wounded overseer saves past Bolt/Ward costs for Heal"
+        );
+        assert!(
+            saw_heal,
+            "wounded overseer casts Heal once natural recovery pays for it"
+        );
+    }
+
     #[test]
     fn shifting_an_origin_moves_fresh_and_renewed_camp_homes_with_one_offset() {
         use crate::content::PlacedEncounter;
@@ -2263,20 +2455,30 @@ mod tests {
         step_until(&mut app, ticks(4.0), |world| {
             !world.get::<CastCycle>(caster).expect("cycle").is_casting()
         });
+        // Let the released Crystal Bolt resolve before sampling health for Frost Pulse,
+        // so the pulse damage assertion cannot be confounded by the earlier bolt.
+        step_until(&mut app, ticks(4.0), |world| {
+            world
+                .query_filtered::<Entity, With<crate::ranged::RangedShot>>()
+                .iter(world)
+                .next()
+                .is_none()
+        });
 
         // 2. Rush inside Frost Pulse reach: Caster casts Frost Pulse, damaging and slowing the player.
+        let pulse_def = crate::content::test_powers()
+            .get(frost_pulse)
+            .expect("frost_pulse");
+        let PowerTargeting::OutwardPulse { radius_m, .. } = pulse_def.targeting else {
+            unreachable!("frost_pulse is an OutwardPulse")
+        };
         let caster_pos = position_of(&app, caster);
         let player_hp_before = health_of(&app, player);
         app.world_mut()
             .get_mut::<Transform>(player)
             .expect("player pose")
-            .translation = caster_pos + Vec3::Z * 2.0;
-        let pulse_cost = f64::from(
-            crate::content::test_powers()
-                .get(frost_pulse)
-                .expect("frost_pulse")
-                .cost,
-        );
+            .translation = caster_pos + Vec3::Z * (radius_m * 0.6);
+        let pulse_cost = f64::from(pulse_def.cost);
         app.world_mut()
             .get_mut::<Uumma>(caster)
             .expect("caster uumma")

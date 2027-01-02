@@ -23,6 +23,8 @@ pub const TRAPPER_PASS_MODEL: &str = "models/trapper_pass.glb";
 pub const METHANE_MINE_MODEL: &str = "models/methane_mine.glb";
 /// Visual scene for the Ice Vault Clan hideout interior.
 pub const ICE_VAULT_MODEL: &str = "models/ice_vault.glb";
+/// Visual scene for the Tholin Burrow interior.
+pub const THOLIN_BURROW_MODEL: &str = "models/tholin_burrow.glb";
 /// Visual scene for the Crossing Inn cellar interior.
 pub const INN_CELLAR_MODEL: &str = "models/inn_cellar.glb";
 
