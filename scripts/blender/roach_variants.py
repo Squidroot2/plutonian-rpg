@@ -6,6 +6,15 @@ import math
 import bmesh
 import bpy
 from asset_helpers import ico, material
+from creature_helpers import (
+    lerp,
+    new_action,
+    reset_pose,
+    set_mesh_shading,
+    skin,
+    skin_weighted,
+    smoothstep,
+)
 from mathutils import Matrix, Vector
 
 # Published geometry & anchor constants (Blender Z-up, -Y forward; glTF/Bevy Y-up, +Z forward).
@@ -44,58 +53,18 @@ SPITTER_RIB_SPECS = (
 )
 
 
-def _smoothstep(t):
-    u = max(0.0, min(1.0, t))
-    return u * u * (3.0 - 2.0 * u)
-
-
-def _lerp(a, b, t):
-    return a + (b - a) * t
-
-
 def _piecewise(u, knots):
     """C1-continuous piecewise smoothstep interpolation through sorted (u, value) knots."""
     if u <= knots[0][0]:
         return knots[0][1]
     for (u0, v0), (u1, v1) in itertools.pairwise(knots):
         if u <= u1:
-            return _lerp(v0, v1, _smoothstep((u - u0) / (u1 - u0)))
+            return lerp(v0, v1, smoothstep((u - u0) / (u1 - u0)))
     return knots[-1][1]
 
 
 def _set_flat_shading(mesh_data):
-    for poly in mesh_data.polygons:
-        poly.use_smooth = False
-
-
-def _skin(obj, rig, bone):
-    group = obj.vertex_groups.new(name=bone)
-    group.add(list(range(len(obj.data.vertices))), 1.0, 'REPLACE')
-    obj.modifiers.new('Skeleton', 'ARMATURE').object = rig
-    obj.parent = rig
-
-
-def _skin_weighted(obj, rig, vertex_weights):
-    groups = {}
-    for v_idx, weights in enumerate(vertex_weights):
-        for bone_name, weight in weights.items():
-            if weight <= 0.0:
-                continue
-            if bone_name not in groups:
-                groups[bone_name] = obj.vertex_groups.new(name=bone_name)
-            groups[bone_name].add([v_idx], weight, 'REPLACE')
-    obj.modifiers.new('Skeleton', 'ARMATURE').object = rig
-    obj.parent = rig
-
-
-def _new_action(rig, name):
-    previous = bpy.data.actions.get(name)
-    if previous is not None:
-        bpy.data.actions.remove(previous)
-    action = bpy.data.actions.new(name)
-    action.use_fake_user = True
-    rig.animation_data.action = action
-    return action
+    set_mesh_shading(mesh_data, False)
 
 
 def _create_mesh(name, bm, mats):
@@ -177,7 +146,7 @@ def _curved_antenna(name, points, r_start, r_end, mat, sides=5):
     for idx, pt in enumerate(points):
         p = Vector(pt)
         t = idx / (count - 1)
-        radius = _lerp(r_start, r_end, t**0.85)
+        radius = lerp(r_start, r_end, t**0.85)
         if idx == 0:
             tangent = (Vector(points[1]) - p).normalized()
         elif idx == count - 1:
@@ -227,12 +196,12 @@ def _arched_plate(name, stations, thickness, mats, rim_rows=1, arch_steps=8):
         inner_row = []
         for s in range(arch_steps + 1):
             u = s / arch_steps
-            theta = _lerp(-math.pi * 0.5, math.pi * 0.5, u)
+            theta = lerp(-math.pi * 0.5, math.pi * 0.5, u)
             sin_t = math.sin(theta)
             cos_t = max(0.0, math.cos(theta))
             x = half_w * sin_t
             arch = cos_t**power
-            z = _lerp(base_z, crown_z, arch)
+            z = lerp(base_z, crown_z, arch)
             outer_row.append(bm.verts.new((x, y, z)))
             in_x = x * max(0.76, 1.0 - thickness / max(half_w, 0.12))
             in_z = z - thickness * (0.45 + 0.55 * arch)
@@ -445,7 +414,7 @@ def _build_leg_meshes(rig, leg_specs, ground_offset, dark_mat, joint_mat, thickn
                 dark_mat,
                 sides=6,
             )
-            _skin(femur_obj, rig, f'Femur{pair_idx}{suffix}')
+            skin(femur_obj, rig, f'Femur{pair_idx}{suffix}')
 
             # Angular faceted knee joint cap catching grazing cellar light.
             knee_cap = ico(
@@ -456,7 +425,7 @@ def _build_leg_meshes(rig, leg_specs, ground_offset, dark_mat, joint_mat, thickn
                 1,
             )
             _set_flat_shading(knee_cap.data)
-            _skin(knee_cap, rig, f'Femur{pair_idx}{suffix}')
+            skin(knee_cap, rig, f'Femur{pair_idx}{suffix}')
 
             # Tibia upper shaft + pointed triangular claw foot tip.
             ankle = knee.lerp(foot, 0.78)
@@ -469,7 +438,7 @@ def _build_leg_meshes(rig, leg_specs, ground_offset, dark_mat, joint_mat, thickn
                 dark_mat,
                 sides=6,
             )
-            _skin(tibia_obj, rig, f'Tibia{pair_idx}{suffix}')
+            skin(tibia_obj, rig, f'Tibia{pair_idx}{suffix}')
 
             claw = _faceted_claw(
                 f'Claw {pair_idx}{suffix}',
@@ -478,7 +447,7 @@ def _build_leg_meshes(rig, leg_specs, ground_offset, dark_mat, joint_mat, thickn
                 0.044 * thickness,
                 joint_mat,
             )
-            _skin(claw, rig, f'Tibia{pair_idx}{suffix}')
+            skin(claw, rig, f'Tibia{pair_idx}{suffix}')
 
 
 def _build_ventral_sternites(rig, mat_belly, mat_gap, y_positions, widths, z_level):
@@ -492,7 +461,7 @@ def _build_ventral_sternites(rig, mat_belly, mat_gap, y_positions, widths, z_lev
             1,
         )
         _set_flat_shading(plate.data)
-        _skin(plate, rig, 'Body')
+        skin(plate, rig, 'Body')
 
 
 def _key_ik_legs(
@@ -538,11 +507,11 @@ def _tripod_foot_targets(
             u = p / math.tau
             if u < 0.5:
                 s = u / 0.5
-                dy = _lerp(stride_y, -stride_y, _smoothstep(s))
+                dy = lerp(stride_y, -stride_y, smoothstep(s))
                 dz = lift_z * math.sin(math.pi * s)
             else:
                 s = (u - 0.5) / 0.5
-                dy = _lerp(-stride_y, stride_y, s)
+                dy = lerp(-stride_y, stride_y, s)
                 dz = 0.0
             targets[(pair_idx, side)] = Vector(
                 (side * (foot_x + splay_x), foot_y + shift_y + dy, -ground_offset + dz)
@@ -571,7 +540,7 @@ def _key_curled_death_legs(rig, leg_specs, body_rot, frame, frames):
     pair_delay = frames / 20.0
     curl_dur = frames * 0.42
     for pair_idx, _, _, _, _, _, _, _ in leg_specs:
-        curl = _smoothstep((frame - pair_delay * pair_idx) / curl_dur)
+        curl = smoothstep((frame - pair_delay * pair_idx) / curl_dur)
         for side, suffix in ((-1, 'R'), (1, 'L')):
             asym = 1.0 + (0.08 if side > 0 else -0.06) * (pair_idx - 1)
             femur_bone = rig.pose.bones[f'Femur{pair_idx}{suffix}']
@@ -582,13 +551,6 @@ def _key_curled_death_legs(rig, leg_specs, body_rot, frame, frames):
             tibia_delta = Matrix.Rotation(side * 1.15 * curl * asym, 3, 'Y')
             _key_local(femur_bone, (0.0, 0.0, 0.0), femur_delta, frame)
             _key_local(tibia_bone, (0.0, 0.0, 0.0), tibia_delta, frame)
-
-
-def _reset_pose(rig):
-    rig.animation_data.action = None
-    bpy.context.scene.frame_set(0)
-    for bone in rig.pose.bones:
-        bone.matrix_basis = Matrix.Identity(4)
 
 
 def _eval_scene_metrics(rig, action_name, frame):
@@ -716,7 +678,7 @@ def _assert_roach_contract(
             f'{death_clip} f{death_frames}: lowest vertex {death_min.z:.3f} clips floor '
             f'{-ground_offset:.3f}'
         )
-    _reset_pose(rig)
+    reset_pose(rig)
 
 
 # ============================================================================
@@ -787,13 +749,13 @@ def _build_charger_meshes(rig, mats):
     # Dark armored core & bellows seams recessed between the three stepped plates.
     core = ico('Bellows core', (0.0, 0.08, 0.00), (0.39, 0.62, 0.17), gap, 2)
     _set_flat_shading(core.data)
-    _skin(core, rig, 'Body')
+    skin(core, rig, 'Body')
 
     # Dark bellows accordion bands tucked into the two inter-plate gaps.
     for idx, (y_pos, w, h) in enumerate(((-0.34, 0.42, 0.18), (-0.01, 0.50, 0.23))):
         collar = ico(f'Bellows seam {idx}', (0.0, y_pos, 0.03), (w, 0.13, h), gap, 2)
         _set_flat_shading(collar.data)
-        _skin(collar, rig, 'Body')
+        skin(collar, rig, 'Body')
 
     _build_ventral_sternites(
         rig,
@@ -817,7 +779,7 @@ def _build_charger_meshes(rig, mats):
     plate_front = _arched_plate(
         'Bellows plate front', front_stations, 0.044, plate_mats, rim_rows=1, arch_steps=8
     )
-    _skin(plate_front, rig, 'PlateFront')
+    skin(plate_front, rig, 'PlateFront')
 
     # Plate 2 — Stepped overlapping middle bellows tergite rising cleanly above Plate 1
     # with a thin ~1.8 cm worn front bevel and a deep dark shadowed overhang gap beneath it.
@@ -831,7 +793,7 @@ def _build_charger_meshes(rig, mats):
     plate_mid = _arched_plate(
         'Bellows plate mid', mid_stations, 0.050, plate_mats, rim_rows=1, arch_steps=8
     )
-    _skin(plate_mid, rig, 'PlateMid')
+    skin(plate_mid, rig, 'PlateMid')
 
     # Plate 3 — Broad faceted rear carapace stepping cleanly above Plate 2, tapering to the tail.
     rear_stations = (
@@ -845,15 +807,15 @@ def _build_charger_meshes(rig, mats):
     plate_rear = _arched_plate(
         'Bellows plate rear', rear_stations, 0.054, plate_mats, rim_rows=1, arch_steps=8
     )
-    _skin(plate_rear, rig, 'PlateRear')
+    skin(plate_rear, rig, 'PlateRear')
 
     # Compact faceted head tucked beneath Plate 1's rounded hood.
     head_mesh = ico('Charger head', (0.0, -0.57, -0.075), (0.27, 0.22, 0.12), dark, 2)
     _set_flat_shading(head_mesh.data)
-    _skin(head_mesh, rig, 'Head')
+    skin(head_mesh, rig, 'Head')
 
     brow = _faceted_claw('Charger brow', (0.0, -0.60, -0.04), (0.0, -0.78, -0.105), 0.11, joint)
-    _skin(brow, rig, 'Head')
+    skin(brow, rig, 'Head')
 
     for side, suffix in ((-1, 'R'), (1, 'L')):
         # Bold slanted glowing amber eyes clearly visible beneath the rounded front arch.
@@ -866,7 +828,7 @@ def _build_charger_meshes(rig, mats):
         )
         eye_mesh.rotation_euler = (0.10, side * -0.22, side * -0.32)
         _set_flat_shading(eye_mesh.data)
-        _skin(eye_mesh, rig, 'Head')
+        skin(eye_mesh, rig, 'Head')
 
         mandible = _faceted_claw(
             f'Charger mandible {suffix}',
@@ -875,7 +837,7 @@ def _build_charger_meshes(rig, mats):
             0.036,
             dark,
         )
-        _skin(mandible, rig, 'Head')
+        skin(mandible, rig, 'Head')
 
         ant_pts = (
             (side * 0.14, -0.42, 0.13),
@@ -886,7 +848,7 @@ def _build_charger_meshes(rig, mats):
             (side * 0.26, 0.74, 0.71),
         )
         ant = _curved_antenna(f'Charger antenna {suffix}', ant_pts, 0.022, 0.004, joint)
-        _skin(ant, rig, f'Antenna{suffix}')
+        skin(ant, rig, f'Antenna{suffix}')
 
     _build_leg_meshes(rig, CHARGER_LEGS, CHARGER_GROUND_OFFSET, dark, joint, thickness=1.14)
 
@@ -959,7 +921,7 @@ def _animate_charger(rig):
     rig.animation_data_create()
 
     # 1. ChargerIdle (2.000 s, 120 frames): heavy bellows breathing, solidly planted feet.
-    _new_action(rig, 'ChargerIdle')
+    new_action(rig, 'ChargerIdle')
     idle_frames = 120
     planted = _planted_foot_targets(CHARGER_LEGS, CHARGER_GROUND_OFFSET)
     for frame in range(idle_frames + 1):
@@ -978,7 +940,7 @@ def _animate_charger(rig):
         )
 
     # 2. ChargerCrawl (0.600 s, 36 frames): sturdy tripod scuttle matching roach family cadence.
-    _new_action(rig, 'ChargerCrawl')
+    new_action(rig, 'ChargerCrawl')
     crawl_frames = 36
     for frame in range(crawl_frames + 1):
         phase = frame / crawl_frames * math.tau
@@ -1003,7 +965,7 @@ def _animate_charger(rig):
     #    0.600-1.200 s (f36..72): Committed low-silhouette rush — blends smoothly out of the braced
     #    stance into rapid tripod churn and back into the exact ChargerRecovery f0 stop stance.
     # Note: in Blender (-Y forward, +Z up), +X rotation pitches the nose DOWN and tail UP.
-    _new_action(rig, 'ChargerCharge')
+    new_action(rig, 'ChargerCharge')
     charge_frames = 72
     brace_end = 36
     brace_feet_end = _planted_foot_targets(
@@ -1018,13 +980,13 @@ def _animate_charger(rig):
     for frame in range(charge_frames + 1):
         if frame <= brace_end:
             t = frame / brace_end
-            brace = _smoothstep(t / 0.72)
+            brace = smoothstep(t / 0.72)
             # Subtle muscular tremor windowed smoothly inside frames 20..36 (zero at f36).
             tremor = (
                 0.014
                 * math.sin((frame - 20) * math.pi / 4.0)
-                * _smoothstep((frame - 20) / 5.0)
-                * (1.0 - _smoothstep((frame - 31) / 5.0))
+                * smoothstep((frame - 20) / 5.0)
+                * (1.0 - smoothstep((frame - 31) / 5.0))
                 if frame > 20
                 else 0.0
             )
@@ -1042,9 +1004,9 @@ def _animate_charger(rig):
             ant_sweep = -0.24 * brace
         else:
             r = (frame - brace_end) / (charge_frames - brace_end)
-            surge = _smoothstep(min(1.0, r / 0.35))
+            surge = smoothstep(min(1.0, r / 0.35))
             # Smoothly ramp tripod stride in from brace_feet_end and back into rush_feet_end.
-            stride_env = _smoothstep(min(1.0, r / 0.28)) * _smoothstep(min(1.0, (1.0 - r) / 0.25))
+            stride_env = smoothstep(min(1.0, r / 0.28)) * smoothstep(min(1.0, (1.0 - r) / 0.25))
             rush_phase = r * math.tau * 2.0
             raw_tripod = _tripod_foot_targets(
                 CHARGER_LEGS,
@@ -1063,16 +1025,16 @@ def _animate_charger(rig):
             body_offset = Vector(
                 (
                     0.018 * math.sin(rush_phase) * stride_env,
-                    _lerp(0.10, -0.06, surge),
-                    _lerp(-0.105, -0.095, surge) + 0.012 * abs(math.sin(rush_phase)) * stride_env,
+                    lerp(0.10, -0.06, surge),
+                    lerp(-0.105, -0.095, surge) + 0.012 * abs(math.sin(rush_phase)) * stride_env,
                 )
             )
-            body_rot = Matrix.Rotation(_lerp(0.05, 0.045, surge), 3, 'X') @ Matrix.Rotation(
+            body_rot = Matrix.Rotation(lerp(0.05, 0.045, surge), 3, 'X') @ Matrix.Rotation(
                 0.03 * math.sin(rush_phase) * stride_env, 3, 'Y'
             )
             compress = 1.0
             head_pitch = 0.05
-            ant_sweep = _lerp(-0.24, -0.26, surge)
+            ant_sweep = lerp(-0.24, -0.26, surge)
         _key_charger_frame(
             rig,
             frame,
@@ -1089,7 +1051,7 @@ def _animate_charger(rig):
     #    C1-continuous piecewise curves starting from the exact ChargerCharge f72 pose,
     #    braking, separating the three plates wide to expose the dark bellows gaps, and
     #    settling cleanly back into ChargerIdle / ChargerCrawl frame 0.
-    _new_action(rig, 'ChargerRecovery')
+    new_action(rig, 'ChargerRecovery')
     rec_frames = 60
     rec_compress = ((0.00, 1.0), (0.18, 0.25), (0.42, -1.0), (0.65, -0.78), (1.00, 0.0))
     rec_lift = ((0.00, 0.0), (0.18, 0.15), (0.42, 0.90), (0.65, 0.42), (1.00, 0.0))
@@ -1135,12 +1097,12 @@ def _animate_charger(rig):
         )
 
     # 5. ChargerDeath (0.800 s, 48 frames): roach-family belly-up roll with plates popped apart.
-    _new_action(rig, 'ChargerDeath')
+    new_action(rig, 'ChargerDeath')
     death_frames = 48
     roll_end = death_frames * 0.58
     lift_end = death_frames * 0.34
     for frame in range(death_frames + 1):
-        turn = _smoothstep(frame / roll_end)
+        turn = smoothstep(frame / roll_end)
         settle = max(0.0, min(1.0, (frame - roll_end) / (death_frames - roll_end)))
         roll = math.pi * turn + 0.16 * math.sin(math.tau * settle) * (1.0 - settle)
         # Rear crown is at +0.395 m; flipped belly-up at Z=+0.095 rests cleanly at z ~ -0.31.
@@ -1151,7 +1113,7 @@ def _animate_charger(rig):
         body_rot = Matrix.Rotation(-0.06 * turn, 3, 'X') @ Matrix.Rotation(roll, 3, 'Y')
         _key_body(rig.pose.bones['Body'], body_offset, body_rot, frame)
 
-        sep = _smoothstep(frame / (death_frames * 0.65))
+        sep = smoothstep(frame / (death_frames * 0.65))
         for name, dy, dz, pitch in (
             ('PlateFront', -0.02 * sep, 0.01 * sep, 0.08 * sep),
             ('PlateMid', 0.05 * sep, 0.01 * sep, 0.05 * sep),
@@ -1174,7 +1136,7 @@ def _animate_charger(rig):
             )
         _key_curled_death_legs(rig, CHARGER_LEGS, body_rot, frame, death_frames)
 
-    _reset_pose(rig)
+    reset_pose(rig)
 
 
 def build_charger_roach():
@@ -1323,9 +1285,9 @@ def _build_spitter_frill_meshes(rig, russet, membrane, fluid):
         rib_mesh = _faceted_strut(
             f'Frill rib {idx}', pivot, shaft_end, 0.038, 0.022, russet, sides=5, aspect_y=1.15
         )
-        _skin(rib_mesh, rig, f'FrillRib{idx}')
+        skin(rib_mesh, rig, f'FrillRib{idx}')
         crest = _faceted_claw(f'Frill rib crest {idx}', shaft_end, tip, 0.036, russet)
-        _skin(crest, rig, f'FrillRib{idx}')
+        skin(crest, rig, f'FrillRib{idx}')
 
     # 2. Six translucent yellow-green scalloped panels + russet outer border arches.
     for bay in range(len(tips) - 1):
@@ -1347,13 +1309,13 @@ def _build_spitter_frill_meshes(rig, russet, membrane, fluid):
         r_steps = 4
         c_steps = 4
         for ri in range(r_steps + 1):
-            r_frac = _lerp(0.08, 0.92, ri / r_steps)
+            r_frac = lerp(0.08, 0.92, ri / r_steps)
             row = []
             for ci in range(c_steps + 1):
                 u = ci / c_steps
                 scallop = 1.0 - 0.14 * math.sin(math.pi * u) * (r_frac**1.6)
                 ray = dir_a.lerp(dir_b, u).normalized()
-                rad_len = _lerp(len_a, len_b, u) * r_frac * scallop
+                rad_len = lerp(len_a, len_b, u) * r_frac * scallop
                 pleat = pleat_sign * 0.020 * math.sin(math.pi * u) * r_frac
                 pos = pivot + ray * rad_len + bay_normal * pleat
                 row.append(bm.verts.new(pos))
@@ -1373,7 +1335,7 @@ def _build_spitter_frill_meshes(rig, russet, membrane, fluid):
                 face.material_index = 1 if ri == r_steps - 1 else 0
 
         panel = _create_mesh(f'Frill panel {bay}', bm, (membrane, russet))
-        _skin_weighted(panel, rig, weights)
+        skin_weighted(panel, rig, weights)
 
         # Raised scalloped russet chitin outer border edge along the top arch of each bay.
         arch_pts = []
@@ -1381,7 +1343,7 @@ def _build_spitter_frill_meshes(rig, russet, membrane, fluid):
             u = ci / c_steps
             scallop = 1.0 - 0.14 * math.sin(math.pi * u)
             ray = dir_a.lerp(dir_b, u).normalized()
-            rad_len = _lerp(len_a, len_b, u) * 0.92 * scallop
+            rad_len = lerp(len_a, len_b, u) * 0.92 * scallop
             arch_pts.append(pivot + ray * rad_len)
         for ci in range(c_steps):
             seg = _faceted_strut(
@@ -1397,7 +1359,7 @@ def _build_spitter_frill_meshes(rig, russet, membrane, fluid):
             w = [{f'FrillRib{bay}': 1.0 - u_mid, f'FrillRib{bay + 1}': u_mid}] * len(
                 seg.data.vertices
             )
-            _skin_weighted(seg, rig, w)
+            skin_weighted(seg, rig, w)
 
         # 3. Inner luminous yellow-green fluid core & suspended fluid bubbles inside each bay.
         bm_glow = bmesh.new()
@@ -1408,7 +1370,7 @@ def _build_spitter_frill_meshes(rig, russet, membrane, fluid):
             for u in (0.12, 0.50, 0.88):
                 scallop = 1.0 - 0.12 * math.sin(math.pi * u) * (r_frac**1.4)
                 ray = dir_a.lerp(dir_b, u).normalized()
-                rad_len = _lerp(len_a, len_b, u) * r_frac * scallop
+                rad_len = lerp(len_a, len_b, u) * r_frac * scallop
                 offset = bay_normal * (pleat_sign * 0.025 * math.sin(math.pi * u) * r_frac)
                 row.append(bm_glow.verts.new(pivot + ray * rad_len + offset))
                 glow_weights.append({f'FrillGlow{bay}': 1.0 - u, f'FrillGlow{bay + 1}': u})
@@ -1424,11 +1386,11 @@ def _build_spitter_frill_meshes(rig, russet, membrane, fluid):
                     )
                 )
         fluid_core = _create_mesh(f'Frill fluid core {bay}', bm_glow, (fluid,))
-        _skin_weighted(fluid_core, rig, glow_weights)
+        skin_weighted(fluid_core, rig, glow_weights)
 
         for b_idx, (u_pos, r_pos, b_rad) in enumerate(((0.46, 0.48, 0.034), (0.60, 0.68, 0.022))):
             ray = dir_a.lerp(dir_b, u_pos).normalized()
-            rad_len = _lerp(len_a, len_b, u_pos) * r_pos
+            rad_len = lerp(len_a, len_b, u_pos) * r_pos
             center = pivot + ray * rad_len
             bubble = ico(
                 f'Frill fluid bubble {bay}_{b_idx}',
@@ -1441,7 +1403,7 @@ def _build_spitter_frill_meshes(rig, russet, membrane, fluid):
             b_weights = [{f'FrillGlow{bay}': 1.0 - u_pos, f'FrillGlow{bay + 1}': u_pos}] * len(
                 bubble.data.vertices
             )
-            _skin_weighted(bubble, rig, b_weights)
+            skin_weighted(bubble, rig, b_weights)
 
 
 def _build_spitter_meshes(rig, mats):
@@ -1459,12 +1421,12 @@ def _build_spitter_meshes(rig, mats):
     abdomen = _arched_plate(
         'Spitter carapace', abdomen_stations, 0.038, (shell, russet, dark), rim_rows=1, arch_steps=8
     )
-    _skin(abdomen, rig, 'Body')
+    skin(abdomen, rig, 'Body')
 
     # Flat dark ventral thorax & sternites (explicitly omitting any throat sac).
     core = ico('Spitter thorax core', (0.0, 0.08, -0.04), (0.31, 0.50, 0.13), dark, 2)
     _set_flat_shading(core.data)
-    _skin(core, rig, 'Body')
+    skin(core, rig, 'Body')
     _build_ventral_sternites(
         rig,
         joint,
@@ -1477,10 +1439,10 @@ def _build_spitter_meshes(rig, mats):
     # Faceted russet-chestnut head immediately ahead of the frill hinge.
     head_cap = ico('Spitter head', (0.0, -0.52, -0.045), (0.21, 0.21, 0.115), shell, 2)
     _set_flat_shading(head_cap.data)
-    _skin(head_cap, rig, 'Head')
+    skin(head_cap, rig, 'Head')
 
     snout = _faceted_claw('Spitter snout', (0.0, -0.55, -0.03), (0.0, -0.73, -0.095), 0.095, russet)
-    _skin(snout, rig, 'Head')
+    skin(snout, rig, 'Head')
 
     for side, suffix in ((-1, 'R'), (1, 'L')):
         eye_mesh = ico(
@@ -1492,7 +1454,7 @@ def _build_spitter_meshes(rig, mats):
         )
         eye_mesh.rotation_euler = (0.08, side * -0.20, side * -0.32)
         _set_flat_shading(eye_mesh.data)
-        _skin(eye_mesh, rig, 'Head')
+        skin(eye_mesh, rig, 'Head')
 
         mandible = _faceted_claw(
             f'Spitter mandible {suffix}',
@@ -1501,7 +1463,7 @@ def _build_spitter_meshes(rig, mats):
             0.026,
             dark,
         )
-        _skin(mandible, rig, 'Head')
+        skin(mandible, rig, 'Head')
 
         ant_pts = (
             (side * 0.09, -0.58, 0.03),
@@ -1512,12 +1474,12 @@ def _build_spitter_meshes(rig, mats):
             (side * 0.19, 0.72, 1.02),
         )
         ant = _curved_antenna(f'Spitter antenna {suffix}', ant_pts, 0.019, 0.003, russet)
-        _skin(ant, rig, f'Antenna{suffix}')
+        skin(ant, rig, f'Antenna{suffix}')
 
     # Teardrop glowing spit droplet at the mouth tip (hidden inside mouth until late windup).
     drop = ico('Spitter mouth droplet', (0.0, -0.73, -0.118), (0.032, 0.040, 0.046), fluid, 1)
     _set_flat_shading(drop.data)
-    _skin(drop, rig, 'SpitDrop')
+    skin(drop, rig, 'SpitDrop')
 
     _build_spitter_frill_meshes(rig, russet, membrane, fluid)
     _build_leg_meshes(rig, SPITTER_LEGS, SPITTER_GROUND_OFFSET, dark, joint, thickness=0.94)
@@ -1546,9 +1508,9 @@ def _key_spitter_frame(
 
     # FrillBase pitches backward ~71 deg when folded (0.0) so the pleated russet ribs rest
     # visibly atop the carapace (distinct silhouette even at rest), and stands erect when open (1.0).
-    base_pitch = _lerp(-math.radians(71.0), math.radians(2.0), frill_open)
-    base_z = _lerp(0.145, 0.0, frill_open)
-    base_y = _lerp(0.04, 0.0, frill_open)
+    base_pitch = lerp(-math.radians(71.0), math.radians(2.0), frill_open)
+    base_z = lerp(0.145, 0.0, frill_open)
+    base_y = lerp(0.04, 0.0, frill_open)
     _key_local(
         rig.pose.bones['FrillBase'],
         (0.0, base_y, base_z),
@@ -1558,11 +1520,11 @@ def _key_spitter_frame(
 
     # Individual ribs pleat INWARD smoothly toward the centerline (±14 deg) when folded
     # and fan wide (±86 deg) when open, using the positive +Y fan normal so ribs never cross.
-    rib_len_scale = _lerp(0.76, 1.0, frill_open)
+    rib_len_scale = lerp(0.76, 1.0, frill_open)
     glow_scale = max(0.02, glow_strength)
     fan_axis = _fan_plane_axis()
     for idx, (angle_deg, _) in enumerate(SPITTER_RIB_SPECS):
-        target_deg = _lerp(angle_deg * 0.16, angle_deg, frill_open)
+        target_deg = lerp(angle_deg * 0.16, angle_deg, frill_open)
         delta_rad = math.radians(target_deg - angle_deg)
         rib_rot = Matrix.Rotation(delta_rad, 3, fan_axis)
         _key_local(
@@ -1616,7 +1578,7 @@ def _animate_spitter(rig):
     rig.animation_data_create()
 
     # 1. SpitterIdle (2.000 s, 120 frames): frill pleated sleekly back, subtle breathing.
-    _new_action(rig, 'SpitterIdle')
+    new_action(rig, 'SpitterIdle')
     idle_frames = 120
     planted = _planted_foot_targets(SPITTER_LEGS, SPITTER_GROUND_OFFSET)
     for frame in range(idle_frames + 1):
@@ -1637,7 +1599,7 @@ def _animate_spitter(rig):
         )
 
     # 2. SpitterCrawl (0.600 s, 36 frames): nimble scuttle with frill kept tightly folded back.
-    _new_action(rig, 'SpitterCrawl')
+    new_action(rig, 'SpitterCrawl')
     crawl_frames = 36
     for frame in range(crawl_frames + 1):
         phase = frame / crawl_frames * math.tau
@@ -1663,45 +1625,45 @@ def _animate_spitter(rig):
     #    0.000-0.800 s (f0..48): plant feet, spread frill into broad glowing fan, charge spit.
     #    0.800 s (f48): mouth spit release at full fan extension!
     #    0.800-0.900 s (f48..54): forward mouth-spit thrust into post-spit follow-through pose.
-    _new_action(rig, 'SpitterSpit')
+    new_action(rig, 'SpitterSpit')
     spit_frames = 54
     release_frame = 48
     for frame in range(spit_frames + 1):
         if frame <= release_frame:
             t = frame / release_frame
-            plant = _smoothstep(t / 0.25)
-            fan = _lerp(0.02, 1.0, _smoothstep((t - 0.05) / 0.72))
+            plant = smoothstep(t / 0.25)
+            fan = lerp(0.02, 1.0, smoothstep((t - 0.05) / 0.72))
             pulse = (
                 0.05
                 * math.sin((t - 0.70) / 0.30 * math.tau)
-                * _smoothstep((t - 0.70) / 0.08)
-                * (1.0 - _smoothstep((t - 0.92) / 0.08))
+                * smoothstep((t - 0.70) / 0.08)
+                * (1.0 - smoothstep((t - 0.92) / 0.08))
                 if t > 0.70
                 else 0.0
             )
-            glow = _lerp(0.02, 1.15, _smoothstep((t - 0.12) / 0.78)) + pulse
-            coil = _smoothstep((t - 0.55) / 0.35)
+            glow = lerp(0.02, 1.15, smoothstep((t - 0.12) / 0.78)) + pulse
+            coil = smoothstep((t - 0.55) / 0.35)
             body_offset = Vector((0.0, 0.05 * coil, -0.025 * plant + 0.03 * (fan - 0.02) / 0.98))
             body_rot = Matrix.Rotation(-0.14 * (fan - 0.02) / 0.98 - 0.05 * coil, 3, 'X')
             head_pitch = 0.08 * (fan - 0.02) / 0.98 - 0.04 * coil
             head_thrust = -0.02 * coil
-            drop_scale = _lerp(0.01, 1.0, _smoothstep((t - 0.55) / 0.40))
-            ant_sweep = _lerp(0.0, -0.22, (fan - 0.02) / 0.98)
+            drop_scale = lerp(0.01, 1.0, smoothstep((t - 0.55) / 0.40))
+            ant_sweep = lerp(0.0, -0.22, (fan - 0.02) / 0.98)
         else:
-            k = _smoothstep((frame - release_frame) / (spit_frames - release_frame))
+            k = smoothstep((frame - release_frame) / (spit_frames - release_frame))
             fan = 1.0
-            glow = _lerp(1.15, 0.95, k)
-            body_offset = Vector((0.0, _lerp(0.05, -0.04, k), _lerp(0.005, -0.015, k)))
-            body_rot = Matrix.Rotation(_lerp(-0.19, 0.06, k), 3, 'X')
-            head_pitch = _lerp(0.04, 0.08, k)
-            head_thrust = _lerp(-0.02, 0.09, k)
+            glow = lerp(1.15, 0.95, k)
+            body_offset = Vector((0.0, lerp(0.05, -0.04, k), lerp(0.005, -0.015, k)))
+            body_rot = Matrix.Rotation(lerp(-0.19, 0.06, k), 3, 'X')
+            head_pitch = lerp(0.04, 0.08, k)
+            head_thrust = lerp(-0.02, 0.09, k)
             drop_scale = 0.01 if frame > release_frame + 1 else 0.65
-            ant_sweep = _lerp(-0.22, -0.28, k)
+            ant_sweep = lerp(-0.22, -0.28, k)
         feet = _planted_foot_targets(
             SPITTER_LEGS,
             SPITTER_GROUND_OFFSET,
-            splay_x=0.09 * _smoothstep(frame / 14.0),
-            spread_y=0.05 * _smoothstep(frame / 14.0),
+            splay_x=0.09 * smoothstep(frame / 14.0),
+            spread_y=0.05 * smoothstep(frame / 14.0),
         )
         _key_spitter_frame(
             rig,
@@ -1720,24 +1682,24 @@ def _animate_spitter(rig):
     # 4. SpitterRecovery (0.900 s, 54 frames):
     #    Starts at exact SpitterSpit f54 pose, dims glow first, folds frill completely flat
     #    back over the carapace, and relaxes legs cleanly into Idle/Crawl frame 0.
-    _new_action(rig, 'SpitterRecovery')
+    new_action(rig, 'SpitterRecovery')
     rec_frames = 54
     for frame in range(rec_frames + 1):
         u = frame / rec_frames
-        glow = _lerp(0.95, 0.02, _smoothstep(u / 0.34))
-        fan = _lerp(1.0, 0.02, _smoothstep((u - 0.14) / 0.68))
-        settle = _smoothstep((u - 0.25) / 0.70)
-        body_offset = Vector((0.0, _lerp(-0.04, 0.0, settle), _lerp(-0.015, 0.0, settle)))
-        body_rot = Matrix.Rotation(_lerp(0.06, 0.0, settle), 3, 'X')
-        head_pitch = _lerp(0.08, 0.0, _smoothstep(u / 0.65))
-        head_thrust = _lerp(0.09, 0.0, _smoothstep(u / 0.45))
-        ant_sweep = _lerp(-0.28, 0.0, _smoothstep((u - 0.12) / 0.70))
-        splay = _lerp(0.09, 0.0, _smoothstep((u - 0.45) / 0.55))
+        glow = lerp(0.95, 0.02, smoothstep(u / 0.34))
+        fan = lerp(1.0, 0.02, smoothstep((u - 0.14) / 0.68))
+        settle = smoothstep((u - 0.25) / 0.70)
+        body_offset = Vector((0.0, lerp(-0.04, 0.0, settle), lerp(-0.015, 0.0, settle)))
+        body_rot = Matrix.Rotation(lerp(0.06, 0.0, settle), 3, 'X')
+        head_pitch = lerp(0.08, 0.0, smoothstep(u / 0.65))
+        head_thrust = lerp(0.09, 0.0, smoothstep(u / 0.45))
+        ant_sweep = lerp(-0.28, 0.0, smoothstep((u - 0.12) / 0.70))
+        splay = lerp(0.09, 0.0, smoothstep((u - 0.45) / 0.55))
         feet = _planted_foot_targets(
             SPITTER_LEGS,
             SPITTER_GROUND_OFFSET,
             splay_x=splay,
-            spread_y=0.05 * (1.0 - _smoothstep((u - 0.45) / 0.55)),
+            spread_y=0.05 * (1.0 - smoothstep((u - 0.45) / 0.55)),
         )
         _key_spitter_frame(
             rig,
@@ -1754,13 +1716,13 @@ def _animate_spitter(rig):
         )
 
     # 5. SpitterDeath (0.800 s, 48 frames): roach-family belly-up roll, frill wilts flat & dims.
-    _new_action(rig, 'SpitterDeath')
+    new_action(rig, 'SpitterDeath')
     death_frames = 48
     roll_end = death_frames * 0.58
     lift_end = death_frames * 0.34
     fan_axis = _fan_plane_axis()
     for frame in range(death_frames + 1):
-        turn = _smoothstep(frame / roll_end)
+        turn = smoothstep(frame / roll_end)
         settle = max(0.0, min(1.0, (frame - roll_end) / (death_frames - roll_end)))
         roll = math.pi * turn + 0.18 * math.sin(math.tau * settle) * (1.0 - settle)
         lift = 0.26 * math.sin(math.pi * turn) - 0.055 * turn
@@ -1816,7 +1778,7 @@ def _animate_spitter(rig):
             )
         _key_curled_death_legs(rig, SPITTER_LEGS, body_rot, frame, death_frames)
 
-    _reset_pose(rig)
+    reset_pose(rig)
 
 
 def build_spitter_roach():
