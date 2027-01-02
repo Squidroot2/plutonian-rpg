@@ -46,6 +46,7 @@ import powers
 import roach_variants
 import sawjaw
 import scatter_pistol
+import tholin_burrow
 import training_ground
 import trapper_ridge
 import village
@@ -3527,6 +3528,10 @@ def build_methane_mine():
     build_area_scenes(('methane_mine', methane_mine.build))
 
 
+def build_tholin_burrow():
+    build_area_scenes(('tholin_burrow', tholin_burrow.build))
+
+
 def build_trapper_ridge():
     build_area_scenes(
         ('trapper_ridge', trapper_ridge.build),
@@ -3715,6 +3720,14 @@ ASSET_REGISTRY = (
         export_selector=True,
         export_order=39,
         rebuild_order=33,
+    ),
+    AssetEntry(
+        '--tholin-burrow',
+        ('tholin_burrow', 'tholin_burrow_collision'),
+        build_tholin_burrow,
+        export_selector=True,
+        export_order=40,
+        rebuild_order=34,
     ),
     AssetEntry(
         '--listening-flats',

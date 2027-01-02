@@ -919,7 +919,7 @@ fn fixture_spec(
                 "Abbey spire lamp" => (amber, 60_000.0, 14.0),
                 "Clan focus shard" => (violet, 12_000.0, 7.0),
                 "Mine work lamp" => (amber, 80_000.0, 13.0),
-                "Mine seam glow" => (cyan, 14_000.0, 6.0),
+                "Mine seam glow" | "Burrow crystal glow" => (cyan, 14_000.0, 6.0),
                 "Trapper camp lamp" => (amber, 58_000.0, 13.0),
                 "Burrow pitch glow" => (ember, 30_000.0, 9.0),
                 "Snare rig core" => (violet, 130_000.0, 22.0),

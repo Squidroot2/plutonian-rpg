@@ -41,10 +41,9 @@ entered through a discrete transfer from the Crossing Inn's perimeter:
 
 The land itself is in place:
 the pass, both ends of the approach, the camp's cot, station and material sources,
-the burrow's closed mouth, and the snare basin with its intact rig.
-Still to come are the light ([#1139](https://github.com/Squidroot2/plutonian-rpg/issues/1139)),
-the Trapper, garrison and rig destruction ([#1140](https://github.com/Squidroot2/plutonian-rpg/issues/1140)),
-and the burrow's interior and its discoverable Location ([#1150](https://github.com/Squidroot2/plutonian-rpg/issues/1150)).
+the burrow and its colony, and the snare basin with its intact rig.
+Still to come are the light ([#1139](https://github.com/Squidroot2/plutonian-rpg/issues/1139))
+and the Trapper, garrison and rig destruction ([#1140](https://github.com/Squidroot2/plutonian-rpg/issues/1140)).
 
 ## The hovering light above the Trapper's camp
 
@@ -92,6 +91,22 @@ His camp sits on a sheltered ledge along the approach and serves as a self-suffi
   while material outcrops regrow `RESPAWN_DAYS` after each is gathered, with no kills needed,
   so the player can always gather and craft a **Methane Bomb**
   without depending on Tovan's shop or any NPC staying alive.
+
+### Inside the burrow
+
+One passage leads down from the mouth to a chamber whose roof rests on a pitch-veined column.
+From there a short way west ends in a blue pocket of frost crystal,
+and a bent passage north-east drops to the deep vents.
+Amber marks resin and cold blue marks crystal, so either can be found by its light without a lantern.
+
+Each Centiworm waits round a corner, out of sight of the way in:
+in an alcove off the entry passage, beside the pocket's mouth,
+on the outside of the bend, and behind the spur that shuts off the deep vents.
+The burrow has its own map sheet, with a border mark back to the Ridge.
+
+![The burrow mouth, the vent chamber, the crystal pocket, and the deep vents](images/tholin-burrow-rooms.jpg)
+
+![A Centiworm rearing to bite, a resin vent, the way out, and the burrow's map sheet](images/tholin-burrow-hunt.jpg)
 
 ### Dialogue on the light and the preparation quest
 

@@ -20,8 +20,7 @@ use crate::{
     player::PLAYER_GROUND_OFFSET,
     save::{RESPAWN_DAYS, RespawnClock},
     trapper_ridge::{
-        BURROW_MOUTH_LOCAL, CAMP_LOCAL, PASS_EXIT_LOCAL, PASS_LANDING_LOCAL, SNARE_RIG_LOCAL,
-        SnareRig, SnareRigVisual,
+        CAMP_LOCAL, PASS_EXIT_LOCAL, PASS_LANDING_LOCAL, SNARE_RIG_LOCAL, SnareRig, SnareRigVisual,
     },
 };
 use std::f32::consts::FRAC_PI_2;
@@ -92,10 +91,6 @@ fn every_ridge_destination_is_walkable_both_ways() {
     let ledges = [("north ledge", 19.0), ("south ledge", 72.0)];
     let places: Vec<_> = [
         ("camp", CAMP_LOCAL),
-        (
-            "burrow mouth",
-            BURROW_MOUTH_LOCAL + Vec3::new(-0.4, 0.0, 1.6),
-        ),
         ("haul trail", Vec3::new(134.0, 2.6, 36.0)),
         ("snare rig", SNARE_RIG_LOCAL + Vec3::NEG_X * 5.0),
     ]

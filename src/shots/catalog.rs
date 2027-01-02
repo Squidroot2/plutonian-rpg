@@ -171,6 +171,11 @@ pub(super) static NAMED: &[Descriptor] = &[
         "Capture the trek over the far shelf, both mine mouths, the workings from the adit to the old drift, and map panel.",
     ),
     named(
+        "--tholin-burrow",
+        outdoor_area::install_tholin_burrow,
+        "Capture the burrow mouth on the Trapper's Ridge, its vents, crystals, a Centiworm rearing to bite, and map panel.",
+    ),
+    named(
         "--relay",
         relay::install,
         "Capture the Old Relay vestibule, maintenance wing, and archive.",
