@@ -69,4 +69,25 @@
         ],
         output: (item: "frost_bomb", quantity: 1),
     ),
+    (
+        id: "jaw_trap",
+        station: CraftingStation,
+        ingredients: [
+            (item: "scrap", quantity: 1),
+            (item: "centiworm_chitin", quantity: 1),
+            (item: "basalt_cord", quantity: 1),
+        ],
+        output: (item: "jaw_trap", quantity: 1),
+    ),
+    (
+        id: "methane_trip_mine",
+        station: CraftingStation,
+        ingredients: [
+            (item: "scrap", quantity: 1),
+            (item: "methane_ice", quantity: 1),
+            (item: "tholin_resin", quantity: 1),
+            (item: "basalt_cord", quantity: 1),
+        ],
+        output: (item: "methane_trip_mine", quantity: 1),
+    ),
 ]

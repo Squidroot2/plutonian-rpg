@@ -4,7 +4,7 @@ import math
 
 import bmesh
 import bpy
-from asset_helpers import cone, ico, material, save_export
+from asset_helpers import center_on_ground, cone, ico, material, save_export
 from mathutils import Vector
 from powers import aimed_sliver, rime_materials
 
@@ -16,28 +16,7 @@ NAMES = (
 )
 
 
-def _center_on_ground():
-    """Apply transforms, center every mesh horizontally, and rest on z = 0."""
-    bpy.context.view_layer.update()
-    meshes = [obj for obj in bpy.context.scene.objects if obj.type == 'MESH']
-    if not meshes:
-        raise ValueError('Cannot ground an empty scene')
-    with bpy.context.temp_override(active_object=meshes[0], selected_editable_objects=meshes):
-        bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
-    bpy.context.view_layer.update()
-    world_verts = [obj.matrix_world @ v.co for obj in meshes for v in obj.data.vertices]
-    min_x = min(v.x for v in world_verts)
-    max_x = max(v.x for v in world_verts)
-    min_y = min(v.y for v in world_verts)
-    max_y = max(v.y for v in world_verts)
-    min_z = min(v.z for v in world_verts)
-    shift = Vector((-(min_x + max_x) * 0.5, -(min_y + max_y) * 0.5, -min_z))
-    for obj in meshes:
-        obj.location += shift
-    bpy.context.view_layer.update()
-
-
-def _cylinder(name, location, radius, height, mat, vertices=10):
+def cylinder(name, location, radius, height, mat, vertices=10):
     bpy.ops.mesh.primitive_cylinder_add(
         vertices=vertices,
         radius=radius,
@@ -52,7 +31,7 @@ def _cylinder(name, location, radius, height, mat, vertices=10):
     return obj
 
 
-def _methane_materials():
+def methane_materials():
     """Salvaged dark alloy with warm amber-orange pressurized tholin-resin glow."""
     return (
         material('Bomb alloy', (0.14, 0.16, 0.19), metal=0.65, roughness=0.45),
@@ -73,20 +52,20 @@ def _frost_bomb_materials():
 
 def build_methane_bomb():
     """Compact riveted canister with glowing amber tholin-resin vent band."""
-    alloy, collar, glow, spark = _methane_materials()
-    _cylinder('Canister lower', (0.0, 0.0, 0.055), 0.115, 0.11, alloy, vertices=10)
-    _cylinder('Resin vent band', (0.0, 0.0, 0.145), 0.108, 0.075, glow, vertices=10)
-    _cylinder('Canister upper', (0.0, 0.0, 0.225), 0.115, 0.09, alloy, vertices=10)
+    alloy, collar, glow, spark = methane_materials()
+    cylinder('Canister lower', (0.0, 0.0, 0.055), 0.115, 0.11, alloy, vertices=10)
+    cylinder('Resin vent band', (0.0, 0.0, 0.145), 0.108, 0.075, glow, vertices=10)
+    cylinder('Canister upper', (0.0, 0.0, 0.225), 0.115, 0.09, alloy, vertices=10)
     # Protective vertical ribs across the glowing resin band.
     for index in range(4):
         angle = index * math.tau / 4 + math.pi / 4
         x = math.cos(angle) * 0.112
         y = math.sin(angle) * 0.112
-        _cylinder('Canister rib', (x, y, 0.145), 0.016, 0.16, collar, vertices=6)
+        cylinder('Canister rib', (x, y, 0.145), 0.016, 0.16, collar, vertices=6)
     # Top igniter cap and bright ember tip.
-    _cylinder('Igniter collar', (0.0, 0.0, 0.285), 0.058, 0.042, collar, vertices=8)
+    cylinder('Igniter collar', (0.0, 0.0, 0.285), 0.058, 0.042, collar, vertices=8)
     ico('Igniter spark', (0.0, 0.0, 0.320), (0.032, 0.032, 0.038), spark, subdivisions=1)
-    _center_on_ground()
+    center_on_ground()
     save_export('methane_bomb')
 
 
@@ -119,7 +98,7 @@ def build_frost_bomb():
             (0.036, 0.095, 0.036),
             rime,
         )
-    _cylinder('Cryo seal', (0.0, 0.0, 0.258), 0.046, 0.036, clasp, vertices=8)
+    cylinder('Cryo seal', (0.0, 0.0, 0.258), 0.046, 0.036, clasp, vertices=8)
     aimed_sliver(
         'Cryo crown shard',
         Vector((0.0, 0.0, 0.270)),
@@ -127,13 +106,13 @@ def build_frost_bomb():
         (0.034, 0.080, 0.034),
         rime,
     )
-    _center_on_ground()
+    center_on_ground()
     save_export('frost_bomb')
 
 
 def build_methane_bomb_burst():
     """Unit-radius amber-orange shockwave ring and blast flares, scaled in game."""
-    _, _, glow, spark = _methane_materials()
+    _, _, glow, spark = methane_materials()
     veil = material('Methane blast veil', (1.0, 0.48, 0.12), emission=2.6)
     veil.surface_render_method = 'BLENDED'
     veil.use_backface_culling = False

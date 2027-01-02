@@ -219,6 +219,20 @@ pub(super) fn check_pickups(
     }
 }
 
+pub(super) fn check_trap_fixtures(models: &BTreeMap<String, Model>, failures: &mut Failures) {
+    for path in TRAP_FIXTURE_MODELS {
+        if let Some(model) = models.get(path) {
+            check_pickup_bounds(
+                path,
+                model,
+                TRAP_FIXTURE_MAX_SIZE_M,
+                POSITION_TOLERANCE_M,
+                failures,
+            );
+        }
+    }
+}
+
 pub(super) fn check_pickup_bounds(
     path: &str,
     model: &Model,

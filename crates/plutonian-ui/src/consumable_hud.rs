@@ -33,6 +33,11 @@ const CONSUMABLE_ICONS: &[(ItemKind, &str)] = &[
     (ItemKind::HealingPotion, "ui/consumable_healing_potion.png"),
     (ItemKind::MethaneBomb, "ui/consumable_methane_bomb.png"),
     (ItemKind::FrostBomb, "ui/consumable_frost_bomb.png"),
+    (ItemKind::JawTrap, "ui/consumable_jaw_trap.png"),
+    (
+        ItemKind::MethaneTripMine,
+        "ui/consumable_methane_trip_mine.png",
+    ),
 ];
 
 pub(crate) struct ConsumableHudPlugin;

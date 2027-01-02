@@ -4,6 +4,7 @@
 //! A drink is parameterized by the equipped item's catalog definition,
 //! the bag stack and the heal land only on completion through an
 //! observer, and dodging cancels the drink freely.
+//! Throwing a bomb and arming a trap run the same cycle.
 
 use avian3d::prelude::SpatialQuery;
 use bevy::prelude::*;
@@ -12,7 +13,7 @@ use crate::{
     GameState,
     attributes::{AttributeRanks, MovementCosts},
     camera::FollowCamera,
-    combat::{Dead, Health},
+    combat::{CombatSystems, Dead, Health},
     content::{ConsumableEffect, Items},
     controls::{Control, Keybinds},
     dialogue::Dialogue,
@@ -25,7 +26,24 @@ use crate::{
     weapon::WeaponAttack,
 };
 
-use super::bombs::{BOMB_AIM_PROBE_M, BombVisuals, spawn_thrown_bomb};
+use super::{
+    bombs::{BOMB_AIM_PROBE_M, BombVisuals, spawn_thrown_bomb},
+    traps::{ArmedTrap, TrapFooting, TrapVisuals, arm_trap},
+};
+
+/// A bomb, trap, or effect cue a consumable left in the world.
+///
+/// It never outlives the visit that made it:
+/// Area transfer, player death, a committed night, and loading all remove it,
+/// and no checkpoint or Area record captures it.
+#[derive(Component, Default)]
+pub struct TransientConsumable;
+
+/// Removes every [`TransientConsumable`].
+///
+/// Triggered by a committed rest (`apply_sleep_effects`), never by a refused or failed one.
+#[derive(Event, Clone, Copy, Debug)]
+pub(crate) struct ClearTransientConsumables;
 
 /// The in-progress use of the equipped consumable on the player.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
@@ -54,6 +72,7 @@ pub struct ConsumablesPlugin;
 impl Plugin for ConsumablesPlugin {
     fn build(&self, app: &mut App) {
         super::bombs::register(app);
+        super::traps::register(app);
         app.add_systems(
             PreUpdate,
             drink
@@ -63,7 +82,34 @@ impl Plugin for ConsumablesPlugin {
                 .run_if(no_dialogue),
         )
         .add_systems(Last, maintain.run_if(in_state(GameState::Playing)))
-        .add_observer(finish_drink);
+        .add_systems(
+            Update,
+            end_use_on_death
+                .after(CombatSystems::Resolve)
+                .run_if(in_state(GameState::Playing)),
+        )
+        .add_observer(finish_drink)
+        .add_observer(clear_transient_consumables);
+    }
+}
+
+fn end_use_on_death(
+    mut defeated: Query<&mut DrinkCycle, (With<Player>, Added<Dead>)>,
+    mut commands: Commands,
+) {
+    for mut cycle in &mut defeated {
+        cycle.cancel();
+        commands.trigger(ClearTransientConsumables);
+    }
+}
+
+fn clear_transient_consumables(
+    _: On<ClearTransientConsumables>,
+    transients: Query<Entity, With<TransientConsumable>>,
+    mut commands: Commands,
+) {
+    for entity in &transients {
+        commands.entity(entity).despawn();
     }
 }
 
@@ -80,6 +126,9 @@ fn finish_drink(
     spatial: SpatialQuery,
     cameras: Query<&Transform, With<FollowCamera>>,
     visuals: Option<Res<BombVisuals>>,
+    trap_visuals: Option<Res<TrapVisuals>>,
+    footing: TrapFooting,
+    armed: Query<(Entity, &ArmedTrap)>,
     mut actors: Query<
         (&Player, &Transform, &mut Inventory, &mut Health),
         (With<Player>, Without<Dead>),
@@ -94,6 +143,17 @@ fn finish_drink(
     };
     let Ok((player, transform, mut bag, mut health)) = actors.get_mut(trigger.drinker) else {
         return;
+    };
+    // The ground ahead may have changed since the cycle began,
+    // so a trap settles its footing before anything is spent.
+    let footing = match effect {
+        ConsumableEffect::PlacedTrap { .. } => {
+            let Some(found) = footing.ahead_of(trigger.drinker, transform) else {
+                return;
+            };
+            Some(found)
+        }
+        ConsumableEffect::Heal { .. } | ConsumableEffect::ThrownBomb { .. } => None,
     };
     if !bag.remove(trigger.item, 1) {
         return;
@@ -129,6 +189,25 @@ fn finish_drink(
                 on_hit_status,
             );
         }
+        ConsumableEffect::PlacedTrap {
+            damage,
+            trigger_radius_m,
+            blast_radius_m,
+            ..
+        } => {
+            arm_trap(
+                &mut commands,
+                trap_visuals.as_deref(),
+                &armed,
+                footing.expect("a placed trap resolved its footing before it was spent"),
+                trigger.drinker,
+                trigger.item,
+                player.area,
+                damage,
+                trigger_radius_m,
+                blast_radius_m,
+            );
+        }
     }
 }
 
@@ -149,9 +228,10 @@ fn drink(
     bindings: Res<Keybinds>,
     movement: Res<MovementInput>,
     menu: Option<Res<PlayerMenu>>,
+    footing: TrapFooting,
     mut players: Query<
         (
-            Entity,
+            (Entity, &Transform),
             &Player,
             &Dodge,
             &Stamina,
@@ -172,7 +252,7 @@ fn drink(
     mut commands: Commands,
 ) {
     let Ok((
-        entity,
+        (entity, transform),
         player,
         dodge,
         stamina,
@@ -206,7 +286,7 @@ fn drink(
                 item,
                 elapsed,
                 duration,
-                dodge.active() || blocking,
+                dodge.active() || blocking || (!player.grounded && is_trap(&items, item)),
                 time.delta_secs(),
             );
         }
@@ -224,6 +304,11 @@ fn drink(
                 || !player.grounded
                 || busy
                 || !bindings.just_pressed_any(Control::UseConsumable, &keys, &buttons)
+            {
+                return;
+            }
+            if equipped.kind().is_some_and(|item| is_trap(&items, item))
+                && footing.ahead_of(entity, transform).is_none()
             {
                 return;
             }
@@ -261,6 +346,14 @@ fn advance_drink(
         item,
     });
     cycle.cancel();
+}
+
+fn is_trap(items: &Items, item: ItemKind) -> bool {
+    items.require(item).is_ok()
+        && matches!(
+            items[item].consumable_effect(),
+            Some(ConsumableEffect::PlacedTrap { .. })
+        )
 }
 
 fn drink_duration(items: &Items, item: ItemKind) -> Option<f32> {
@@ -370,7 +463,7 @@ pub mod test_support {
             .count(ItemKind::HealingPotion)
     }
 
-    pub(super) fn press_key(app: &mut App, key: KeyCode) {
+    pub(crate) fn press_key(app: &mut App, key: KeyCode) {
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
             .press(key);

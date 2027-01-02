@@ -7,7 +7,7 @@ use super::{
     runner::track_existing,
     settings, sleep_allocation,
     startup::{Entry, Startup},
-    worm_nest,
+    traps, worm_nest,
 };
 use bevy::prelude::*;
 use std::path::PathBuf;
@@ -128,6 +128,12 @@ pub(super) static NAMED: &[Descriptor] = &[
         "--bombs",
         bombs::install,
         "Capture Methane Bomb and Frost Bomb lobbed arcs, detonation cues in dim light, and HUD slot icons.",
+    )
+    .launched(Launch::CONTINUOUS),
+    named(
+        "--traps",
+        traps::install,
+        "Capture the Jaw Trap and Methane Trip Mine armed on dim ground, then set off by an ice worm, with their HUD slot icons (trap-dim-<trap>-armed.png, trap-dim-<trap>-triggered.png).",
     )
     .launched(Launch::CONTINUOUS),
     named(

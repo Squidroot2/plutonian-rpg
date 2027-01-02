@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import bpy
+from mathutils import Vector
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -45,6 +46,28 @@ def cone(name, pos, radius, depth, mat, top=0):
         vertices=8, radius1=radius, radius2=top, depth=depth, location=pos
     )
     return finish(name, mat, (1, 1, 1))
+
+
+def center_on_ground():
+    """Apply transforms, center every mesh horizontally around the origin, and rest on z = 0."""
+    bpy.context.view_layer.update()
+    meshes = [obj for obj in bpy.context.scene.objects if obj.type == 'MESH']
+    if not meshes:
+        raise ValueError('Cannot ground an empty scene')
+    # Bake rotation and scale so glTF local AABBs match the world bounds checked by plutonian-assets.
+    with bpy.context.temp_override(active_object=meshes[0], selected_editable_objects=meshes):
+        bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+    bpy.context.view_layer.update()
+    world_verts = [obj.matrix_world @ v.co for obj in meshes for v in obj.data.vertices]
+    min_x = min(v.x for v in world_verts)
+    max_x = max(v.x for v in world_verts)
+    min_y = min(v.y for v in world_verts)
+    max_y = max(v.y for v in world_verts)
+    min_z = min(v.z for v in world_verts)
+    shift = Vector((-(min_x + max_x) * 0.5, -(min_y + max_y) * 0.5, -min_z))
+    for obj in meshes:
+        obj.location += shift
+    bpy.context.view_layer.update()
 
 
 def save_export(name):

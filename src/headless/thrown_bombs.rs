@@ -1,5 +1,5 @@
 //! Headless integration tests for thrown-bomb cleanup on Area transfer, death,
-//! and sleep, plus crafting station recipe requirements.
+//! and sleep, plus crafting station recipe requirements for bombs and traps.
 
 use super::*;
 use crate::{
@@ -16,13 +16,13 @@ use crate::{
 };
 use bevy::ecs::system::RunSystemOnce;
 
-fn finish_throw(app: &mut App) {
+pub(super) fn finish_use(app: &mut App) {
     step_until(app, 120, |world| {
         !world.actor_data::<DrinkCycle>().is_drinking()
     });
 }
 
-fn equip_bombs(app: &mut App, item: ItemKind, count: u32) {
+pub(super) fn equip_consumable(app: &mut App, item: ItemKind, count: u32) {
     let items = app.world().resource::<Items>().clone();
     assert!(
         app.world_mut()
@@ -36,12 +36,12 @@ fn equip_bombs(app: &mut App, item: ItemKind, count: u32) {
     );
 }
 
-fn start_throw(app: &mut App, stage: &str) {
+pub(super) fn start_use(app: &mut App, stage: &str) {
     tap_key(app, KeyCode::KeyF, "f");
     let world = app.world();
     assert!(
         world.actor_data::<DrinkCycle>().is_drinking(),
-        "[{stage}] pressing UseConsumable must begin the throw cycle (grounded={}, pos={:?}, dialogue_open={}, equipped={:?})",
+        "[{stage}] pressing UseConsumable must begin the use cycle (grounded={}, pos={:?}, dialogue_open={}, equipped={:?})",
         world.actor_data::<Player>().grounded,
         world.actor_data::<Transform>().translation,
         world.resource::<crate::dialogue::Dialogue>().is_open(),
@@ -51,7 +51,7 @@ fn start_throw(app: &mut App, stage: &str) {
 
 const THROW_ORIGIN: Vec3 = Vec3::new(-40.0, 4.0, 60.0);
 
-fn place_player_on_flats(app: &mut App) {
+pub(super) fn place_player_on_flats(app: &mut App) {
     let player_entity = app.world().player_entity();
     let spawn_pos = app
         .world_mut()
@@ -92,9 +92,9 @@ fn place_player_on_flats(app: &mut App) {
 #[test]
 fn in_flight_bombs_clear_on_area_transfer_death_and_sleep() {
     let launch_in_flight = |app: &mut App| {
-        equip_bombs(app, ItemKind::MethaneBomb, 1);
-        start_throw(app, "in_flight");
-        finish_throw(app);
+        equip_consumable(app, ItemKind::MethaneBomb, 1);
+        start_use(app, "in_flight");
+        finish_use(app);
         assert_eq!(
             app.world_mut()
                 .query::<&ThrownBomb>()
@@ -194,20 +194,39 @@ fn in_flight_bombs_clear_on_area_transfer_death_and_sleep() {
 }
 
 #[test]
-fn crafting_thrown_bombs_requires_learned_recipe_and_ingredients() {
-    let cases = [
+fn crafting_bombs_and_traps_requires_learned_recipe_and_ingredients() {
+    let cases: [(ContentId, ItemKind, &[ItemKind]); 4] = [
         (
             ContentId::new("methane_bomb"),
             ItemKind::MethaneBomb,
-            [ItemKind::Scrap, ItemKind::MethaneIce, ItemKind::TholinResin],
+            &[ItemKind::Scrap, ItemKind::MethaneIce, ItemKind::TholinResin],
         ),
         (
             ContentId::new("frost_bomb"),
             ItemKind::FrostBomb,
-            [
+            &[
                 ItemKind::FrostCrystal,
                 ItemKind::GulletMembrane,
                 ItemKind::MethaneIce,
+            ],
+        ),
+        (
+            ContentId::new("jaw_trap"),
+            ItemKind::JawTrap,
+            &[
+                ItemKind::Scrap,
+                ItemKind::CentiwormChitin,
+                ItemKind::BasaltCord,
+            ],
+        ),
+        (
+            ContentId::new("methane_trip_mine"),
+            ItemKind::MethaneTripMine,
+            &[
+                ItemKind::Scrap,
+                ItemKind::MethaneIce,
+                ItemKind::TholinResin,
+                ItemKind::BasaltCord,
             ],
         ),
     ];
@@ -219,7 +238,7 @@ fn crafting_thrown_bombs_requires_learned_recipe_and_ingredients() {
             .world()
             .resource::<Recipes>()
             .get(recipe_id)
-            .expect("bomb recipe must exist in the shipped catalog")
+            .expect("recipe must exist in the shipped catalog")
             .clone();
 
         let player_position = app.world().actor_data::<Transform>().translation;
@@ -237,7 +256,7 @@ fn crafting_thrown_bombs_requires_learned_recipe_and_ingredients() {
         app.update();
 
         // Add all ingredients, but do NOT learn the recipe yet -> crafting is refused.
-        for ingredient in ingredients {
+        for &ingredient in ingredients {
             assert!(
                 app.world_mut()
                     .actor_data_mut::<Inventory>()
@@ -291,7 +310,7 @@ fn crafting_thrown_bombs_requires_learned_recipe_and_ingredients() {
             1,
             "learned recipe {recipe_id} with all ingredients must craft one {output_item}"
         );
-        for ingredient in ingredients {
+        for &ingredient in ingredients {
             assert_eq!(
                 app.world().actor_data::<Inventory>().count(ingredient),
                 0,

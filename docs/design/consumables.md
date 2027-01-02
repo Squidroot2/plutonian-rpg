@@ -74,6 +74,9 @@ Placed traps reward advance positioning, choke-point control, and luring enemies
   completing the placement cycle arms a visible floor fixture on walkable ground directly in front of the player.
   Armed traps trigger only on hostile enemies entering their trigger radius —
   never on the player or peaceful NPCs — preventing accidental self-tripping or harming villagers.
+  A trip mine's blast spares them for the same reason:
+  it strikes only hostile enemies, unlike a thrown bomb, which hits everyone in its radius.
+  Calm guards and unprovoked camps count as peaceful until their group turns on the player.
 - **Active cap and transient lifecycle:**
   each Area enforces a small cap on simultaneously armed traps
   (placing another past the cap replaces the oldest armed trap)
@@ -86,6 +89,8 @@ Placed traps reward advance positioning, choke-point control, and luring enemies
   - **Methane Trip Mine:** armed floor charge crafted from scrap, methane ice, **tholin resin**, and **basalt cord**;
     detonates in an AoE blast when an enemy crosses it.
 
+![A Jaw Trap armed and sprung on an ice worm, and a Methane Trip Mine armed and detonating, on the unlit Listening Flats](images/placed-traps.jpg)
+
 ## Use cycle and interruption
 
 Using any consumable — drinking a potion, throwing a bomb, or arming a trap —
@@ -97,7 +102,8 @@ mirroring the [Power casting cycle](powers.md) so both systems share one mental 
   The tuning goal is a brief, readable vulnerability:
   risky to start directly in front of an enemy, safe to land during a lull or before contact.
 - Starting requires being grounded with an equipped consumable and at least one in the bag.
-  Walking is permitted while drinking or throwing; arming a trap requires staying grounded on clear footing;
+  Walking is permitted while drinking or throwing; arming a trap requires staying grounded on clear footing,
+  checked at the start and again on completion, so a blocked spot spends nothing;
   sprinting is suppressed during every use cycle.
   Using a consumable is mutually exclusive with attacking, blocking, aiming, reloading, casting, and dodging,
   with no input buffering.

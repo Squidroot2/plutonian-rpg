@@ -5,7 +5,7 @@ import random
 
 import bmesh
 import bpy
-from asset_helpers import box, cone, ico, material, save_export
+from asset_helpers import box, center_on_ground, cone, ico, material, save_export
 from mathutils import Euler, Vector
 
 NAMES = (
@@ -15,28 +15,6 @@ NAMES = (
     'frost_crystal_seam',
     'basalt_cord',
 )
-
-
-def _center_on_ground():
-    """Apply transforms, center every mesh horizontally around the origin, and rest on z = 0."""
-    bpy.context.view_layer.update()
-    meshes = [obj for obj in bpy.context.scene.objects if obj.type == 'MESH']
-    if not meshes:
-        raise ValueError('Cannot ground an empty scene')
-    # Bake rotation and scale so glTF local AABBs match the world bounds checked by plutonian-assets.
-    with bpy.context.temp_override(active_object=meshes[0], selected_editable_objects=meshes):
-        bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
-    bpy.context.view_layer.update()
-    world_verts = [obj.matrix_world @ v.co for obj in meshes for v in obj.data.vertices]
-    min_x = min(v.x for v in world_verts)
-    max_x = max(v.x for v in world_verts)
-    min_y = min(v.y for v in world_verts)
-    max_y = max(v.y for v in world_verts)
-    min_z = min(v.z for v in world_verts)
-    shift = Vector((-(min_x + max_x) * 0.5, -(min_y + max_y) * 0.5, -min_z))
-    for obj in meshes:
-        obj.location += shift
-    bpy.context.view_layer.update()
 
 
 def _link_mesh(name, bm, mat, location=(0.0, 0.0, 0.0), rotation=(0.0, 0.0, 0.0)):
@@ -106,7 +84,7 @@ def _crystal_spire(
     return _link_mesh(name, bm, mat, location=base_pos, rotation=rotation)
 
 
-def _swept_tube(name, points, radius, mat, sides=6, closed=False, twist_turns=0.0):
+def swept_tube(name, points, radius, mat, sides=6, closed=False, twist_turns=0.0):
     """Sweep a flat-faceted polygon along a 3D polyline."""
     count = len(points)
     bm = bmesh.new()
@@ -159,7 +137,7 @@ def _braided_ring(name, center, rx, ry, tube_radius, mat, segments=20, phase=0.0
                 )
             )
         )
-    return _swept_tube(name, points, tube_radius, mat, sides=6, closed=True, twist_turns=2.0)
+    return swept_tube(name, points, tube_radius, mat, sides=6, closed=True, twist_turns=2.0)
 
 
 def _binding_wrap(name, center, rotation, major_x, major_z, width, thickness, mat):
@@ -220,7 +198,7 @@ def build_tholin_resin():
     ):
         _jitter_ico(f'Thawed resin bead {idx}', pos, scale, ember, rng, strength=0.12)
 
-    _center_on_ground()
+    center_on_ground()
     save_export('tholin_resin')
 
 
@@ -285,7 +263,7 @@ def build_tholin_vent_outcrop():
         )
         drip.rotation_euler.z = angle
 
-    _center_on_ground()
+    center_on_ground()
     save_export('tholin_vent_outcrop')
 
 
@@ -342,7 +320,7 @@ def build_frost_crystal():
         rotation=(-0.20, -0.24, -0.5),
     )
 
-    _center_on_ground()
+    center_on_ground()
     save_export('frost_crystal')
 
 
@@ -403,7 +381,7 @@ def build_frost_crystal_seam():
     ):
         _crystal_spire(f'Fissure core shard {idx}', pos, radius, shaft, tip, core, rotation=rot)
 
-    _center_on_ground()
+    center_on_ground()
     save_export('frost_crystal_seam')
 
 
@@ -460,7 +438,7 @@ def build_basalt_cord():
         Vector((0.155, -0.165, 0.038)),
         Vector((0.188, -0.142, 0.024)),
     ]
-    _swept_tube('Cord tail', tail_points, 0.019, dark_fibre, sides=6, closed=False, twist_turns=1.0)
+    swept_tube('Cord tail', tail_points, 0.019, dark_fibre, sides=6, closed=False, twist_turns=1.0)
     tail_dir = (tail_points[-1] - tail_points[-2]).normalized()
     ferrule = cone(
         'Cord ferrule',
@@ -472,7 +450,7 @@ def build_basalt_cord():
     )
     ferrule.rotation_euler = tail_dir.to_track_quat('Z', 'Y').to_euler()
 
-    _center_on_ground()
+    center_on_ground()
     save_export('basalt_cord')
 
 

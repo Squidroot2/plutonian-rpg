@@ -158,5 +158,21 @@
             ),
             duration_s: Some(4.0),
         ),
+        (
+            id: "jaw_trap_slow",
+            name: "Hobbled",
+            description: "Sharply reduces movement speed after a Jaw Trap snaps shut.",
+            group: "movement_speed_slow",
+            trigger: ConfirmedConsumableHit,
+            recipient: TargetActor,
+            eligible_actors: [Player, Npc, Enemy],
+            required_capabilities: [Movement],
+            strength: (
+                direction: Decrease,
+                amount: 50.0,
+                unit: Percent,
+            ),
+            duration_s: Some(3.0),
+        ),
     ],
 )

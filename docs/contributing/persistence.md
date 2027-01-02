@@ -52,7 +52,8 @@ Never saved; cleared or rebuilt on load and committed nights:
 
 - UI, input, dialogue, camera orbit, and notices
   (reset via [`reset_session`](../../crates/plutonian-game/src/save/systems.rs)).
-- Active status effects, reservations, cooldowns, status event logs, and transient thrown bombs.
+- Active status effects, reservations, cooldowns, status event logs, and everything marked `TransientConsumable`
+  (thrown bombs, armed traps, and their burst and snap cues).
 - Repeating patrol route progress
   (calm living patrollers restart at their authored posts).
 - Current health, stamina, Uumma, and living actor health

@@ -1,7 +1,7 @@
 use crate::{
     GameState,
     appearance::AppearanceModels,
-    consumables::{BOMB_BURST_MODELS, BombVisuals},
+    consumables::{BOMB_BURST_MODELS, BombVisuals, TRAP_MODELS, TrapVisuals},
     content::{
         AppearancePiece, ContentId, Items, NpcId, Npcs, Placements, Recipes, Skills, WorldRules,
         composition::ModularCatalog,
@@ -120,6 +120,7 @@ pub struct GameAssets {
     pub dummy: Handle<Gltf>,
     powers: BTreeMap<ContentId, Handle<Gltf>>,
     bomb_bursts: BTreeMap<ItemKind, Handle<Gltf>>,
+    traps: BTreeMap<&'static str, Handle<Gltf>>,
     enemies: BTreeMap<&'static str, Handle<Gltf>>,
     pub pickups: BTreeMap<ItemKind, Handle<Gltf>>,
     pub outcrops: BTreeMap<ItemKind, Handle<Gltf>>,
@@ -273,6 +274,7 @@ impl GameAssets {
             dummy: Handle::default(),
             powers: BTreeMap::new(),
             bomb_bursts: BTreeMap::new(),
+            traps: BTreeMap::new(),
             enemies: BTreeMap::new(),
             pickups: items
                 .ids()
@@ -299,6 +301,7 @@ impl GameAssets {
             .into_iter()
             .chain(self.powers.values())
             .chain(self.bomb_bursts.values())
+            .chain(self.traps.values())
             .chain(self.enemies.values())
             .chain(self.pickups.values())
             .chain(self.outcrops.values())
@@ -482,6 +485,10 @@ fn load(
         bomb_bursts: BOMB_BURST_MODELS
             .iter()
             .map(|&(item, path)| (item, server.load(path)))
+            .collect(),
+        traps: TRAP_MODELS
+            .iter()
+            .map(|&path| (path, server.load(path)))
             .collect(),
         enemies: ENEMY_MODELS
             .iter()
@@ -748,6 +755,7 @@ fn check(
     });
     commands.insert_resource(PowerVisuals(power_scenes.collect()));
     commands.insert_resource(bomb_visuals(&assets, &gltfs));
+    commands.insert_resource(trap_visuals(&assets, &gltfs));
     commands.insert_resource(journal);
     commands.insert_resource(dialogue_catalog.clone());
     commands.insert_resource(world_rules.clone());
@@ -777,6 +785,16 @@ fn bomb_visuals(assets: &GameAssets, gltfs: &Assets<Gltf>) -> BombVisuals {
         })
         .collect();
     BombVisuals::new(projectiles, bursts)
+}
+
+fn trap_visuals(assets: &GameAssets, gltfs: &Assets<Gltf>) -> TrapVisuals {
+    let scenes = assets.traps.iter().map(|(&path, model)| {
+        let model = gltfs
+            .get(model)
+            .expect("Trap models passed loading validation");
+        (path, model.scenes[0].clone())
+    });
+    TrapVisuals::new(scenes.collect())
 }
 
 /// Why an appearance model cannot be mounted, once that is known.

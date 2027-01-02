@@ -51,6 +51,7 @@ import scatter_pistol
 import tholin_burrow
 import training_ground
 import trapper_ridge
+import traps
 import village
 import worm_nest
 import worm_nest_interior
@@ -3353,6 +3354,10 @@ def build_bombs():
     bombs.build_all(reset)
 
 
+def build_traps():
+    traps.build_all(reset)
+
+
 def build_power_effects():
     for name, builder in [
         (powers.HEAL_GLOW, powers.heal_glow),
@@ -3954,6 +3959,14 @@ ASSET_REGISTRY = (
         export_selector=True,
         export_order=37,
         rebuild_order=31,
+    ),
+    AssetEntry(
+        '--traps',
+        traps.NAMES,
+        build_traps,
+        export_selector=True,
+        export_order=38,
+        rebuild_order=32,
     ),
     AssetEntry(
         '--powers',

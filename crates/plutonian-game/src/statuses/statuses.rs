@@ -9,11 +9,10 @@ use crate::{
     attributes::PowerStrengthMultiplier,
     combat::{ActorDefeated, CombatSystems, ConfirmedHit, Dead, Health},
     content::{
-        ActorCapability, ActorKind, ConsumableEffect, ContentId, ItemKind, Items, Powers,
-        StatusAttackKind, StatusCombinationPolicy, StatusDefinition, StatusDirection,
-        StatusEventCondition, StatusGroupDefinition, StatusQuantity, StatusReapplicationPolicy,
-        StatusRecipient, StatusStrength, StatusTriggerEvent, StatusUnit, Statuses,
-        weapon_attack_kind,
+        ActorCapability, ActorKind, ContentId, ItemKind, Items, Powers, StatusAttackKind,
+        StatusCombinationPolicy, StatusDefinition, StatusDirection, StatusEventCondition,
+        StatusGroupDefinition, StatusQuantity, StatusReapplicationPolicy, StatusRecipient,
+        StatusStrength, StatusTriggerEvent, StatusUnit, Statuses, weapon_attack_kind,
     },
     dialogue::Dialogue,
     equipment::{Handedness, WeaponKind},
@@ -1170,10 +1169,8 @@ fn route_confirmed_hits(
             let status = items
                 .as_ref()
                 .filter(|items| items.require(item).is_ok())
-                .and_then(|items| match items[item].consumable_effect() {
-                    Some(ConsumableEffect::ThrownBomb { on_hit_status, .. }) => on_hit_status,
-                    _ => None,
-                });
+                .and_then(|items| items[item].consumable_effect())
+                .and_then(|effect| effect.on_hit_status());
             if let Some(effect_id) = status {
                 events.write(ConfirmedStatusEvent {
                     event_id: None,
