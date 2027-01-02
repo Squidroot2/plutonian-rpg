@@ -32,11 +32,9 @@ use glam::Vec3;
 ///     `Y = -0.32 m` (`>= -GROUND_OFFSET`).
 pub const MODEL: EnemyModel = EnemyModel {
     path: "models/charger_roach.glb",
-    clips: [
-        EnemyClip::new("ChargerIdle", 2.0),
-        EnemyClip::new("ChargerCharge", 1.2),
-        EnemyClip::new("ChargerDeath", 0.8),
-    ],
+    idle: EnemyClip::new("ChargerIdle", 2.0),
+    attack: Some(EnemyClip::new("ChargerCharge", 1.2)),
+    death: EnemyClip::new("ChargerDeath", 0.8),
     visual_offset: Vec3::ZERO,
     locomotion: Some(EnemyClip::new("ChargerCrawl", 0.6)),
     extra_clips: &[EnemyClip::new(RECOVERY_CLIP, RECOVERY_DURATION_S)],

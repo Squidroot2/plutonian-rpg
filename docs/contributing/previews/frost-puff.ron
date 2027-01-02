@@ -1,0 +1,48 @@
+#![enable(implicit_some)]
+(
+    model: "frost_puff",
+    shots: {
+        "front": (
+            mount: Actor,
+            camera: (eye: (0.0, 0.42, 2.05), look_at: (0.0, 0.33, 3.60), fov_degrees: 35.0),
+            pose: (clip: "Idle", frame: 0),
+            companions: [(
+                model: "frost_puff",
+                offset: (0.0, 0.0, 3.60),
+                yaw_degrees: 180.0,
+                pose: (clip: "FrostPuffIdle", frame: 0),
+            )],
+        ),
+        "concept-angle": (
+            mount: Actor,
+            camera: (eye: (0.72, 0.46, 2.05), look_at: (0.0, 0.33, 3.60), fov_degrees: 35.0),
+            pose: (clip: "Idle", frame: 0),
+            companions: [(
+                model: "frost_puff",
+                offset: (0.0, 0.0, 3.60),
+                yaw_degrees: 180.0,
+                pose: (clip: "FrostPuffIdle", frame: 0),
+            )],
+        ),
+        "idle": (
+            mount: Creature,
+            pose: (clip: "FrostPuffIdle", frame: 8),
+            framing: (origin_height_m: 0.0, target_height_m: 0.30, distance_m: 2.2),
+        ),
+        "startle": (
+            mount: Creature,
+            pose: (clip: "FrostPuffStartle", frame: 4),
+            framing: (origin_height_m: 0.0, target_height_m: 0.36, distance_m: 2.2),
+        ),
+        "hop": (
+            mount: Creature,
+            pose: (clip: "FrostPuffHop", frame: 6),
+            framing: (origin_height_m: 0.0, target_height_m: 0.42, distance_m: 2.4),
+        ),
+        "death": (
+            mount: Creature,
+            pose: (clip: "FrostPuffDeath", frame: 14),
+            framing: (origin_height_m: 0.0, target_height_m: 0.20, distance_m: 2.2),
+        ),
+    },
+)

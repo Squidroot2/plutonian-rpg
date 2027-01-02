@@ -83,7 +83,9 @@ impl EnemyVisuals {
                             scene: Handle::default(),
                             animations: EnemyAnimations {
                                 graph: Handle::default(),
-                                nodes: [graph.root; 3],
+                                idle: graph.root,
+                                attack: model.attack.map(|_| graph.root),
+                                death: graph.root,
                                 locomotion: None,
                                 extra: Vec::new(),
                             },
@@ -856,11 +858,15 @@ fn prepare_animations(
             let model = gltfs
                 .get(&assets.enemies[definition.path])
                 .expect("enemy models must be present after loading validation");
-            let (mut graph, nodes) = animation_graph(
+            let (mut graph, [idle, death]) = animation_graph(
                 model,
-                definition.clips.map(|clip| clip.name),
+                [definition.idle.name, definition.death.name],
                 definition.path,
             )?;
+            let attack = definition
+                .attack
+                .map(|clip| animation_node(&mut graph, model, clip.name, definition.path))
+                .transpose()?;
             let locomotion = definition
                 .locomotion
                 .map(|name| animation_node(&mut graph, model, name.name, definition.path))
@@ -878,7 +884,9 @@ fn prepare_animations(
                 (
                     model.scenes[0].clone(),
                     graph,
-                    nodes,
+                    idle,
+                    attack,
+                    death,
                     locomotion,
                     extra,
                     definition.visual_offset,
@@ -891,22 +899,26 @@ fn prepare_animations(
     let enemies = EnemyVisuals(
         enemies
             .into_iter()
-            .map(|(path, (scene, graph, nodes, locomotion, extra, offset))| {
-                let animations = EnemyAnimations {
-                    graph: graphs.add(graph),
-                    nodes,
-                    locomotion,
-                    extra,
-                };
-                (
-                    path,
-                    EnemyVisual {
-                        scene,
-                        animations,
-                        offset,
-                    },
-                )
-            })
+            .map(
+                |(path, (scene, graph, idle, attack, death, locomotion, extra, offset))| {
+                    let animations = EnemyAnimations {
+                        graph: graphs.add(graph),
+                        idle,
+                        attack,
+                        death,
+                        locomotion,
+                        extra,
+                    };
+                    (
+                        path,
+                        EnemyVisual {
+                            scene,
+                            animations,
+                            offset,
+                        },
+                    )
+                },
+            )
             .collect(),
     );
     Ok((player, enemies))

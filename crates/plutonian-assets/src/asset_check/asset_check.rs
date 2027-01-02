@@ -1,7 +1,9 @@
 use super::{areas, builds, expectations, gear, geometry, inventory, rig};
 
 use glam::{Mat4, Vec3};
-use plutonian_asset_contracts::enemy::{ENEMY_MODELS, EnemyModel, charger_roach, spitter_roach};
+use plutonian_asset_contracts::enemy::{
+    ENEMY_MODELS, EnemyModel, charger_roach, frost_puff, spitter_roach,
+};
 use plutonian_asset_contracts::models::CHARACTER_MODEL;
 use plutonian_content::{
     Areas, BARE_MARKING_FIT, Catalog, EquipmentSlot, GROWTH_FACET_MATERIAL, GrowthStyle, ItemKind,
@@ -142,6 +144,7 @@ pub fn check_repository(root: &Path) -> Vec<String> {
     areas::check(&paths, &models, areas.as_ref(), &mut failures);
     check_enemies(ENEMY_MODELS, &models, &mut failures);
     check_roach_variant_continuity(&models, &mut failures);
+    check_frost_puff_continuity(&models, &mut failures);
     if let Some(character) = models.get(CHARACTER_MODEL) {
         check_surface_roles(CHARACTER_MODEL, character, &mut failures);
         builds::check(character, &mut failures);
@@ -364,11 +367,7 @@ fn check_enemies(
             // The inventory reports missing or unreadable models.
             continue;
         };
-        let clips = enemy
-            .clips
-            .into_iter()
-            .chain(enemy.locomotion)
-            .chain(enemy.extra_clips.iter().copied());
+        let clips = enemy.all_clips();
         check_clip_names(
             enemy.path,
             model,
@@ -440,6 +439,22 @@ fn check_roach_variant_continuity(models: &BTreeMap<String, Model>, failures: &m
     }
 }
 
+fn check_frost_puff_continuity(models: &BTreeMap<String, Model>, failures: &mut Failures) {
+    let path = frost_puff::MODEL.path;
+    let Some(model) = models.get(path) else {
+        return;
+    };
+    let idle = frost_puff::MODEL.idle.name;
+    let death = frost_puff::MODEL.death.name;
+    check_clip_seam(path, model, idle, true, idle, false, failures);
+    if let Some(hop) = frost_puff::MODEL.locomotion {
+        check_clip_seam(path, model, hop.name, true, hop.name, false, failures);
+        check_clip_smoothness(path, model, hop.name, failures);
+    }
+    check_clip_smoothness(path, model, frost_puff::STARTLE_CLIP, failures);
+    check_clip_smoothness(path, model, death, failures);
+}
+
 fn check_variant_continuity(
     variant: &EnemyModel,
     recovery_name: &str,
@@ -447,7 +462,11 @@ fn check_variant_continuity(
     failures: &mut Failures,
 ) {
     let path = variant.path;
-    let [idle, attack, _death] = variant.clips.map(|clip| clip.name);
+    let idle = variant.idle.name;
+    let Some(attack) = variant.attack.map(|clip| clip.name) else {
+        failures.add(path, "expected an attack clip declaration");
+        return;
+    };
     let crawl = variant.locomotion.map(|clip| clip.name);
     failures.require(
         crawl.is_some(),
@@ -609,11 +628,9 @@ mod tests {
         ];
         let registry = [EnemyModel {
             path: "fixture.glb",
-            clips: [
-                EnemyClip::new("FixtureIdle", 2.0),
-                EnemyClip::new("FixtureAttack", 1.0),
-                EnemyClip::new("FixtureDeath", 1.0),
-            ],
+            idle: EnemyClip::new("FixtureIdle", 2.0),
+            attack: Some(EnemyClip::new("FixtureAttack", 1.0)),
+            death: EnemyClip::new("FixtureDeath", 1.0),
             locomotion: Some(EnemyClip::new("FixtureFlight", 0.8)),
             extra_clips: EXTRA,
             visual_offset: Vec3::ZERO,
