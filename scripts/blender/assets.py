@@ -3471,6 +3471,13 @@ def build_frost_puff():
     reset()
     frost_puff.build()
     save_export('frost_puff')
+    reset()
+    frost_puff.build_eye_pickup()
+
+
+def build_frost_puff_eye():
+    reset()
+    frost_puff.build_eye_pickup()
 
 
 def build_charger_roach():
@@ -3643,11 +3650,18 @@ ASSET_REGISTRY = (
     ),
     AssetEntry(
         '--frost-puff',
-        ('frost_puff',),
+        ('frost_puff', 'frost_puff_eye'),
         build_frost_puff,
         export_selector=True,
         export_order=38,
         rebuild_order=32,
+    ),
+    AssetEntry(
+        '--frost-puff-eye',
+        ('frost_puff_eye',),
+        build_frost_puff_eye,
+        export_selector=True,
+        export_all=False,
     ),
     AssetEntry(
         '--charger-roach',

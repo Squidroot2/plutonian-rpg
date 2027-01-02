@@ -235,4 +235,96 @@
         ),
         equipment: [(slot: Body, item: "robes")],
     ),
+    // Enslaved frontier mining crew in the methane mine holding gallery.
+    (
+        id: "doren",
+        name: "Foreman Doren",
+        area: "methane_mine",
+        flight: civilian,
+        interrupt_dialogue: true,
+        attributes: (vitality: 12, endurance: 10, agility: 10, strength: 12),
+        appearance: (
+            scale: 1.07,
+            build: broad,
+            growth: Some(broad_fan),
+            marking: Some(shoulder_band),
+            tints: [
+                (role: cloak, color: (0.28, 0.25, 0.22)),
+                (role: marking, color: (0.68, 0.50, 0.28)),
+                (role: growth, color: (0.58, 0.62, 0.66)),
+            ],
+        ),
+        equipment: [
+            (slot: Body, item: "mining_gear"),
+            (slot: MainHand, item: "pickaxe"),
+        ],
+    ),
+    (
+        id: "tessa",
+        name: "Tessa",
+        area: "methane_mine",
+        flight: civilian,
+        interrupt_dialogue: true,
+        attributes: (vitality: 10, endurance: 10, agility: 10, strength: 10),
+        appearance: (
+            scale: 0.90,
+            build: slim,
+            growth: Some(tall_crest),
+            marking: Some(torso_wrap),
+            tints: [
+                (role: cloak, color: (0.22, 0.30, 0.32)),
+                (role: marking, color: (0.52, 0.64, 0.62)),
+                (role: growth, color: (0.54, 0.64, 0.62)),
+            ],
+        ),
+        equipment: [
+            (slot: Body, item: "mining_gear"),
+            (slot: MainHand, item: "pickaxe"),
+        ],
+    ),
+    (
+        id: "kerr",
+        name: "Kerr",
+        area: "methane_mine",
+        flight: civilian,
+        interrupt_dialogue: true,
+        attributes: (vitality: 10, endurance: 10, agility: 10, strength: 10),
+        appearance: (
+            scale: 1.13,
+            build: broad,
+            growth: Some(low_cluster),
+            marking: Some(centre_stripe),
+            tints: [
+                (role: cloak, color: (0.34, 0.26, 0.22)),
+                (role: marking, color: (0.72, 0.44, 0.36)),
+                (role: growth, color: (0.60, 0.50, 0.46)),
+            ],
+        ),
+        equipment: [
+            (slot: Body, item: "mining_gear"),
+            (slot: MainHand, item: "pickaxe"),
+        ],
+    ),
+    (
+        id: "senna",
+        name: "Senna",
+        area: "methane_mine",
+        flight: civilian,
+        interrupt_dialogue: true,
+        attributes: (vitality: 10, endurance: 10, agility: 10, strength: 10),
+        appearance: (
+            scale: 0.95,
+            growth: Some(split_crown),
+            marking: Some(high_collar),
+            tints: [
+                (role: cloak, color: (0.26, 0.26, 0.34)),
+                (role: marking, color: (0.58, 0.56, 0.72)),
+                (role: growth, color: (0.62, 0.60, 0.70)),
+            ],
+        ),
+        equipment: [
+            (slot: Body, item: "mining_gear"),
+            (slot: MainHand, item: "pickaxe"),
+        ],
+    ),
 ]

@@ -33,8 +33,9 @@ through movement, durability, and attack telegraphs:
 - **Frost puff:** small, skittish, non-hostile crystal-tufted wildlife that never attacks back.
   Walking allows a closer look before it startles with a quick pop-up hop and alerts nearby packmates,
   while running, sprinting, or taking a hit sends it bounding away across walkable slopes.
-  Once safely out of range, it pauses to peek back before hopping home along the navigation mesh;
-  players who hunt one down can loot a frost crystal from its corpse.
+  Once safely out of range, it pauses to peek back before hopping home along the navigation mesh.
+  Hunting one down yields no XP,
+  and only rarely drops a valuable **frost puff eye** (1 in 50).
 
 Exact health, XP, loot, speeds, ranges, and timings live in `data/enemies/catalog.enemy.ron`.
 Hostile Uumma-wielding Plutonian archetypes — **Clan Casters** and **Clan Hunters** —

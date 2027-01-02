@@ -159,6 +159,13 @@
         (id: "clara_camp_leader", enemy: "clan_caster", area: "clara_abbey", position_local: (47.2, 7.5, 233.2), yaw_degrees: 0.0, consequential: true, defense_group: Some("clan_hunting_camp"), speaker: Some("clara_camp_leader")),
         (id: "clara_camp_hunter_west", enemy: "clan_hunter", area: "clara_abbey", position_local: (42.5, 7.5, 236.5), yaw_degrees: 25.0, consequential: true, defense_group: Some("clan_hunting_camp")),
         (id: "clara_camp_hunter_east", enemy: "clan_hunter", area: "clara_abbey", position_local: (55.5, 7.5, 234.8), yaw_degrees: -25.0, consequential: true, defense_group: Some("clan_hunting_camp")),
+        // Clan occupation garrison in the methane mine (haulage adit outer watch + extraction cavern).
+        (id: "mine_watch_hunter_north", enemy: "clan_hunter", area: "methane_mine", position_local: (18.5, -1.7, -3.5), yaw_degrees: -90.0, consequential: true, defense_group: Some("clan_methane_mine")),
+        (id: "mine_watch_hunter_south", enemy: "clan_hunter", area: "methane_mine", position_local: (20.5, -2.1, 0.2), yaw_degrees: -90.0, consequential: true, defense_group: Some("clan_methane_mine")),
+        (id: "mine_overseer", enemy: "clan_overseer", area: "methane_mine", position_local: (70.5, -2.6, 7.5), yaw_degrees: -90.0, consequential: true, defense_group: Some("clan_methane_mine")),
+        (id: "mine_cavern_caster", enemy: "clan_caster", area: "methane_mine", position_local: (63.0, -4.0, 14.0), yaw_degrees: -70.0, consequential: true, defense_group: Some("clan_methane_mine")),
+        (id: "mine_cavern_hunter_north", enemy: "clan_hunter", area: "methane_mine", position_local: (52.5, -4.0, 3.2), yaw_degrees: -90.0, consequential: true, defense_group: Some("clan_methane_mine")),
+        (id: "mine_cavern_hunter_south", enemy: "clan_hunter", area: "methane_mine", position_local: (51.5, -4.0, 13.5), yaw_degrees: -90.0, consequential: true, defense_group: Some("clan_methane_mine")),
     ],
     guard_posts: [
         (id: "guard_west", npc: "sella", position_local: (-4.22, 0.0, -8.77), facing_xz: (1.0, 0.30), interaction_height_m: 0.35, consequential: true),
@@ -191,5 +198,10 @@
         (id: "abbey_stores", npc: "maren", area: "clara_abbey", position_local: (16.4, 15.04, 170.0), facing_xz: (-1.0, 0.0)),
         (id: "abbey_hunting_camp", npc: "hollis", area: "clara_abbey", position_local: (45.8, 7.5, 244.0), facing_xz: (0.0, -1.0)),
         (id: "abbey_guest_room", npc: "pim", area: "clara_abbey", position_local: (15.4, 15.04, 183.2), facing_xz: (1.0, 0.0)),
+        // Enslaved frontier miners in the methane mine holding gallery.
+        (id: "mine_foreman", npc: "doren", area: "methane_mine", position_local: (26.2, -4.0, 50.5), facing_xz: (-1.0, 0.0)),
+        (id: "mine_miner_tessa", npc: "tessa", area: "methane_mine", position_local: (22.5, -4.0, 53.8), facing_xz: (0.5, -0.87)),
+        (id: "mine_miner_kerr", npc: "kerr", area: "methane_mine", position_local: (25.0, -4.0, 47.6), facing_xz: (0.0, 1.0)),
+        (id: "mine_miner_senna", npc: "senna", area: "methane_mine", position_local: (29.8, -4.0, 51.8), facing_xz: (-0.9, -0.4)),
     ],
 )

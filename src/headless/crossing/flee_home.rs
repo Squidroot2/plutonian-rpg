@@ -187,11 +187,11 @@ fn every_spawned_plutonian_shares_the_humanoid_mesh_radius() {
         );
         seen.insert(id.copied());
     }
-    // The Order lives in its own Area, where its roster test checks the same.
+    // NPCs in other Areas are checked by their own Area roster tests.
     let npcs = test_npcs();
     let everyone = npcs
         .ids()
-        .filter(|&id| npcs.area(id) != AreaId::ClaraAbbey)
+        .filter(|&id| npcs.area(id) == AreaId::NivalisBasin)
         .map(Some)
         .chain([None])
         .collect();

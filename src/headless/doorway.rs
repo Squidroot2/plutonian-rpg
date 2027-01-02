@@ -34,7 +34,7 @@ pub(super) fn stand_at(world: &World, area: AreaId, portal: &str) -> Vec3 {
 }
 
 /// Where taking `portal` out of `area` sets the player down, and facing where.
-fn landing(world: &World, area: AreaId, portal: &str) -> (Vec3, f32) {
+pub(super) fn landing(world: &World, area: AreaId, portal: &str) -> (Vec3, f32) {
     let route = world
         .resource::<Areas>()
         .transition_from(area, portal)

@@ -876,6 +876,55 @@
                 ),
             ],
         ),
+        // Methane mine enslaved frontier mining crew (revolt and liberation dialogue lives in #1114).
+        (
+            id: "doren",
+            name: "Foreman Doren",
+            topics: [
+                (
+                    id: "hold_quiet",
+                    label: "Are you hurt?",
+                    opening: "Keep your voice down. Their watch sits just past the bend.",
+                    reply: Text("We are upright, mostly. They took our seam and put spears behind every shift. Stay low while the cavern's full."),
+                ),
+            ],
+        ),
+        (
+            id: "tessa",
+            name: "Tessa",
+            topics: [
+                (
+                    id: "holding_on",
+                    label: "How are you holding up?",
+                    opening: "You came through the old drift? Good — nobody checks it.",
+                    reply: Text("Tired to the bone. Talk to Doren if you're looking to do something about the Clan."),
+                ),
+            ],
+        ),
+        (
+            id: "kerr",
+            name: "Kerr",
+            topics: [
+                (
+                    id: "waiting_it_out",
+                    label: "How many guards are inside?",
+                    opening: "Lower your tone. Sound carries down that passage.",
+                    reply: Text("Two by the main adit, more on the extraction floor, and the Overseer watching from the ledge. Doren keeps count."),
+                ),
+            ],
+        ),
+        (
+            id: "senna",
+            name: "Senna",
+            topics: [
+                (
+                    id: "the_drift",
+                    label: "Why are they keeping you here?",
+                    opening: "Don't linger by the open gate.",
+                    reply: Text("Between shifts they herd us back here where there's only one way out. Doren speaks for the crew."),
+                ),
+            ],
+        ),
     ],
     notices: [
         // Notice IDs are quoted keys; refusals and Rust mechanics name them.

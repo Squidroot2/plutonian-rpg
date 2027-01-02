@@ -2,12 +2,13 @@
 //! loot rolls belong to gameplay.
 
 use crate::{
-    ActorRanks, AttributeId, Bite, Catalog, Charge, ContentId, EquipmentSlot, GearEntry, Items,
-    Level, LoadoutPlan, LootEntry, LootReward, MAX_LEVEL, Pickup, Powers, Spit, SpitterConfig,
-    StackPolicy, attacks::require_positive, plan_loadout,
+    ActorCapability, ActorKind, ActorRanks, AttributeId, Bite, Catalog, Charge, ContentId,
+    EquipmentSlot, GearEntry, Items, Level, LoadoutPlan, LootEntry, LootReward, MAX_LEVEL, Pickup,
+    PowerTargeting, Powers, Spit, SpitterConfig, StackPolicy, Statuses, attacks::require_positive,
+    plan_loadout,
 };
 use serde::Deserialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use strum::VariantArray;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, VariantArray)]
@@ -156,10 +157,21 @@ impl Enemies {
         *equipment = gear;
     }
 
-    /// Every Power a Clan Caster is authored to cast must exist, and
-    /// its starting Focus must meet each Power's minimum, so a catalog
-    /// rename or Focus retune fails boot instead of stranding the
-    /// Caster as a passive statue whose casts silently refuse.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_test_clan_caster_powers(&mut self, id: ContentId, powers: Vec<ContentId>) {
+        let entry = self.0.get_mut(&id).expect("shipped clan caster");
+        match &mut entry.behavior {
+            EnemyBehavior::ClanCaster {
+                powers: authored, ..
+            } => *authored = powers,
+            _ => unreachable!("only Clan Casters carry authored Powers"),
+        }
+    }
+
+    /// Every Power a Clan Caster is authored to cast must exist, use a
+    /// supported casting behavior, and require no more Focus than its
+    /// starting rank, so a catalog rename or Focus retune fails boot
+    /// instead of stranding the Caster with unusable casts.
     pub fn validate_powers(&self, items: &Items, powers: &Powers) -> Result<(), String> {
         for (&id, entry) in &self.0 {
             if entry.archetype() != EnemyArchetype::ClanCaster {
@@ -169,14 +181,74 @@ impl Enemies {
                 .plan_clan_loadout(items)
                 .map_err(|error| format!("entry {id}: {error}"))?;
             let focus = ranks.rank(AttributeId::Focus);
-            for power_id in CLAN_CASTER_POWERS {
+            let authored_powers = entry.clan_caster_powers();
+            if authored_powers.is_empty() {
+                return Err(format!(
+                    "entry {id}: field powers: a Clan Caster must know at least one Power"
+                ));
+            }
+            let mut seen = BTreeSet::new();
+            for &power_id in authored_powers {
+                if !seen.insert(power_id) {
+                    return Err(format!(
+                        "entry {id}: field powers: duplicate Power {power_id}"
+                    ));
+                }
                 let power = powers
                     .get(power_id)
-                    .map_err(|error| format!("entry {id}: {error}"))?;
+                    .map_err(|error| format!("entry {id}: field powers: {error}"))?;
+                if !matches!(
+                    power.targeting,
+                    PowerTargeting::SelfHeal { .. }
+                        | PowerTargeting::SelfStatus { .. }
+                        | PowerTargeting::Projectile { .. }
+                ) {
+                    return Err(format!(
+                        "entry {id}: field powers: {power_id} uses unsupported Clan Caster targeting"
+                    ));
+                }
                 if focus < power.min_focus {
                     return Err(format!(
                         "entry {id}: field attributes.focus: starting Focus {focus} cannot cast {power_id} (minimum {})",
                         power.min_focus
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Every `SelfStatus` Power a Clan Caster knows must be eligible for an
+    /// enemy with casting capability so casts are never silently refused.
+    pub fn validate_caster_statuses(
+        &self,
+        powers: &Powers,
+        statuses: &Statuses,
+    ) -> Result<(), String> {
+        for (&id, entry) in &self.0 {
+            if entry.archetype() != EnemyArchetype::ClanCaster {
+                continue;
+            }
+            for &power_id in entry.clan_caster_powers() {
+                let Ok(power) = powers.get(power_id) else {
+                    continue;
+                };
+                let PowerTargeting::SelfStatus { status } = power.targeting else {
+                    continue;
+                };
+                let Some(definition) = statuses.get(status) else {
+                    continue;
+                };
+                if !definition.eligible_actors.contains(&ActorKind::Enemy) {
+                    return Err(format!(
+                        "entry {id}: field powers: {power_id} grants status {status}, which excludes Enemy actors"
+                    ));
+                }
+                if let Some(&missing) = definition.required_capabilities.iter().find(|&&cap| {
+                    !matches!(cap, ActorCapability::Movement | ActorCapability::Casting)
+                }) {
+                    return Err(format!(
+                        "entry {id}: field powers: {power_id} grants status {status}, which requires unsupported capability {missing:?}"
                     ));
                 }
             }
@@ -268,6 +340,8 @@ pub enum EnemyBehavior {
         recovery_seconds: f32,
         attributes: ActorRanks,
         equipment: Vec<GearEntry>,
+        #[serde(default = "default_clan_caster_powers")]
+        powers: Vec<ContentId>,
     },
     ClanHunter {
         speed_mps: f32,
@@ -278,10 +352,14 @@ pub enum EnemyBehavior {
     },
 }
 
-/// The Powers every Clan Caster learns, shared by its AI controller
-/// and catalog validation so the two cannot drift apart.
+/// The default Powers every Clan Caster learns when its catalog entry
+/// omits `powers`, shared by validation and spawning so they cannot drift.
 pub const CLAN_CASTER_POWERS: [ContentId; 2] =
     [ContentId::new("crystal_bolt"), ContentId::new("heal")];
+
+fn default_clan_caster_powers() -> Vec<ContentId> {
+    CLAN_CASTER_POWERS.to_vec()
+}
 
 /// Movement and casting tuning for one Clan Caster definition.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -381,6 +459,13 @@ impl EnemyDefinition {
                 recovery_seconds: *recovery_seconds,
             },
             _ => unreachable!("only Clan Casters use casting tuning"),
+        }
+    }
+
+    pub fn clan_caster_powers(&self) -> &[ContentId] {
+        match &self.behavior {
+            EnemyBehavior::ClanCaster { powers, .. } => powers,
+            _ => unreachable!("only Clan Casters carry authored Powers"),
         }
     }
 
@@ -493,7 +578,7 @@ impl EnemyDefinition {
         if self.name.trim().is_empty() {
             return Err("field name: is required".into());
         }
-        if self.xp == 0 {
+        if !self.archetype().is_passive() && self.xp == 0 {
             return Err("field xp: must be positive".into());
         }
         if self.archetype() == EnemyArchetype::Guard {
@@ -695,6 +780,12 @@ mod tests {
             assert!(error.contains("level"), "{error}");
         }
         rejection(|enemy| enemy.xp = 0);
+
+        let frost_puff = test_enemies()
+            .get(EnemyArchetype::FrostPuff.id())
+            .expect("shipped frost puff");
+        assert_eq!(frost_puff.xp(), 0);
+        assert!(test_enemies().validate(test_items()).is_ok());
     }
 
     #[test]
@@ -802,16 +893,82 @@ mod tests {
     }
 
     #[test]
-    fn a_clan_caster_below_a_power_minimum_is_rejected() {
-        // Raised past any authored rank, since the shipped minimums admit every Caster.
-        let mut powers = test_powers().clone();
-        powers.set_test_min_focus(CLAN_CASTER_POWERS[0], u8::MAX);
+    fn clan_caster_powers_validate_list_targeting_focus_and_status_eligibility() {
         let caster = ContentId::new("clan_caster");
+        let overseer = ContentId::new("clan_overseer");
+        let base_powers = test_powers();
+        let items = test_items();
+
+        // Default shipped casters stay valid and keep their expected loadouts.
+        test_enemies()
+            .validate_powers(items, base_powers)
+            .expect("shipped Clan Casters validate");
+        assert_eq!(
+            test_enemies()
+                .get(caster)
+                .expect("clan_caster")
+                .clan_caster_powers(),
+            &CLAN_CASTER_POWERS
+        );
+        assert!(
+            test_enemies()
+                .get(overseer)
+                .expect("clan_overseer")
+                .clan_caster_powers()
+                .contains(&ContentId::new("crystal_lance"))
+        );
+
+        let list_cases: [(Vec<ContentId>, &str); 5] = [
+            (Vec::new(), "at least one Power"),
+            (
+                vec![CLAN_CASTER_POWERS[0], CLAN_CASTER_POWERS[0]],
+                "duplicate Power",
+            ),
+            (vec![ContentId::new("missing_power")], "missing_power"),
+            (
+                vec![ContentId::new("frost_pulse")],
+                "unsupported Clan Caster targeting",
+            ),
+            (
+                vec![ContentId::new("second_wind")],
+                "unsupported Clan Caster targeting",
+            ),
+        ];
+        for (list, needle) in list_cases {
+            let mut enemies = test_enemies().clone();
+            enemies.set_test_clan_caster_powers(caster, list);
+            let error = enemies
+                .validate_powers(items, base_powers)
+                .expect_err("invalid Clan Caster power list must fail");
+            assert!(
+                error.contains(caster.as_str()) && error.contains(needle),
+                "{needle}: {error}"
+            );
+        }
+
+        // Raised past any authored rank, since the shipped minimums admit every Caster.
+        let mut powers = base_powers.clone();
+        powers.set_test_min_focus(ContentId::new("crystal_lance"), u8::MAX);
         let error = test_enemies()
-            .validate_powers(test_items(), &powers)
+            .validate_powers(items, &powers)
             .expect_err("too little Focus to cast");
         assert!(
-            error.contains(caster.as_str()) && error.contains("attributes.focus"),
+            error.contains(overseer.as_str()) && error.contains("attributes.focus"),
+            "{error}"
+        );
+
+        let mut statuses = crate::test_support::test_statuses().clone();
+        let ward = statuses
+            .statuses
+            .iter_mut()
+            .find(|status| status.id == ContentId::new("crystalline_ward"))
+            .expect("shipped crystalline_ward");
+        ward.eligible_actors = vec![ActorKind::Player];
+        let error = test_enemies()
+            .validate_caster_statuses(base_powers, &statuses)
+            .expect_err("SelfStatus excluding Enemy must fail");
+        assert!(
+            error.contains(overseer.as_str()) && error.contains("crystalline_ward"),
             "{error}"
         );
     }
