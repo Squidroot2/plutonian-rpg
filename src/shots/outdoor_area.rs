@@ -33,6 +33,8 @@ pub(super) struct Shot {
     pub(super) rig: SnareRig,
     /// Hide the player, for views they would stand in the way of.
     pub(super) player_hidden: bool,
+    /// Virtual frames to settle before capturing.
+    pub(super) settle: u8,
 }
 
 impl Shot {
@@ -44,6 +46,7 @@ impl Shot {
         distance: 0.0,
         rig: SnareRig::Intact,
         player_hidden: false,
+        settle: SETTLE_FRAMES,
     };
 }
 
@@ -204,7 +207,7 @@ fn advance(drive: &mut OutdoorAreaDrive, tour: &Tour, stop: usize, index: usize)
         return Step::Settle {
             stop,
             index,
-            remaining: SETTLE_FRAMES,
+            remaining: shot.settle,
         };
     }
     let Some(next) = tour.legs.get(stop) else {

@@ -29,6 +29,8 @@ const VALLEY_NORTH_Z: f32 = -45.0;
 const LIGHT_X: f32 = -109.0;
 const CLIMB_PER_M: f32 = 0.65;
 const LIGHT_RADIUS_M: f32 = 0.56;
+pub(crate) const STRANGE_LIGHT_INTENSITY: f32 = 180_000.0;
+const STRANGE_LIGHT_RANGE_M: f32 = 14.0;
 const LIGHT_LEAD_M: f32 = 52.0;
 const FAR_WALL_Z: f32 = -24.0;
 const LIGHT_HEIGHT_M: f32 = 6.5;
@@ -74,6 +76,28 @@ pub(super) fn register(app: &mut App) {
     );
 }
 
+/// Shared visual components for the strange light phenomenon so sightings
+/// across Areas read as the same light.
+pub(crate) fn strange_light_visuals(
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+) -> (Mesh3d, MeshMaterial3d<StandardMaterial>, PointLight) {
+    (
+        Mesh3d(meshes.add(Sphere::new(LIGHT_RADIUS_M))),
+        MeshMaterial3d(materials.add(StandardMaterial {
+            emissive: LinearRgba::rgb(6.0, 28.0, 32.0),
+            fog_enabled: false,
+            ..default()
+        })),
+        PointLight {
+            color: Color::srgb(0.42, 0.94, 1.0),
+            intensity: STRANGE_LIGHT_INTENSITY,
+            range: STRANGE_LIGHT_RANGE_M,
+            ..default()
+        },
+    )
+}
+
 fn spawn_light(
     event: On<SpawnAreaContent>,
     layout: Res<WorldLayout>,
@@ -88,18 +112,7 @@ fn spawn_light(
         Name::new("Second light"),
         SessionEntity,
         Encounter::default(),
-        Mesh3d(meshes.add(Sphere::new(LIGHT_RADIUS_M))),
-        MeshMaterial3d(materials.add(StandardMaterial {
-            emissive: LinearRgba::rgb(6.0, 28.0, 32.0),
-            fog_enabled: false,
-            ..default()
-        })),
-        PointLight {
-            color: Color::srgb(0.42, 0.94, 1.0),
-            intensity: 180_000.0,
-            range: 14.0,
-            ..default()
-        },
+        strange_light_visuals(&mut meshes, &mut materials),
         Visibility::Hidden,
     ));
 }

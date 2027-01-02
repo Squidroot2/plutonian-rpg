@@ -31,7 +31,7 @@ const SURFACE_SHOTS: [Shot; 2] = [
     },
 ];
 
-const RIDGE_SHOTS: [Shot; 18] = [
+const RIDGE_SHOTS: [Shot; 20] = [
     Shot {
         file: "ridge-arrival.png",
         probe: Vec3::new(3.0, 3.0, 0.0),
@@ -56,6 +56,26 @@ const RIDGE_SHOTS: [Shot; 18] = [
         pitch: 0.03,
         distance: 5.0,
         player_hidden: true,
+        ..Shot::DEFAULT
+    },
+    Shot {
+        file: "ridge-light-dart.png",
+        probe: Vec3::new(71.0, 9.0, -11.0),
+        look_at: Vec3::new(98.0, 10.0, -21.0),
+        pitch: 0.03,
+        distance: 5.0,
+        player_hidden: true,
+        settle: 28,
+        ..Shot::DEFAULT
+    },
+    Shot {
+        file: "ridge-light-gone.png",
+        probe: Vec3::new(71.0, 9.0, -11.0),
+        look_at: Vec3::new(98.0, 10.0, -21.0),
+        pitch: 0.03,
+        distance: 5.0,
+        player_hidden: true,
+        settle: 50,
         ..Shot::DEFAULT
     },
     Shot {
@@ -181,6 +201,7 @@ const RIDGE_SHOTS: [Shot; 18] = [
         distance: 6.0,
         rig: SnareRig::Shattered,
         player_hidden: true,
+        ..Shot::DEFAULT
     },
     Shot {
         file: "ridge-snare-ruin-core.png",
@@ -190,5 +211,6 @@ const RIDGE_SHOTS: [Shot; 18] = [
         distance: 3.6,
         rig: SnareRig::Shattered,
         player_hidden: true,
+        ..Shot::DEFAULT
     },
 ];
