@@ -2,6 +2,8 @@
 
 use crate::{
     camera::Orbit,
+    campaign_sites,
+    content::Areas,
     player::{Dodge, PLAYER_GROUND_OFFSET, Player},
     terrain::walkable_height,
     world::AreaId,
@@ -19,6 +21,16 @@ pub(super) fn tent_bed_anchor(areas: &plutonian_game::content::Areas) -> Vec3 {
 pub(super) const COURTYARD_SPOT: Vec3 = Vec3::new(3.8, 4.0, -4.5);
 pub(super) const COURTYARD_LOOK_TARGET: Vec3 = Vec3::new(0.0, 2.5, 5.0);
 pub(super) const NEMI_APPROACH_SPOT: Vec3 = Vec3::new(4.3, 4.0, -2.2);
+/// Height of the surface aim point above the Basin burrow mouth anchor.
+const WORM_NEST_SURFACE_AIM_HEIGHT_M: f32 = 0.6;
+/// Worm Nest surface entrance framing, shared by the worm-nest suite's
+/// surface capture and the quest-HUD suite's discovery-refresh staging
+/// on the same ledge.
+pub(super) fn worm_nest_surface_target(areas: &Areas) -> Vec3 {
+    campaign_sites::worm_nest_entrance(areas) + Vec3::Y * WORM_NEST_SURFACE_AIM_HEIGHT_M
+}
+pub(super) const WORM_NEST_SURFACE_PITCH: f32 = 0.28;
+pub(super) const WORM_NEST_SURFACE_DISTANCE: f32 = 4.6;
 
 pub(super) fn place_player(
     spatial: &SpatialQuery,

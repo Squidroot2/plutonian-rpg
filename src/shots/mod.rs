@@ -11,7 +11,6 @@ mod creation;
 mod dialogue;
 mod documentation;
 mod inn_cellar;
-mod legacy;
 mod map;
 mod orbit;
 mod outdoor_area;
@@ -31,7 +30,7 @@ pub use runner::run;
 
 use capture::{FRAME_STEP, OutputDir, SETTLE_FRAMES, capture_to, fail};
 use catalog::ShotSuite;
-use legacy::ShotStep;
 use staging::{
-    COURTYARD_LOOK_TARGET, COURTYARD_SPOT, NEMI_APPROACH_SPOT, place_player, tent_bed_anchor,
+    COURTYARD_LOOK_TARGET, COURTYARD_SPOT, NEMI_APPROACH_SPOT, WORM_NEST_SURFACE_DISTANCE,
+    WORM_NEST_SURFACE_PITCH, place_player, tent_bed_anchor, worm_nest_surface_target,
 };

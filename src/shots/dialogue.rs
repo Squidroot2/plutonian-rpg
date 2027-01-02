@@ -5,7 +5,10 @@
 //! Conversations are opened, navigated and left through key presses,
 //! and every capture waits for the camera to finish easing.
 
-use super::{NEMI_APPROACH_SPOT, OutputDir, ShotStep, capture_to, fail, place_player};
+use super::{
+    NEMI_APPROACH_SPOT, OutputDir, capture_to, fail, place_player,
+    runner::{DriverSystems, track},
+};
 use crate::world::WorldSite;
 use crate::{
     camera::{ConversationFraming, Orbit},
@@ -102,17 +105,31 @@ const SCRIPT: [Action; 18] = [
 ];
 
 /// Progress through [`SCRIPT`].
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub(super) struct Step {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+struct Progress {
     action: usize,
     /// Frames spent on this action.
     frames: u16,
     screenshot: Option<Entity>,
 }
 
+/// The dialogue driver's own progress; `WaitPlaying` runs the first
+/// [`SCRIPT`] action once startup hands off to play.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    WaitPlaying,
+    Acting(Progress),
+}
+
+/// Installs the dialogue driver and its typed progress.
+pub(super) fn install(app: &mut App) {
+    track(app, Step::WaitPlaying);
+    app.add_systems(PreUpdate, drive.in_set(DriverSystems::PlayingInput));
+}
+
 #[derive(SystemParam)]
-pub(super) struct Drive<'w, 's> {
-    step: ResMut<'w, ShotStep>,
+struct Drive<'w, 's> {
+    step: ResMut<'w, Step>,
     out: Res<'w, OutputDir>,
     keys: ResMut<'w, ButtonInput<KeyCode>>,
     orbit: ResMut<'w, Orbit>,
@@ -152,11 +169,10 @@ pub(super) struct Drive<'w, 's> {
     exit: MessageWriter<'w, AppExit>,
 }
 
-pub(super) fn drive(mut drive: Drive, mut own_scale: Local<Option<f32>>) {
+fn drive(mut drive: Drive, mut own_scale: Local<Option<f32>>) {
     let mut step = match *drive.step {
-        ShotStep::WaitPlaying => Step::default(),
-        ShotStep::Dialogue(step) => step,
-        _ => return,
+        Step::WaitPlaying => Progress::default(),
+        Step::Acting(step) => step,
     };
     drive.keys.reset_all();
     let action = SCRIPT[step.action];
@@ -170,7 +186,7 @@ pub(super) fn drive(mut drive: Drive, mut own_scale: Local<Option<f32>>) {
             return;
         }
         Ok(true) if step.action + 1 < SCRIPT.len() => {
-            step = Step {
+            step = Progress {
                 action: step.action + 1,
                 ..default()
             };
@@ -188,14 +204,14 @@ pub(super) fn drive(mut drive: Drive, mut own_scale: Local<Option<f32>>) {
             return;
         }
     }
-    *drive.step = ShotStep::Dialogue(step);
+    *drive.step = Step::Acting(step);
 }
 
 /// Run one frame of `action`; returns whether it has finished.
 fn advance(
     drive: &mut Drive,
     action: Action,
-    step: &mut Step,
+    step: &mut Progress,
     own_scale: &mut Option<f32>,
 ) -> Result<bool, String> {
     match action {

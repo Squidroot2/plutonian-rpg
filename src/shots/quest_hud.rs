@@ -1,10 +1,14 @@
 use super::{
-    COURTYARD_LOOK_TARGET, COURTYARD_SPOT, OutputDir, SETTLE_FRAMES, ShotStep, capture_to,
-    place_player,
+    COURTYARD_LOOK_TARGET, COURTYARD_SPOT, OutputDir, SETTLE_FRAMES, WORM_NEST_SURFACE_DISTANCE,
+    WORM_NEST_SURFACE_PITCH, capture_to, fail, place_player,
+    runner::{DriverSystems, track},
+    worm_nest_surface_target,
 };
 use crate::{
     camera::Orbit,
-    experience::ExperienceNotice,
+    campaign_sites,
+    content::{Areas, ContentId},
+    experience::{DiscoveredLocations, ExperienceNotice},
     interaction::pointer_click,
     player::{Dodge, Player},
     player_menu::{MenuTab, PlayerMenu},
@@ -26,23 +30,35 @@ use bevy::{
 };
 
 const CAPTURE_FILE: &str = "tracked-quest-hud.png";
-/// Frames between seeding and capture: long enough for the camera, the
+const WORM_NEST_LOCATION: ContentId = ContentId::new("worm_nest");
+/// Frames between placement and capture: long enough for the camera, the
 /// repositioned FPS counter, and the quest HUD to settle, short enough to
-/// stay inside the experience notice window the seeding opens.
+/// stay inside whichever experience notice window is open at capture —
+/// the seeding's own, or the refreshed discovery notice's once the
+/// seeding banners have drained past the seeding window.
 const HUD_SETTLE_FRAMES: u8 = 12;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Step {
+/// Progress through the tracked quest HUD and Rest quest selection captures.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    WaitPlaying,
     Settle(u8),
+    WaitNotice,
     WaitCapture(Entity),
     SelectRest,
     SettleLog(u8),
     WaitLogCapture(Entity),
 }
 
+/// Installs the quest HUD driver and its typed progress.
+pub(super) fn install(app: &mut App) {
+    track(app, Step::WaitPlaying);
+    app.add_systems(PreUpdate, drive.in_set(DriverSystems::PlayingInput));
+}
+
 #[derive(SystemParam)]
-pub(super) struct Drive<'w, 's> {
-    step: ResMut<'w, ShotStep>,
+struct Drive<'w, 's> {
+    step: ResMut<'w, Step>,
     out: Res<'w, OutputDir>,
     orbit: ResMut<'w, Orbit>,
     journal: ResMut<'w, QuestJournal>,
@@ -56,6 +72,7 @@ pub(super) struct Drive<'w, 's> {
     selection: Res<'w, QuestSelection>,
     rows: Query<'w, 's, (Entity, &'static QuestRow)>,
     fps: ResMut<'w, FpsPosition>,
+    areas: Res<'w, Areas>,
     spatial: SpatialQuery<'w, 's>,
     player: Single<
         'w,
@@ -65,6 +82,7 @@ pub(super) struct Drive<'w, 's> {
             &'static mut Player,
             &'static mut Dodge,
             &'static mut Transform,
+            &'static DiscoveredLocations,
         ),
     >,
     captures: Query<'w, 's, (), With<Screenshot>>,
@@ -72,24 +90,53 @@ pub(super) struct Drive<'w, 's> {
     exit: MessageWriter<'w, AppExit>,
 }
 
-pub(super) fn drive(mut drive: Drive) {
+fn drive(mut drive: Drive) {
     match *drive.step {
-        ShotStep::WaitPlaying => {
+        Step::WaitPlaying => {
             seed(&mut drive);
-            *drive.step = ShotStep::QuestHud(Step::Settle(HUD_SETTLE_FRAMES));
+            *drive.step = Step::Settle(HUD_SETTLE_FRAMES);
         }
-        ShotStep::QuestHud(Step::Settle(frames)) if frames > 0 => {
-            *drive.step = ShotStep::QuestHud(Step::Settle(frames - 1));
+        Step::Settle(frames) if frames > 0 => {
+            *drive.step = Step::Settle(frames - 1);
         }
-        ShotStep::QuestHud(Step::Settle(_))
+        Step::Settle(_)
             if drive.quest_banners.is_empty() && drive.quest_banner_queue.is_empty() =>
         {
-            inspect(&drive);
-            let entity = capture_to(&mut drive.commands, &drive.out.0, CAPTURE_FILE);
-            *drive.step = ShotStep::QuestHud(Step::WaitCapture(entity));
+            if drive.notice.text.is_none() {
+                // The seeding banners outlast the notice the seeding
+                // opened. Rediscovering the Worm Nest through the
+                // ordinary discovery award reopens a notice window
+                // with no banners left to wait out. The award only
+                // fires on first discovery, so once the location is
+                // recorded a lapsed notice cannot be reopened: fail
+                // here rather than wait in `WaitNotice` for a notice
+                // that can never arrive.
+                if drive.player.4.0.contains(&WORM_NEST_LOCATION) {
+                    fail(
+                        &mut drive.exit,
+                        format_args!(
+                            "Quest HUD capture needs an XP notice, but the Worm Nest discovery refresh already fired and its notice expired"
+                        ),
+                    );
+                    return;
+                }
+                refresh_notice(&mut drive);
+                *drive.step = Step::WaitNotice;
+            } else {
+                inspect(&drive);
+                let entity = capture_to(&mut drive.commands, &drive.out.0, CAPTURE_FILE);
+                *drive.step = Step::WaitCapture(entity);
+            }
+        }
+        Step::WaitNotice => {
+            if drive.notice.text.is_none() {
+                return;
+            }
+            place_courtyard(&mut drive);
+            *drive.step = Step::Settle(HUD_SETTLE_FRAMES);
         }
         // Let the reward overlays clear before opening the journal over the courtyard.
-        ShotStep::QuestHud(Step::WaitCapture(entity))
+        Step::WaitCapture(entity)
             if !drive.captures.contains(entity)
                 && drive.notice.text.is_none()
                 && drive.banners.is_empty()
@@ -97,15 +144,15 @@ pub(super) fn drive(mut drive: Drive) {
                 && drive.quest_banner_queue.is_empty() =>
         {
             drive.keys.press(KeyCode::KeyL);
-            *drive.step = ShotStep::QuestHud(Step::SelectRest);
+            *drive.step = Step::SelectRest;
         }
-        ShotStep::QuestHud(Step::SelectRest) => {
+        Step::SelectRest => {
             drive.keys.release(KeyCode::KeyL);
             if !drive.menu.is_on(MenuTab::Quest) {
                 return;
             }
             if drive.selection.selected() == Some(REST_BEFORE_THE_RELAY) {
-                *drive.step = ShotStep::QuestHud(Step::SettleLog(SETTLE_FRAMES));
+                *drive.step = Step::SettleLog(SETTLE_FRAMES);
             } else if let Some((row, _)) = drive
                 .rows
                 .iter()
@@ -114,14 +161,14 @@ pub(super) fn drive(mut drive: Drive) {
                 drive.commands.trigger(pointer_click(row));
             }
         }
-        ShotStep::QuestHud(Step::SettleLog(frames)) if frames > 0 => {
-            *drive.step = ShotStep::QuestHud(Step::SettleLog(frames - 1));
+        Step::SettleLog(frames) if frames > 0 => {
+            *drive.step = Step::SettleLog(frames - 1);
         }
-        ShotStep::QuestHud(Step::SettleLog(0)) => {
+        Step::SettleLog(0) => {
             let entity = capture_to(&mut drive.commands, &drive.out.0, "nivalis-rest.png");
-            *drive.step = ShotStep::QuestHud(Step::WaitLogCapture(entity));
+            *drive.step = Step::WaitLogCapture(entity);
         }
-        ShotStep::QuestHud(Step::WaitLogCapture(entity)) if !drive.captures.contains(entity) => {
+        Step::WaitLogCapture(entity) if !drive.captures.contains(entity) => {
             println!("QUEST HUD CAPTURE PASS");
             drive.exit.write(AppExit::Success);
         }
@@ -129,14 +176,10 @@ pub(super) fn drive(mut drive: Drive) {
     }
 }
 
-/// Seed three tracked quests through the ordinary journal actions: the
-/// Worm Nest track joins The Last Light, then completing The Last Light
-/// awards its XP (opening the experience notice) and auto-tracks Old
-/// Relay and Rest Before the Relay, leaving three tracked pairs. The FPS
-/// counter moves top-right so the capture covers its readable corner too.
-fn seed(drive: &mut Drive) {
+/// Stand the player in the Nivalis courtyard, framing the beacon.
+fn place_courtyard(drive: &mut Drive) {
     let filter = SpatialQueryFilter::from_excluded_entities([drive.player.0]);
-    let (_, player, dodge, transform) = &mut *drive.player;
+    let (_, player, dodge, transform, _) = &mut *drive.player;
     place_player(
         &drive.spatial,
         &filter,
@@ -150,9 +193,40 @@ fn seed(drive: &mut Drive) {
         0.14,
         5.5,
     );
+}
+
+/// Stand the player on the Worm Nest surface ledge, inside the
+/// location's discovery radius. The journal already synced this
+/// discovery in [`seed`], so the production discovery award opens
+/// a notice without starting another quest banner.
+fn refresh_notice(drive: &mut Drive) {
+    let filter = SpatialQueryFilter::from_excluded_entities([drive.player.0]);
+    let (_, player, dodge, transform, _) = &mut *drive.player;
+    place_player(
+        &drive.spatial,
+        &filter,
+        player,
+        dodge,
+        transform,
+        &mut drive.orbit,
+        AreaId::NivalisBasin,
+        campaign_sites::worm_nest_return_probe(&drive.areas),
+        worm_nest_surface_target(&drive.areas),
+        WORM_NEST_SURFACE_PITCH,
+        WORM_NEST_SURFACE_DISTANCE,
+    );
+}
+
+/// Seed three tracked quests through the ordinary journal actions: the
+/// Worm Nest track joins The Last Light, then completing The Last Light
+/// awards its XP (opening the experience notice) and auto-tracks Old
+/// Relay and Rest Before the Relay, leaving three tracked pairs. The FPS
+/// counter moves top-right so the capture covers its readable corner too.
+fn seed(drive: &mut Drive) {
+    place_courtyard(drive);
     *drive.fps = FpsPosition::TopRight;
     let journal = drive.journal.bypass_change_detection();
-    journal.sync_discovered_locations([crate::content::ContentId::new("worm_nest")]);
+    journal.sync_discovered_locations([WORM_NEST_LOCATION]);
     journal
         .record_declared_fact(&drive.facts, crate::quest::TALKED_TO_NEMI)
         .expect("shipped fact");
@@ -170,6 +244,6 @@ fn inspect(drive: &Drive) {
     );
     assert!(
         drive.notice.text.is_some(),
-        "the seeded Last Light completion must leave an XP notice for the capture"
+        "the capture must show an XP notice alongside the tracked quests"
     );
 }

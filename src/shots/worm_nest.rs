@@ -1,6 +1,8 @@
 use super::{
-    OutputDir, SETTLE_FRAMES, capture_to, place_player,
+    OutputDir, SETTLE_FRAMES, WORM_NEST_SURFACE_DISTANCE, WORM_NEST_SURFACE_PITCH, capture_to,
+    place_player,
     runner::{DriverSystems, track},
+    worm_nest_surface_target,
 };
 use crate::{
     camera::Orbit,
@@ -24,18 +26,15 @@ use bevy::{
     app::AppExit, ecs::system::SystemParam, prelude::*, render::view::screenshot::Screenshot,
 };
 
-/// Height of the surface aim point above the Basin burrow mouth anchor.
-const SURFACE_AIM_HEIGHT_M: f32 = 0.6;
-
 fn shots(areas: &Areas) -> [(&'static str, AreaId, Vec3, Vec3, f32, f32); 5] {
     [
         (
             "worm-nest-surface-entrance.png",
             AreaId::NivalisBasin,
             campaign_sites::worm_nest_return_probe(areas),
-            campaign_sites::worm_nest_entrance(areas) + Vec3::Y * SURFACE_AIM_HEIGHT_M,
-            0.28,
-            4.6,
+            worm_nest_surface_target(areas),
+            WORM_NEST_SURFACE_PITCH,
+            WORM_NEST_SURFACE_DISTANCE,
         ),
         (
             "worm-nest-vestibule.png",
