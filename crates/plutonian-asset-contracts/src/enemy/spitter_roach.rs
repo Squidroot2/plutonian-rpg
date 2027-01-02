@@ -39,11 +39,9 @@ use glam::Vec3;
 ///     `Y = -0.33 m` (within `1 cm` of `-GROUND_OFFSET`).
 pub const MODEL: EnemyModel = EnemyModel {
     path: "models/spitter_roach.glb",
-    clips: [
-        EnemyClip::new("SpitterIdle", 2.0),
-        EnemyClip::new("SpitterSpit", 0.9),
-        EnemyClip::new("SpitterDeath", 0.8),
-    ],
+    idle: EnemyClip::new("SpitterIdle", 2.0),
+    attack: Some(EnemyClip::new("SpitterSpit", 0.9)),
+    death: EnemyClip::new("SpitterDeath", 0.8),
     visual_offset: Vec3::ZERO,
     locomotion: Some(EnemyClip::new("SpitterCrawl", 0.6)),
     extra_clips: &[EnemyClip::new(RECOVERY_CLIP, RECOVERY_DURATION_S)],

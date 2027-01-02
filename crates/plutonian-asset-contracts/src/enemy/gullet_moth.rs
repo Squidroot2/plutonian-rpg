@@ -16,11 +16,9 @@ use glam::Vec3;
 ///   while runtime death fades `Warm throat` toward `Mouth cavity` (matching `src/worm.rs`).
 pub const MODEL: EnemyModel = EnemyModel {
     path: "models/gullet_moth.glb",
-    clips: [
-        EnemyClip::new("MothIdle", 1.6),
-        EnemyClip::new("MothAttack", 1.5),
-        EnemyClip::new("MothDeath", 0.9),
-    ],
+    idle: EnemyClip::new("MothIdle", 1.6),
+    attack: Some(EnemyClip::new("MothAttack", 1.5)),
+    death: EnemyClip::new("MothDeath", 0.9),
     visual_offset: Vec3::ZERO,
     locomotion: Some(EnemyClip::new("MothFlight", 0.8)),
     extra_clips: &[],

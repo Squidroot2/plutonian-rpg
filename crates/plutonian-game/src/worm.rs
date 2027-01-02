@@ -347,7 +347,9 @@ mod tests {
         let mut graphs = Assets::<AnimationGraph>::default();
         let animations = EnemyAnimations {
             graph: graphs.add(graph),
-            nodes: [death; 3],
+            idle: death,
+            attack: Some(death),
+            death,
             locomotion: None,
             extra: Vec::new(),
         };

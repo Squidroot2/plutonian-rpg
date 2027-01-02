@@ -3,6 +3,7 @@
 pub mod broodmother;
 pub mod centiworm;
 pub mod charger_roach;
+pub mod frost_puff;
 pub mod gullet_moth;
 pub mod hushcap;
 mod model;

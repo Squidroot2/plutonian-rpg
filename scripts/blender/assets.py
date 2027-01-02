@@ -31,6 +31,7 @@ import facets
 import firmament
 import fists
 import frontier_materials
+import frost_puff
 import growths
 import gullet_moth
 import ilos_lantern
@@ -3464,6 +3465,12 @@ def build_sawjaw():
     save_export('sawjaw')
 
 
+def build_frost_puff():
+    reset()
+    frost_puff.build()
+    save_export('frost_puff')
+
+
 def build_charger_roach():
     reset()
     roach_variants.build_charger_roach()
@@ -3623,6 +3630,14 @@ ASSET_REGISTRY = (
         export_selector=True,
         export_order=30,
         rebuild_order=24,
+    ),
+    AssetEntry(
+        '--frost-puff',
+        ('frost_puff',),
+        build_frost_puff,
+        export_selector=True,
+        export_order=38,
+        rebuild_order=32,
     ),
     AssetEntry(
         '--charger-roach',

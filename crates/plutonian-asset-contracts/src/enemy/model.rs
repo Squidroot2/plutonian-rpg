@@ -1,5 +1,6 @@
 use super::{
-    broodmother, centiworm, charger_roach, gullet_moth, hushcap, roach, sawjaw, spitter_roach, worm,
+    broodmother, centiworm, charger_roach, frost_puff, gullet_moth, hushcap, roach, sawjaw,
+    spitter_roach, worm,
 };
 use glam::Vec3;
 
@@ -14,6 +15,7 @@ pub const ENEMY_MODELS: &[EnemyModel] = &[
     hushcap::MODEL,
     gullet_moth::MODEL,
     sawjaw::MODEL,
+    frost_puff::MODEL,
 ];
 
 #[derive(Clone, Copy)]
@@ -31,10 +33,23 @@ impl EnemyClip {
 
 pub struct EnemyModel {
     pub path: &'static str,
-    /// Idle, attack, and death, in that order.
-    pub clips: [EnemyClip; 3],
+    pub idle: EnemyClip,
+    /// Attack clip for hostile archetypes; `None` for non-hostile wildlife.
+    pub attack: Option<EnemyClip>,
+    pub death: EnemyClip,
     pub locomotion: Option<EnemyClip>,
-    /// Additional named clips beyond idle/attack/death/locomotion (e.g. `SawjawRelease`).
+    /// Additional named clips beyond idle/attack/death/locomotion (e.g. `SawjawRelease`, `FrostPuffStartle`).
     pub extra_clips: &'static [EnemyClip],
     pub visual_offset: Vec3,
+}
+
+impl EnemyModel {
+    /// Every authored clip declared by this model contract.
+    pub fn all_clips(&self) -> impl Iterator<Item = EnemyClip> + Clone {
+        std::iter::once(self.idle)
+            .chain(self.attack)
+            .chain(std::iter::once(self.death))
+            .chain(self.locomotion)
+            .chain(self.extra_clips.iter().copied())
+    }
 }

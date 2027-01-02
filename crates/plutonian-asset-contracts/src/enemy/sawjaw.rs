@@ -29,11 +29,9 @@ use glam::Vec3;
 ///     vertex `-0.350 m`, wings `-0.139 m`, so the corpse settles cleanly with no clipping).
 pub const MODEL: EnemyModel = EnemyModel {
     path: "models/sawjaw.glb",
-    clips: [
-        EnemyClip::new("SawjawRoost", 1.6),
-        EnemyClip::new("SawjawAttack", 1.4),
-        EnemyClip::new("SawjawDeath", 0.9),
-    ],
+    idle: EnemyClip::new("SawjawRoost", 1.6),
+    attack: Some(EnemyClip::new("SawjawAttack", 1.4)),
+    death: EnemyClip::new("SawjawDeath", 0.9),
     visual_offset: Vec3::ZERO,
     locomotion: Some(EnemyClip::new("SawjawFlight", 0.8)),
     extra_clips: &[EnemyClip::new(RELEASE_CLIP, RELEASE_DURATION_S)],

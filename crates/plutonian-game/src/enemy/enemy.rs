@@ -64,7 +64,9 @@ pub struct EnemyVisual {
 #[derive(Component, Clone)]
 pub struct EnemyAnimations {
     pub(crate) graph: Handle<AnimationGraph>,
-    pub(crate) nodes: [AnimationNodeIndex; 3],
+    pub(crate) idle: AnimationNodeIndex,
+    pub(crate) attack: Option<AnimationNodeIndex>,
+    pub(crate) death: AnimationNodeIndex,
     pub(crate) locomotion: Option<AnimationNodeIndex>,
     pub(crate) extra: Vec<(&'static str, AnimationNodeIndex)>,
 }
@@ -72,14 +74,14 @@ pub struct EnemyAnimations {
 impl EnemyAnimations {
     pub fn clip_node(&self, pose: EnemyPose) -> AnimationNodeIndex {
         match pose {
-            EnemyPose::Idle => self.nodes[0],
-            EnemyPose::Moving => self.locomotion.unwrap_or(self.nodes[0]),
-            EnemyPose::Attacking => self.nodes[1],
+            EnemyPose::Idle => self.idle,
+            EnemyPose::Moving => self.locomotion.unwrap_or(self.idle),
+            EnemyPose::Attacking => self.attack.unwrap_or(self.idle),
             EnemyPose::Extra(name) => self
                 .extra
                 .iter()
                 .find_map(|&(clip_name, node)| (clip_name == name).then_some(node))
-                .unwrap_or(self.nodes[0]),
+                .unwrap_or(self.idle),
         }
     }
 }
@@ -1419,7 +1421,7 @@ fn bind_animation(
             players.push(child);
             let mut transitions = AnimationTransitions::new();
             transitions
-                .play(&mut animation, library.nodes[0], Duration::ZERO)
+                .play(&mut animation, library.idle, Duration::ZERO)
                 .repeat();
             commands.entity(child).insert((
                 AnimationGraphHandle(library.graph.clone()),
@@ -1433,7 +1435,7 @@ fn bind_animation(
     }
     commands.entity(parent.parent()).insert(DeathAnimation {
         players,
-        clip: library.nodes[2],
+        clip: library.death,
     });
 }
 
