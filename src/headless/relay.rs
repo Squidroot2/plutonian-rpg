@@ -7,8 +7,7 @@ use crate::{
     content::ContentId,
     dialogue::{Dialogue, DialogueCatalog, NoticeId},
     dungeon::{
-        ArchiveGate, DungeonProgress, DungeonTarget, GATE_LOCAL, HATCH, SERVICE_GATE_LOCAL,
-        ServiceGate,
+        ArchiveGate, DungeonProgress, DungeonTarget, GATE_LOCAL, SERVICE_GATE_LOCAL, ServiceGate,
     },
     experience::{Experience, ExperienceNotice, ExperienceReward, test_support::earned},
     headless_harness::{
@@ -42,7 +41,8 @@ const HUSHCAP: EncounterId = EncounterId::Added(ContentId::new("relay_archive_hu
 #[test]
 pub(super) fn old_relay_hatch_gate_and_log_follow_quest_progression() {
     let mut app = playing_game();
-    place_player(&mut app, HATCH + Vec3::new(0.0, 0.1, 1.35));
+    let hatch = crate::campaign_sites::relay_hatch_mouth(app.world().resource());
+    place_player(&mut app, hatch + Vec3::new(0.0, 0.1, 1.35));
     super::assert_portal_prompt(&mut app, AreaId::NivalisBasin, "hatch", true);
     tap_key(&mut app, KeyCode::KeyE, "e");
     assert_eq!(
@@ -183,7 +183,8 @@ pub(super) fn old_relay_hatch_gate_and_log_follow_quest_progression() {
 fn relay_entry_effect_waits_for_a_clear_landing_and_survives_retry() {
     let mut app = playing_game();
     super::power_relay(app.world_mut());
-    place_player(&mut app, HATCH + Vec3::new(0.0, 0.1, 1.35));
+    let hatch = crate::campaign_sites::relay_hatch_mouth(app.world().resource());
+    place_player(&mut app, hatch + Vec3::new(0.0, 0.1, 1.35));
     assert!(
         !app.world()
             .resource::<QuestJournal>()
@@ -223,7 +224,7 @@ fn relay_entry_effect_waits_for_a_clear_landing_and_survives_retry() {
         !world.resource::<Dialogue>().is_open()
     });
 
-    place_player(&mut app, HATCH + Vec3::new(0.0, 0.1, 1.35));
+    place_player(&mut app, hatch + Vec3::new(0.0, 0.1, 1.35));
     tap_key(&mut app, KeyCode::KeyE, "e");
     super::wait_for_transfer(&mut app, AreaId::OldRelay);
     assert!(
@@ -237,7 +238,8 @@ fn relay_entry_effect_waits_for_a_clear_landing_and_survives_retry() {
 #[test]
 fn qualified_player_can_inspect_the_shipped_hatch_markings_before_the_sealed_route() {
     let mut app = playing_game();
-    place_player(&mut app, HATCH + Vec3::new(0.0, 0.1, 1.35));
+    let hatch_pos = crate::campaign_sites::relay_hatch_mouth(app.world().resource());
+    place_player(&mut app, hatch_pos + Vec3::new(0.0, 0.1, 1.35));
     let hatch = super::portal_entity(app.world_mut(), AreaId::NivalisBasin, "hatch");
     let site = *app
         .world()

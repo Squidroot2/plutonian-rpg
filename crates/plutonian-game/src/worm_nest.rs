@@ -15,17 +15,12 @@ pub const LOCATION_ID: LocationId = LocationId::new("worm_nest");
 pub const PLAYER_EYE_HEIGHT_M: f32 = 1.55;
 
 const INTERIOR_LANDING_PROBE_HEIGHT: f32 = 2.6;
-const SURFACE_RETURN_PROBE_HEIGHT: f32 = 3.0;
 const PLAYER_EYE_OFFSET_Y: f32 = PLAYER_EYE_HEIGHT_M - PLAYER_GROUND_OFFSET;
 const BROODMOTHER_SIGHT_RANGE_M: f32 = 26.0;
 
 /// Solid collider name of the surface descent burrow in `outpost.glb` / `outpost_collision.glb`.
 #[cfg(any(test, feature = "test-support"))]
 pub const DESCENT_BURROW_NAME: &str = "Worm nest solid descent burrow";
-/// Nivalis Basin ice-burrow center in the hidden western Worm Nest cove (Bevy world X/Z).
-pub const SURFACE_ENTRANCE: Vec3 = Vec3::new(-125.5, 0.0, -81.5);
-/// Stable surface approach and return-ledge position directly east of the descent burrow.
-pub const SURFACE_RETURN_LEDGE: Vec3 = Vec3::new(-123.2, 0.0, -81.5);
 
 /// Interior player landing position in the entry vestibule (Area-local metres).
 pub const INTERIOR_LANDING_LOCAL: Vec3 = Vec3::new(0.0, 0.0, -3.5);
@@ -66,11 +61,6 @@ pub fn interior_landing_probe(areas: &Areas) -> Vec3 {
         AreaId::WormNest,
         INTERIOR_LANDING_LOCAL + Vec3::Y * INTERIOR_LANDING_PROBE_HEIGHT,
     )
-}
-
-/// Probe origin above the stable surface return ledge east of the descent burrow.
-pub fn surface_return_probe() -> Vec3 {
-    SURFACE_RETURN_LEDGE + Vec3::Y * SURFACE_RETURN_PROBE_HEIGHT
 }
 
 pub struct WormNestPlugin;

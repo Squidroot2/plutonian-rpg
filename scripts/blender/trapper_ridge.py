@@ -891,7 +891,7 @@ def build():
     return solids()
 
 
-# Matches PASS_MOUTH in crates/plutonian-game/src/trapper_ridge.rs.
+# Matches the `trapper_pass_entrance` mouth anchor in data/areas/catalog.area.ron.
 SURFACE_PASS = (-64.4, -1.46, 481.0)
 
 

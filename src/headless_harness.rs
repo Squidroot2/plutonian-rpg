@@ -293,7 +293,7 @@ pub(crate) fn worm_nest_return_floor(app: &mut App) -> Vec3 {
     walkable_floor_below(app, probe, "worm nest return")
 }
 
-fn walkable_floor_below(app: &mut App, probe: Vec3, site: &'static str) -> Vec3 {
+pub(crate) fn walkable_floor_below(app: &mut App, probe: Vec3, site: &'static str) -> Vec3 {
     use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
     use bevy::ecs::system::RunSystemOnce;
 
@@ -301,8 +301,17 @@ fn walkable_floor_below(app: &mut App, probe: Vec3, site: &'static str) -> Vec3 
 
     app.world_mut()
         .run_system_once(
-            move |spatial: SpatialQuery, player: Single<Entity, With<Player>>| {
-                let filter = SpatialQueryFilter::from_excluded_entities([*player]);
+            move |spatial: SpatialQuery,
+                  actors: Query<
+                Entity,
+                Or<(
+                    With<crate::combat::Health>,
+                    With<crate::enemy::Enemy>,
+                    With<Player>,
+                    With<crate::nemi::Nemi>,
+                )>,
+            >| {
+                let filter = SpatialQueryFilter::from_excluded_entities(actors.iter());
                 plutonian_game::terrain::walkable_height(
                     &spatial,
                     &filter,

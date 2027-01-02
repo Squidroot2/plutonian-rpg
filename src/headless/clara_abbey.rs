@@ -12,9 +12,7 @@ use crate::{
     attributes::{AttributeId, AttributeRanks},
     camera::Orbit,
     clan::HUNTING_CAMP_GROUP,
-    clara_abbey::{
-        CAMP_LOCAL, HALL_LOCAL, PASS_EXIT_LOCAL, PASS_LANDING_LOCAL, PASS_MOUTH, PASS_RETURN,
-    },
+    clara_abbey::{CAMP_LOCAL, HALL_LOCAL, PASS_EXIT_LOCAL, PASS_LANDING_LOCAL},
     combat::Uumma,
     content::{BackgroundId, ContentId, ItemKind, NpcId, Powers, ROBE_WEAVE_MATERIAL},
     dialogue::{Dialogue, DialogueCatalog, NoticeId},
@@ -42,7 +40,7 @@ const CLARA_ABBEY_BED: ContentId = ContentId::new("clara_abbey_bed");
 pub(super) const CLARA: Pass = Pass {
     area: AreaId::ClaraAbbey,
     entrance: "clara_pass_entrance",
-    entrance_stand: Vec3::new(PASS_MOUTH.x, PASS_MOUTH.y, PASS_MOUTH.z - 1.2),
+    entrance_stand_offset: Vec3::new(0.0, 0.0, -1.2),
     arrival_local: PASS_LANDING_LOCAL,
     arrival_yaw: std::f32::consts::PI,
     exit: "clara_pass_exit",
@@ -51,7 +49,6 @@ pub(super) const CLARA: Pass = Pass {
         PASS_EXIT_LOCAL.y,
         PASS_EXIT_LOCAL.z + 1.2,
     ),
-    home: PASS_RETURN,
     home_yaw: 0.0,
     obstructed: NoticeId::ClaraPassObstructed,
     bed: CLARA_ABBEY_BED,

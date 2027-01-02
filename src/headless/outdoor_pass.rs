@@ -28,15 +28,14 @@ use bevy::input::ButtonState;
 pub(super) struct Pass {
     pub(super) area: AreaId,
     pub(super) entrance: &'static str,
-    /// Where to stand to take the entrance.
-    pub(super) entrance_stand: Vec3,
+    /// Offset from the Nivalis Basin entrance mouth anchor to stand at.
+    pub(super) entrance_stand_offset: Vec3,
     /// Player landing in the destination Area's local frame.
     pub(super) arrival_local: Vec3,
     pub(super) arrival_yaw: f32,
     pub(super) exit: &'static str,
     /// Where to stand at the destination Area's return mouth, in its local frame.
     pub(super) exit_stand_local: Vec3,
-    pub(super) home: Vec3,
     pub(super) home_yaw: f32,
     pub(super) obstructed: NoticeId,
     pub(super) bed: ContentId,
@@ -44,8 +43,21 @@ pub(super) struct Pass {
 
 impl Pass {
     pub(super) fn enter(&self, app: &mut App) {
-        take_pass(app, self.entrance_stand, self.entrance);
+        let stand = self.entrance_stand(app.world());
+        take_pass(app, stand, self.entrance);
         wait_for_transfer(app, self.area);
+    }
+
+    fn entrance_stand(&self, world: &World) -> Vec3 {
+        let areas = world.resource::<crate::content::Areas>();
+        crate::campaign_sites::basin_mouth(areas, self.entrance) + self.entrance_stand_offset
+    }
+
+    /// Ground the reverse route's `landing_world` while Nivalis Basin is resident.
+    fn home(&self, app: &mut App) -> Vec3 {
+        let probe =
+            crate::campaign_sites::return_probe(app.world().resource(), self.area, self.exit);
+        crate::headless_harness::walkable_floor_below(app, probe, self.exit)
     }
 
     /// Take the way back without waiting for Nivalis Basin.
@@ -101,13 +113,14 @@ impl Pass {
     pub(super) fn assert_crossings_and_rollback(&self) {
         let mut app = playing_game();
         assert_instance_sky_and_lights(app.world_mut(), AreaId::NivalisBasin, "startup");
+        let home = self.home(&mut app);
         for visit in 0..2 {
             self.enter(&mut app);
             let arrival = self.arrival(app.world());
             assert_landed(&app, self.area, arrival, self.arrival_yaw);
             assert_instance_sky_and_lights(app.world_mut(), self.area, &format!("enter {visit}"));
             self.leave(&mut app);
-            assert_landed(&app, AreaId::NivalisBasin, self.home, self.home_yaw);
+            assert_landed(&app, AreaId::NivalisBasin, home, self.home_yaw);
             assert_instance_sky_and_lights(
                 app.world_mut(),
                 AreaId::NivalisBasin,
@@ -116,7 +129,8 @@ impl Pass {
         }
 
         // Outward: the destination is torn down and Nivalis Basin comes back.
-        take_pass(&mut app, self.entrance_stand, self.entrance);
+        let stand = self.entrance_stand(app.world());
+        take_pass(&mut app, stand, self.entrance);
         let arrival = self.arrival(app.world());
         self.assert_rolls_back(&mut app, self.area, arrival, AreaId::NivalisBasin);
         assert_instance_sky_and_lights(
@@ -128,7 +142,7 @@ impl Pass {
         // Homeward: the same, from the far side.
         self.enter(&mut app);
         self.start_leaving(&mut app);
-        self.assert_rolls_back(&mut app, AreaId::NivalisBasin, self.home, self.area);
+        self.assert_rolls_back(&mut app, AreaId::NivalisBasin, home, self.area);
         assert_instance_sky_and_lights(app.world_mut(), self.area, "after homeward rollback");
 
         // A fall returns to where the player entered this Area, not across
@@ -511,6 +525,7 @@ fn assert_shifted_pass(fixture: ShiftFixture, shift: Vec3) {
         .sheet_borders(AreaId::NivalisBasin)
         .collect::<Vec<_>>();
     let other_borders = areas.sheet_borders(other_area).collect::<Vec<_>>();
+    let home = pass.home(&mut app);
     pass.enter(&mut app);
     let original_arrival = pass.arrival(app.world());
     assert_landed(&app, pass.area, original_arrival, pass.arrival_yaw);
@@ -519,7 +534,7 @@ fn assert_shifted_pass(fixture: ShiftFixture, shift: Vec3) {
     let baseline_region = region_at_site(app.world(), pass.area, original_arrival);
     discover_settlement(&mut app, fixture.settlement);
     pass.leave(&mut app);
-    assert_landed(&app, AreaId::NivalisBasin, pass.home, pass.home_yaw);
+    assert_landed(&app, AreaId::NivalisBasin, home, pass.home_yaw);
 
     let mut shifted_areas = areas;
     crate::content::shift_area_origin(&mut shifted_areas, pass.area, shift);
@@ -568,7 +583,7 @@ fn assert_shifted_pass(fixture: ShiftFixture, shift: Vec3) {
     reload(&mut app);
     pass.assert_beside_bed(&app);
     pass.leave(&mut app);
-    assert_landed(&app, AreaId::NivalisBasin, pass.home, pass.home_yaw);
+    assert_landed(&app, AreaId::NivalisBasin, home, pass.home_yaw);
     assert_eq!(
         portal_position(app.world_mut(), pass.entrance),
         entrance_position,

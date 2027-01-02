@@ -81,12 +81,6 @@ fn assert_anchors_and_recovery_bounds(
     let origin = crate::content::world_point(&areas, AreaId::InnCellar, Vec3::ZERO);
     let (player, capsule) = *player;
     let filter = SpatialQueryFilter::from_excluded_entities([player]);
-    let exit_world = origin + HATCH_EXIT_LOCAL;
-    let hatch = crate::crossing::inn_cellar_hatch_anchor(&areas);
-    assert!(
-        (exit_world.xz() - hatch.xz()).length() < GROUND_TOLERANCE_M,
-        "cellar hatch exit {exit_world} must align horizontally beneath the Basin hatch {hatch}"
-    );
     let anchors = [
         (
             "hatch landing",
