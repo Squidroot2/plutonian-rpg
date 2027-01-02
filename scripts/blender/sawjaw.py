@@ -5,32 +5,22 @@ import math
 import bmesh
 import bpy
 from asset_helpers import cone, finish, ico, material
+from creature_helpers import (
+    assert_loop_seam,
+    key_pose,
+    lerp,
+    new_action,
+    reset_pose,
+    scene_bounds,
+    skin,
+    skin_weighted,
+    smoothstep,
+)
 from mathutils import Matrix, Vector
 
 # Published geometry & anchor constants (Blender Z-up, -Y forward; glTF/Bevy Y-up, +Z forward).
 ROOST_FOOT_ANCHOR_Z = 0.74
 DEATH_GROUND_OFFSET = 0.36
-
-
-def _skin(obj, rig, bone):
-    group = obj.vertex_groups.new(name=bone)
-    group.add(list(range(len(obj.data.vertices))), 1.0, 'REPLACE')
-    obj.modifiers.new('Sawjaw skeleton', 'ARMATURE').object = rig
-    obj.parent = rig
-
-
-def _skin_weighted(obj, rig, vertex_weights):
-    """Assign per-vertex bone weights: list of dicts {bone_name: weight}."""
-    groups = {}
-    for v_idx, weights in enumerate(vertex_weights):
-        for bone_name, weight in weights.items():
-            if weight <= 0.0:
-                continue
-            if bone_name not in groups:
-                groups[bone_name] = obj.vertex_groups.new(name=bone_name)
-            groups[bone_name].add([v_idx], weight, 'REPLACE')
-    obj.modifiers.new('Sawjaw skeleton', 'ARMATURE').object = rig
-    obj.parent = rig
 
 
 def _spar(name, start, end, radius_start, radius_end, mat, vertices=6):
@@ -65,35 +55,6 @@ def _faceted_plate(name, vertices, faces, mat):
     obj = bpy.data.objects.new(name, mesh_data)
     bpy.context.collection.objects.link(obj)
     return obj
-
-
-def _key_pose(bone, offset, rotation, frame):
-    """Key a world-space offset and rotation matrix onto a pose bone."""
-    rest = bone.bone.matrix_local.to_3x3()
-    bone.location = rest.inverted() @ offset
-    bone.rotation_mode = 'XYZ'
-    bone.rotation_euler = (rest.inverted() @ rotation @ rest).to_euler('XYZ')
-    bone.keyframe_insert('location', frame=frame, group=bone.name)
-    bone.keyframe_insert('rotation_euler', frame=frame, group=bone.name)
-
-
-def _new_action(rig, name):
-    previous = bpy.data.actions.get(name)
-    if previous is not None:
-        bpy.data.actions.remove(previous)
-    action = bpy.data.actions.new(name)
-    action.use_fake_user = True
-    rig.animation_data.action = action
-    return action
-
-
-def _smoothstep(t):
-    u = max(0.0, min(1.0, t))
-    return u * u * (3.0 - 2.0 * u)
-
-
-def _lerp(a, b, t):
-    return a + (b - a) * t
 
 
 def _build_rig():
@@ -162,7 +123,7 @@ def _build_carapace_and_belly(rig, mats):
     shell, ridge, dark, belly, belly_seam, _, _, _, _ = mats
 
     # Core thorax body mass (flattened beetle torso).
-    _skin(ico('Thorax core', (0.0, 0.02, -0.01), (0.28, 0.30, 0.19), dark, 2), rig, 'Thorax')
+    skin(ico('Thorax core', (0.0, 0.02, -0.01), (0.28, 0.30, 0.19), dark, 2), rig, 'Thorax')
 
     # Paired arched emerald elytra (left & right carapace shells split by a crisp center seam).
     for side, suffix in ((-1, 'R'), (1, 'L')):
@@ -174,7 +135,7 @@ def _build_carapace_and_belly(rig, mats):
             2,
         )
         elytron.rotation_euler = (-0.12, side * 0.28, side * -0.08)
-        _skin(elytron, rig, 'Thorax')
+        skin(elytron, rig, 'Thorax')
 
         # Brighter emerald dorsal crest facet along the upper elytron edge.
         crest = ico(
@@ -185,7 +146,7 @@ def _build_carapace_and_belly(rig, mats):
             1,
         )
         crest.rotation_euler = (-0.10, side * 0.20, side * -0.05)
-        _skin(crest, rig, 'Thorax')
+        skin(crest, rig, 'Thorax')
 
         # Layered angular shoulder armor plate (matches concept's faceted flank plates).
         shoulder_plate = ico(
@@ -196,7 +157,7 @@ def _build_carapace_and_belly(rig, mats):
             1,
         )
         shoulder_plate.rotation_euler = (0.14, side * 0.42, side * -0.22)
-        _skin(shoulder_plate, rig, 'Thorax')
+        skin(shoulder_plate, rig, 'Thorax')
 
         # Lower lateral carapace skirt plate.
         flank_plate = ico(
@@ -207,12 +168,12 @@ def _build_carapace_and_belly(rig, mats):
             1,
         )
         flank_plate.rotation_euler = (-0.18, side * 0.35, side * -0.14)
-        _skin(flank_plate, rig, 'Thorax')
+        skin(flank_plate, rig, 'Thorax')
 
     # Broad pronotum shield bridging thorax to head.
     pronotum = ico('Pronotum shield', (0.0, -0.17, 0.11), (0.25, 0.16, 0.11), ridge, 2)
     pronotum.rotation_euler = (0.24, 0.0, 0.0)
-    _skin(pronotum, rig, 'Thorax')
+    skin(pronotum, rig, 'Thorax')
 
     # Segmented abdomen with overlapping dorsal plates and chevron olive-bronze belly sternites.
     abdomen_segments = [
@@ -227,7 +188,7 @@ def _build_carapace_and_belly(rig, mats):
             f'Abdomen dorsal {idx + 1}', (0.0, y, z + h * 0.35), (w, length, h * 0.65), shell, 1
         )
         top_plate.rotation_euler = (-0.22, 0.0, 0.0)
-        _skin(top_plate, rig, 'Abdomen')
+        skin(top_plate, rig, 'Abdomen')
 
         # Segmented olive-bronze belly sternite plate (prominent in both flying and hanging poses).
         sternite = ico(
@@ -238,7 +199,7 @@ def _build_carapace_and_belly(rig, mats):
             1,
         )
         sternite.rotation_euler = (0.18, 0.0, 0.0)
-        _skin(sternite, rig, 'Abdomen')
+        skin(sternite, rig, 'Abdomen')
 
         # Dark seam collar between segments for crisp segmented reading.
         seam = ico(
@@ -248,7 +209,7 @@ def _build_carapace_and_belly(rig, mats):
             belly_seam,
             1,
         )
-        _skin(seam, rig, 'Abdomen')
+        skin(seam, rig, 'Abdomen')
 
     # Chest sternite plates under Thorax so the segmented belly runs continuously up to the head.
     for idx, (y, z, w, length, h) in enumerate(
@@ -258,7 +219,7 @@ def _build_carapace_and_belly(rig, mats):
         ]
     ):
         chest_plate = ico(f'Chest sternite {idx + 1}', (0.0, y, z), (w, length, h), belly, 1)
-        _skin(chest_plate, rig, 'Thorax')
+        skin(chest_plate, rig, 'Thorax')
         chest_seam = ico(
             f'Chest seam {idx + 1}',
             (0.0, y + 0.07, z + 0.01),
@@ -266,22 +227,22 @@ def _build_carapace_and_belly(rig, mats):
             belly_seam,
             1,
         )
-        _skin(chest_seam, rig, 'Thorax')
+        skin(chest_seam, rig, 'Thorax')
 
 
 def _build_head_and_jaws(rig, mats):
     shell, ridge, dark, _, _, _, eye, mandible, mandible_base = mats
 
     # Head capsule + angular emerald brow wedge overhanging the compound eyes.
-    _skin(ico('Head core', (0.0, -0.32, -0.02), (0.19, 0.14, 0.12), dark, 2), rig, 'Head')
+    skin(ico('Head core', (0.0, -0.32, -0.02), (0.19, 0.14, 0.12), dark, 2), rig, 'Head')
     brow = ico('Head brow plate', (0.0, -0.34, 0.06), (0.21, 0.17, 0.075), ridge, 1)
     brow.rotation_euler = (0.34, 0.0, 0.0)
-    _skin(brow, rig, 'Head')
+    skin(brow, rig, 'Head')
 
     # Pointed nose/rostrum crest projecting slightly forward between the eyes.
     rostrum = cone('Head rostrum', (0.0, -0.45, 0.03), 0.11, 0.16, ridge)
     rostrum.rotation_euler = (math.pi * 0.5 + 0.24, 0.0, 0.0)
-    _skin(rostrum, rig, 'Head')
+    skin(rostrum, rig, 'Head')
 
     # Glowing amber compound eyes: main outer cluster + smaller inner forward cluster per side.
     for side, suffix in ((-1, 'R'), (1, 'L')):
@@ -292,7 +253,7 @@ def _build_head_and_jaws(rig, mats):
             eye,
             2,
         )
-        _skin(main_eye, rig, 'Head')
+        skin(main_eye, rig, 'Head')
         inner_eye = ico(
             f'Compound eye inner {suffix}',
             (side * 0.072, -0.425, -0.032),
@@ -300,7 +261,7 @@ def _build_head_and_jaws(rig, mats):
             eye,
             2,
         )
-        _skin(inner_eye, rig, 'Head')
+        skin(inner_eye, rig, 'Head')
 
         # Pale serrated stag-beetle mandibles skinned to JawL / JawR.
         jaw_bone = f'Jaw{suffix}'
@@ -311,7 +272,7 @@ def _build_head_and_jaws(rig, mats):
             mandible_base,
             1,
         )
-        _skin(collar, rig, jaw_bone)
+        skin(collar, rig, jaw_bone)
 
         # Curved pincer spine built from 4 bold faceted segments bowing out then curving in.
         arc_pts = [
@@ -333,7 +294,7 @@ def _build_head_and_jaws(rig, mats):
                 seg_mat,
                 vertices=6,
             )
-            _skin(seg, rig, jaw_bone)
+            skin(seg, rig, jaw_bone)
 
         # Four sharp inward-pointing saw serration teeth along the inner curve of each mandible.
         teeth = [
@@ -352,10 +313,10 @@ def _build_head_and_jaws(rig, mats):
                 mandible,
                 vertices=5,
             )
-            _skin(tooth, rig, jaw_bone)
+            skin(tooth, rig, jaw_bone)
 
     # Subtle lower mouthplate under the eyes.
-    _skin(ico('Labrum', (0.0, -0.41, -0.065), (0.09, 0.07, 0.04), shell, 1), rig, 'Head')
+    skin(ico('Labrum', (0.0, -0.41, -0.065), (0.09, 0.07, 0.04), shell, 1), rig, 'Head')
 
 
 def _build_legs_and_feet(rig, mats):
@@ -364,26 +325,24 @@ def _build_legs_and_feet(rig, mats):
         hip = (side * 0.11, 0.38, -0.10)
         knee = (side * 0.12, 0.50, -0.14)
         ankle = (side * 0.12, 0.59, -0.16)
-        _skin(_spar(f'Femur {suffix}', hip, knee, 0.040, 0.030, shell), rig, f'Leg{suffix}')
-        _skin(_spar(f'Tibia {suffix}', knee, ankle, 0.030, 0.024, dark), rig, f'Leg{suffix}')
-        _skin(
-            ico(f'Knee joint {suffix}', knee, (0.036, 0.036, 0.036), dark, 1), rig, f'Leg{suffix}'
-        )
+        skin(_spar(f'Femur {suffix}', hip, knee, 0.040, 0.030, shell), rig, f'Leg{suffix}')
+        skin(_spar(f'Tibia {suffix}', knee, ankle, 0.030, 0.024, dark), rig, f'Leg{suffix}')
+        skin(ico(f'Knee joint {suffix}', knee, (0.036, 0.036, 0.036), dark, 1), rig, f'Leg{suffix}')
 
         # Foot tarsus + 3 curved hooked claws that grip the ceiling rock in SawjawRoost.
         foot_pad = (side * 0.12, 0.65, -0.17)
-        _skin(_spar(f'Tarsus {suffix}', ankle, foot_pad, 0.026, 0.028, shell), rig, f'Foot{suffix}')
+        skin(_spar(f'Tarsus {suffix}', ankle, foot_pad, 0.026, 0.028, shell), rig, f'Foot{suffix}')
         for c_idx, dx in enumerate((-0.030, 0.0, 0.030)):
             c_mid = (side * 0.12 + dx, 0.72, -0.18)
             c_tip = (side * 0.12 + dx * 1.15, 0.76, -0.23)
-            _skin(
+            skin(
                 _spar(
                     f'Claw base {suffix} {c_idx + 1}', foot_pad, c_mid, 0.015, 0.011, claw_mat, 5
                 ),
                 rig,
                 f'Foot{suffix}',
             )
-            _skin(
+            skin(
                 _spar(f'Claw hook {suffix} {c_idx + 1}', c_mid, c_tip, 0.011, 0.003, claw_mat, 5),
                 rig,
                 f'Foot{suffix}',
@@ -399,22 +358,22 @@ def _build_wings(rig, mats):
         wrist = Vector((side * 0.72, -0.16, 0.32))
 
         # Articulated bat-wing arm spars & joints.
-        _skin(
+        skin(
             _spar(f'Wing humerus {suffix}', shoulder, elbow, 0.052, 0.040, shell),
             rig,
             f'WingShoulder{suffix}',
         )
-        _skin(
+        skin(
             ico(f'Wing elbow {suffix}', elbow, (0.050, 0.050, 0.050), dark, 1),
             rig,
             f'WingShoulder{suffix}',
         )
-        _skin(
+        skin(
             _spar(f'Wing forearm {suffix}', elbow, wrist, 0.042, 0.036, ridge),
             rig,
             f'WingForearm{suffix}',
         )
-        _skin(
+        skin(
             ico(f'Wing wrist {suffix}', wrist, (0.054, 0.052, 0.052), dark, 1),
             rig,
             f'WingForearm{suffix}',
@@ -423,12 +382,12 @@ def _build_wings(rig, mats):
         # Sharp pale curved thumb claw at the top of the wrist (key concept feature!).
         thumb_mid = wrist + Vector((side * 0.05, -0.07, 0.08))
         thumb_tip = wrist + Vector((side * 0.13, -0.10, 0.04))
-        _skin(
+        skin(
             _spar(f'Wing thumb base {suffix}', wrist, thumb_mid, 0.024, 0.016, claw_mat, 5),
             rig,
             f'WingForearm{suffix}',
         )
-        _skin(
+        skin(
             _spar(f'Wing thumb tip {suffix}', thumb_mid, thumb_tip, 0.016, 0.004, claw_mat, 5),
             rig,
             f'WingForearm{suffix}',
@@ -449,22 +408,22 @@ def _build_wings(rig, mats):
         scallop_4 = Vector((side * 0.38, 0.31, -0.01))
 
         # Finger spars skinned to WingHand.
-        _skin(
+        skin(
             _spar(f'Wing leading spar {suffix}', wrist, tip_outer, 0.034, 0.011, ridge),
             rig,
             f'WingHand{suffix}',
         )
-        _skin(
+        skin(
             _spar(f'Wing finger 1 {suffix}', wrist, tip_mid1, 0.024, 0.009, shell),
             rig,
             f'WingHand{suffix}',
         )
-        _skin(
+        skin(
             _spar(f'Wing finger 2 {suffix}', wrist, tip_mid2, 0.022, 0.008, shell),
             rig,
             f'WingHand{suffix}',
         )
-        _skin(
+        skin(
             _spar(f'Wing finger 3 {suffix}', wrist, tip_inner, 0.020, 0.007, dark),
             rig,
             f'WingHand{suffix}',
@@ -542,25 +501,25 @@ def _build_wings(rig, mats):
             faces.append((a, b, b + n, a + n))
 
         mem_obj = _faceted_plate(f'Wing membrane {suffix}', verts, faces, membrane)
-        _skin_weighted(mem_obj, rig, base_weights + base_weights)
+        skin_weighted(mem_obj, rig, base_weights + base_weights)
 
 
 def _pose_jaws(rig, frame, open_angle):
     """Positive open_angle flares mandibles wide; negative snaps them shut."""
     for suffix, sign in (('L', 1.0), ('R', -1.0)):
         rot = Matrix.Rotation(sign * open_angle, 3, 'Z')
-        _key_pose(rig.pose.bones[f'Jaw{suffix}'], Vector((0.0, 0.0, 0.0)), rot, frame)
+        key_pose(rig.pose.bones[f'Jaw{suffix}'], Vector((0.0, 0.0, 0.0)), rot, frame)
 
 
 def _pose_legs(rig, frame, leg_pitch, foot_pitch):
     for suffix in ('L', 'R'):
-        _key_pose(
+        key_pose(
             rig.pose.bones[f'Leg{suffix}'],
             Vector((0.0, 0.0, 0.0)),
             Matrix.Rotation(leg_pitch, 3, 'X'),
             frame,
         )
-        _key_pose(
+        key_pose(
             rig.pose.bones[f'Foot{suffix}'],
             Vector((0.0, 0.0, 0.0)),
             Matrix.Rotation(foot_pitch, 3, 'X'),
@@ -593,9 +552,9 @@ def _pose_wings(
         sh_rot = Matrix.Rotation(sign * sy, 3, 'Z') @ Matrix.Rotation(sign * sr, 3, 'Y')
         fa_rot = Matrix.Rotation(sign * fy, 3, 'Z') @ Matrix.Rotation(sign * fr, 3, 'Y')
         ha_rot = Matrix.Rotation(sign * hy, 3, 'Z') @ Matrix.Rotation(sign * hr, 3, 'Y')
-        _key_pose(rig.pose.bones[f'WingShoulder{suffix}'], Vector((0.0, 0.0, 0.0)), sh_rot, frame)
-        _key_pose(rig.pose.bones[f'WingForearm{suffix}'], Vector((0.0, 0.0, 0.0)), fa_rot, frame)
-        _key_pose(rig.pose.bones[f'WingHand{suffix}'], Vector((0.0, 0.0, 0.0)), ha_rot, frame)
+        key_pose(rig.pose.bones[f'WingShoulder{suffix}'], Vector((0.0, 0.0, 0.0)), sh_rot, frame)
+        key_pose(rig.pose.bones[f'WingForearm{suffix}'], Vector((0.0, 0.0, 0.0)), fa_rot, frame)
+        key_pose(rig.pose.bones[f'WingHand{suffix}'], Vector((0.0, 0.0, 0.0)), ha_rot, frame)
 
 
 def _roost_root_rot(sway_x=0.0, sway_y=0.0):
@@ -704,20 +663,20 @@ def _flight_pose_params(phase):
 
 
 def _apply_symmetric_pose(rig, frame, p):
-    _key_pose(rig.pose.bones['Root'], p['root_off'], p['root_rot'], frame)
-    _key_pose(
+    key_pose(rig.pose.bones['Root'], p['root_off'], p['root_rot'], frame)
+    key_pose(
         rig.pose.bones['Thorax'],
         Vector((0.0, 0.0, 0.0)),
         Matrix.Rotation(p['thorax_pitch'], 3, 'X'),
         frame,
     )
-    _key_pose(
+    key_pose(
         rig.pose.bones['Head'],
         Vector((0.0, 0.0, 0.0)),
         Matrix.Rotation(p['head_pitch'], 3, 'X'),
         frame,
     )
-    _key_pose(
+    key_pose(
         rig.pose.bones['Abdomen'],
         Vector((0.0, 0.0, 0.0)),
         Matrix.Rotation(p['abdomen_pitch'], 3, 'X'),
@@ -727,13 +686,11 @@ def _apply_symmetric_pose(rig, frame, p):
     _pose_legs(rig, frame, p['leg_pitch'], p['foot_pitch'])
     if 'wing_mats' in p:
         for suffix, (sh_rot, fa_rot, ha_rot) in zip(('L', 'R'), p['wing_mats']):
-            _key_pose(
+            key_pose(
                 rig.pose.bones[f'WingShoulder{suffix}'], Vector((0.0, 0.0, 0.0)), sh_rot, frame
             )
-            _key_pose(
-                rig.pose.bones[f'WingForearm{suffix}'], Vector((0.0, 0.0, 0.0)), fa_rot, frame
-            )
-            _key_pose(rig.pose.bones[f'WingHand{suffix}'], Vector((0.0, 0.0, 0.0)), ha_rot, frame)
+            key_pose(rig.pose.bones[f'WingForearm{suffix}'], Vector((0.0, 0.0, 0.0)), fa_rot, frame)
+            key_pose(rig.pose.bones[f'WingHand{suffix}'], Vector((0.0, 0.0, 0.0)), ha_rot, frame)
     else:
         _pose_wings(
             rig,
@@ -756,7 +713,7 @@ def _apply_symmetric_pose(rig, frame, p):
 def _animate_roost(rig):
     # 96 frames @ 60 fps = 1.600 s seamless hanging idle loop.
     frames = 96
-    _new_action(rig, 'SawjawRoost')
+    new_action(rig, 'SawjawRoost')
     for frame in range(frames + 1):
         phase = frame / frames * math.tau
         # Ensure exact seam closure between frame 0 and frame 96.
@@ -768,7 +725,7 @@ def _animate_roost(rig):
 def _animate_release(rig):
     # 36 frames @ 60 fps = 0.600 s: unhook, unfold wings, and roll smoothly into SawjawFlight.
     frames = 36
-    _new_action(rig, 'SawjawRelease')
+    new_action(rig, 'SawjawRelease')
     start = _roost_pose_params(0.0)
     end = _flight_pose_params(0.0)
     q_start = start['root_rot'].to_quaternion()
@@ -784,9 +741,9 @@ def _animate_release(rig):
 
     for frame in range(frames + 1):
         t = frame / frames
-        u = _smoothstep(t)
+        u = smoothstep(t)
         # Unfold wings slightly ahead of full body righting so silhouette blooms clearly.
-        u_wing = _smoothstep(min(1.0, max(0.0, (t - 0.10) / 0.72)))
+        u_wing = smoothstep(min(1.0, max(0.0, (t - 0.10) / 0.72)))
         # Subtle local drop arc (gameplay owns actual world vertical descent).
         local_arc_z = -math.sin(t * math.pi) * 0.08
         root_off = start['root_off'].lerp(end['root_off'], u) + Vector((0.0, 0.0, local_arc_z))
@@ -810,12 +767,12 @@ def _animate_release(rig):
         p = {
             'root_off': root_off,
             'root_rot': root_rot,
-            'thorax_pitch': _lerp(start['thorax_pitch'], end['thorax_pitch'], u),
-            'head_pitch': _lerp(start['head_pitch'], end['head_pitch'], u),
-            'abdomen_pitch': _lerp(start['abdomen_pitch'], end['abdomen_pitch'], u),
-            'jaw_open': _lerp(start['jaw_open'], end['jaw_open'], u) + math.sin(t * math.pi) * 0.14,
-            'leg_pitch': _lerp(start['leg_pitch'], end['leg_pitch'], u),
-            'foot_pitch': _lerp(start['foot_pitch'], end['foot_pitch'], u),
+            'thorax_pitch': lerp(start['thorax_pitch'], end['thorax_pitch'], u),
+            'head_pitch': lerp(start['head_pitch'], end['head_pitch'], u),
+            'abdomen_pitch': lerp(start['abdomen_pitch'], end['abdomen_pitch'], u),
+            'jaw_open': lerp(start['jaw_open'], end['jaw_open'], u) + math.sin(t * math.pi) * 0.14,
+            'leg_pitch': lerp(start['leg_pitch'], end['leg_pitch'], u),
+            'foot_pitch': lerp(start['foot_pitch'], end['foot_pitch'], u),
             'wing_mats': tuple(wing_mats),
         }
         _apply_symmetric_pose(rig, frame, p)
@@ -824,7 +781,7 @@ def _animate_release(rig):
 def _animate_flight(rig):
     # 48 frames @ 60 fps = 0.800 s seamless bat-like looping flight.
     frames = 48
-    _new_action(rig, 'SawjawFlight')
+    new_action(rig, 'SawjawFlight')
     for frame in range(frames + 1):
         phase = 0.0 if frame == frames else frame / frames * math.tau
         _apply_symmetric_pose(rig, frame, _flight_pose_params(phase))
@@ -837,59 +794,59 @@ def _animate_attack(rig):
     #                          at bite contact frame 42 (0.700 s).
     # 45..84 (0.750..1.400 s): punishable recovery hover settling back to flight frame 0.
     frames = 84
-    _new_action(rig, 'SawjawAttack')
+    new_action(rig, 'SawjawAttack')
     base = _flight_pose_params(0.0)
     q_base = base['root_rot'].to_quaternion()
 
     for frame in range(frames + 1):
         if frame <= 33:
-            t = _smoothstep(frame / 33.0)
+            t = smoothstep(frame / 33.0)
             y_off = 0.18 * t
-            z_off = _lerp(base['root_off'].z, 0.14, t)
-            x_off = _lerp(base['root_off'].x, 0.0, t)
+            z_off = lerp(base['root_off'].z, 0.14, t)
+            x_off = lerp(base['root_off'].x, 0.0, t)
             pitch = -0.32 * t  # nose up to bare open mandibles
-            head_pitch = _lerp(base['head_pitch'], -0.14, t)
-            jaw_open = _lerp(base['jaw_open'], 0.56, t)  # wide readable mandible flare
-            sh_roll = _lerp(base['sh_roll'], -0.78, t)
-            sh_yaw = _lerp(base['sh_yaw'], -0.28, t)
-            fa_roll = _lerp(base['fa_roll'], -0.45, t)
-            fa_yaw = _lerp(base['fa_yaw'], -0.18, t)
-            ha_roll = _lerp(base['ha_roll'], -0.32, t)
-            ha_yaw = _lerp(base['ha_yaw'], -0.10, t)
+            head_pitch = lerp(base['head_pitch'], -0.14, t)
+            jaw_open = lerp(base['jaw_open'], 0.56, t)  # wide readable mandible flare
+            sh_roll = lerp(base['sh_roll'], -0.78, t)
+            sh_yaw = lerp(base['sh_yaw'], -0.28, t)
+            fa_roll = lerp(base['fa_roll'], -0.45, t)
+            fa_yaw = lerp(base['fa_yaw'], -0.18, t)
+            ha_roll = lerp(base['ha_roll'], -0.32, t)
+            ha_yaw = lerp(base['ha_yaw'], -0.10, t)
             root_rot = q_base.slerp(Matrix.Rotation(pitch, 3, 'X').to_quaternion(), t).to_matrix()
         elif frame <= 45:
             # Contact peaks at frame 42 (0.700 s), held briefly through frame 45.
-            t_lunge = _smoothstep((frame - 33) / 12.0)
-            t_snap = _smoothstep(min(1.0, (frame - 33) / 9.0))
-            y_off = _lerp(0.18, -0.34, t_lunge)
-            z_off = _lerp(0.14, -0.10, t_lunge)
+            t_lunge = smoothstep((frame - 33) / 12.0)
+            t_snap = smoothstep(min(1.0, (frame - 33) / 9.0))
+            y_off = lerp(0.18, -0.34, t_lunge)
+            z_off = lerp(0.14, -0.10, t_lunge)
             x_off = 0.0
-            pitch = _lerp(-0.32, 0.24, t_lunge)
-            head_pitch = _lerp(-0.14, 0.12, t_lunge)
-            jaw_open = _lerp(0.56, -0.24, t_snap)  # violent jaw snap at frame 42
-            sh_roll = _lerp(-0.78, 0.68, t_lunge)
-            sh_yaw = _lerp(-0.28, 0.24, t_lunge)
-            fa_roll = _lerp(-0.45, 0.52, t_lunge)
-            fa_yaw = _lerp(-0.18, 0.18, t_lunge)
-            ha_roll = _lerp(-0.32, 0.42, t_lunge)
-            ha_yaw = _lerp(-0.10, 0.14, t_lunge)
+            pitch = lerp(-0.32, 0.24, t_lunge)
+            head_pitch = lerp(-0.14, 0.12, t_lunge)
+            jaw_open = lerp(0.56, -0.24, t_snap)  # violent jaw snap at frame 42
+            sh_roll = lerp(-0.78, 0.68, t_lunge)
+            sh_yaw = lerp(-0.28, 0.24, t_lunge)
+            fa_roll = lerp(-0.45, 0.52, t_lunge)
+            fa_yaw = lerp(-0.18, 0.18, t_lunge)
+            ha_roll = lerp(-0.32, 0.42, t_lunge)
+            ha_yaw = lerp(-0.10, 0.14, t_lunge)
             root_rot = Matrix.Rotation(pitch, 3, 'X')
         else:
-            t = _smoothstep((frame - 45) / 39.0)
-            fade = 1.0 - _smoothstep(max(0.0, (frame - 66) / 18.0))
+            t = smoothstep((frame - 45) / 39.0)
+            fade = 1.0 - smoothstep(max(0.0, (frame - 66) / 18.0))
             flutter = math.sin((frame - 45) / 39.0 * math.tau * 1.5) * 0.16 * fade
-            y_off = _lerp(-0.34, 0.0, t)
-            z_off = _lerp(-0.10, base['root_off'].z, t)
-            x_off = _lerp(0.0, base['root_off'].x, t)
-            pitch = _lerp(0.24, 0.0, t)
-            head_pitch = _lerp(0.12, base['head_pitch'], t)
-            jaw_open = _lerp(-0.24, base['jaw_open'], t)
-            sh_roll = _lerp(0.68, base['sh_roll'], t) + flutter
-            sh_yaw = _lerp(0.24, base['sh_yaw'], t)
-            fa_roll = _lerp(0.52, base['fa_roll'], t) + flutter * 0.7
-            fa_yaw = _lerp(0.18, base['fa_yaw'], t)
-            ha_roll = _lerp(0.42, base['ha_roll'], t) + flutter * 0.5
-            ha_yaw = _lerp(0.14, base['ha_yaw'], t)
+            y_off = lerp(-0.34, 0.0, t)
+            z_off = lerp(-0.10, base['root_off'].z, t)
+            x_off = lerp(0.0, base['root_off'].x, t)
+            pitch = lerp(0.24, 0.0, t)
+            head_pitch = lerp(0.12, base['head_pitch'], t)
+            jaw_open = lerp(-0.24, base['jaw_open'], t)
+            sh_roll = lerp(0.68, base['sh_roll'], t) + flutter
+            sh_yaw = lerp(0.24, base['sh_yaw'], t)
+            fa_roll = lerp(0.52, base['fa_roll'], t) + flutter * 0.7
+            fa_yaw = lerp(0.18, base['fa_yaw'], t)
+            ha_roll = lerp(0.42, base['ha_roll'], t) + flutter * 0.5
+            ha_yaw = lerp(0.14, base['ha_yaw'], t)
             root_rot = Matrix.Rotation(pitch, 3, 'X').to_quaternion().slerp(q_base, t).to_matrix()
 
         p = {
@@ -915,29 +872,29 @@ def _animate_death(rig):
     # 54 frames @ 60 fps = 0.900 s: in-place collapse around origin so runtime (#658)
     # owns the ground-probed vertical drop to DEATH_GROUND_OFFSET (0.36 m).
     frames = 54
-    _new_action(rig, 'SawjawDeath')
+    new_action(rig, 'SawjawDeath')
     for frame in range(frames + 1):
-        crumple = _smoothstep(frame / frames)
+        crumple = smoothstep(frame / frames)
         y_slide = -0.08 * crumple
         root_rot = (
             Matrix.Rotation(0.16 * crumple, 3, 'Y')
             @ Matrix.Rotation(0.08 * crumple, 3, 'X')
             @ Matrix.Rotation(0.18 * crumple, 3, 'Z')
         )
-        _key_pose(rig.pose.bones['Root'], Vector((0.0, y_slide, 0.0)), root_rot, frame)
-        _key_pose(
+        key_pose(rig.pose.bones['Root'], Vector((0.0, y_slide, 0.0)), root_rot, frame)
+        key_pose(
             rig.pose.bones['Thorax'],
             Vector((0.0, 0.0, 0.0)),
             Matrix.Rotation(0.06 * crumple, 3, 'X'),
             frame,
         )
-        _key_pose(
+        key_pose(
             rig.pose.bones['Head'],
             Vector((0.0, 0.0, 0.0)),
             Matrix.Rotation(0.14 * crumple, 3, 'X'),
             frame,
         )
-        _key_pose(
+        key_pose(
             rig.pose.bones['Abdomen'],
             Vector((0.0, 0.0, 0.0)),
             Matrix.Rotation(-0.14 * crumple, 3, 'X'),
@@ -964,37 +921,11 @@ def _animate_death(rig):
         )
 
 
-def _scene_bounds(rig, action_name, frame, prefix=None):
-    rig.animation_data.action = bpy.data.actions[action_name]
-    bpy.context.scene.frame_set(frame)
-    depsgraph = bpy.context.evaluated_depsgraph_get()
-    mins = Vector((math.inf, math.inf, math.inf))
-    maxs = Vector((-math.inf, -math.inf, -math.inf))
-    for obj in bpy.context.scene.objects:
-        if obj.type != 'MESH':
-            continue
-        if prefix is not None and not obj.name.startswith(prefix):
-            continue
-        eval_obj = obj.evaluated_get(depsgraph)
-        mesh = eval_obj.to_mesh()
-        world = eval_obj.matrix_world
-        for v in mesh.vertices:
-            p = world @ v.co
-            mins.x = min(mins.x, p.x)
-            mins.y = min(mins.y, p.y)
-            mins.z = min(mins.z, p.z)
-            maxs.x = max(maxs.x, p.x)
-            maxs.y = max(maxs.y, p.y)
-            maxs.z = max(maxs.z, p.z)
-        eval_obj.to_mesh_clear()
-    return mins, maxs
-
-
 def _assert_contract(rig):
     """Validate loop seams, roost foot anchor, and death floor clearance."""
     # 1. Check death final frame floor clearance (torso rests at -DEATH_GROUND_OFFSET, wings above).
-    all_min, _ = _scene_bounds(rig, 'SawjawDeath', 54)
-    wing_min, _ = _scene_bounds(rig, 'SawjawDeath', 54, prefix='Wing')
+    all_min, _ = scene_bounds(rig, 'SawjawDeath', 54)
+    wing_min, _ = scene_bounds(rig, 'SawjawDeath', 54, prefix='Wing')
     if wing_min.z <= -0.26:
         raise RuntimeError(f'SawjawDeath final frame wings dip too low: min_z={wing_min.z:.3f}')
     if not (-DEATH_GROUND_OFFSET <= all_min.z <= -0.24):
@@ -1002,8 +933,8 @@ def _assert_contract(rig):
 
     # 2. Check roost foot anchor height, ceiling clearance, and folded silhouette bounds
     # against the exact envelope published in crates/plutonian-game/src/sawjaw.rs.
-    roost_min, roost_max = _scene_bounds(rig, 'SawjawRoost', 0)
-    _claw_min, claw_max = _scene_bounds(rig, 'SawjawRoost', 0, prefix='Claw')
+    roost_min, roost_max = scene_bounds(rig, 'SawjawRoost', 0)
+    _claw_min, claw_max = scene_bounds(rig, 'SawjawRoost', 0, prefix='Claw')
     if abs(claw_max.z - ROOST_FOOT_ANCHOR_Z) > 0.01:
         raise RuntimeError(
             f'SawjawRoost claw top {claw_max.z:.3f} drifted from anchor {ROOST_FOOT_ANCHOR_Z:.3f}'
@@ -1024,15 +955,12 @@ def _assert_contract(rig):
 
     # 3. Check loop seam continuity for SawjawRoost and SawjawFlight, and release-to-flight seam.
     for action_name, end_frame in (('SawjawRoost', 96), ('SawjawFlight', 48)):
-        min0, max0 = _scene_bounds(rig, action_name, 0)
-        min1, max1 = _scene_bounds(rig, action_name, end_frame)
-        if (min0 - min1).length > 1e-4 or (max0 - max1).length > 1e-4:
-            raise RuntimeError(f'{action_name} loop seam mismatch between frame 0 and {end_frame}')
-    rel_min0, rel_max0 = _scene_bounds(rig, 'SawjawRelease', 0)
+        assert_loop_seam(rig, action_name, end_frame)
+    rel_min0, rel_max0 = scene_bounds(rig, 'SawjawRelease', 0)
     if (rel_min0 - roost_min).length > 1e-4 or (rel_max0 - roost_max).length > 1e-4:
         raise RuntimeError('SawjawRelease frame 0 does not match SawjawRoost frame 0')
-    rel_min1, rel_max1 = _scene_bounds(rig, 'SawjawRelease', 36)
-    flight_min, flight_max = _scene_bounds(rig, 'SawjawFlight', 0)
+    rel_min1, rel_max1 = scene_bounds(rig, 'SawjawRelease', 36)
+    flight_min, flight_max = scene_bounds(rig, 'SawjawFlight', 0)
     if (rel_min1 - flight_min).length > 1e-4 or (rel_max1 - flight_max).length > 1e-4:
         raise RuntimeError('SawjawRelease final frame does not match SawjawFlight frame 0')
     print(
@@ -1076,8 +1004,4 @@ def build():
     _animate_death(rig)
     _assert_contract(rig)
 
-    rig.animation_data.action = None
-    bpy.context.scene.frame_set(0)
-    for bone in rig.pose.bones:
-        bone.matrix_basis = Matrix.Identity(4)
-    bpy.context.view_layer.update()
+    reset_pose(rig)

@@ -4,35 +4,8 @@ import math
 
 import bpy
 from asset_helpers import cone, finish, ico, material, save_export
+from creature_helpers import key_pose, new_action, skin
 from mathutils import Matrix, Vector
-
-
-def _skin(obj, rig, bone):
-    group = obj.vertex_groups.new(name=bone)
-    group.add(list(range(len(obj.data.vertices))), 1.0, 'REPLACE')
-    obj.modifiers.new('Centiworm skeleton', 'ARMATURE').object = rig
-    obj.parent = rig
-
-
-def _key_pose(bone, offset, rotation, frame):
-    """Key a world-space offset and rotation matrix onto a pose bone."""
-    rest = bone.bone.matrix_local.to_3x3()
-    bone.location = rest.inverted() @ offset
-    bone.rotation_mode = 'XYZ'
-    bone.rotation_euler = (rest.inverted() @ rotation @ rest).to_euler('XYZ')
-    bone.keyframe_insert('location', frame=frame, group=bone.name)
-    bone.keyframe_insert('rotation_euler', frame=frame, group=bone.name)
-
-
-def _new_action(rig, name):
-    previous = bpy.data.actions.get(name)
-    if previous is not None:
-        bpy.data.actions.remove(previous)
-    action = bpy.data.actions.new(name)
-    action.use_fake_user = True
-    rig.animation_data.action = action
-    return action
-
 
 # Rig origin sits 0.42 m above the walkable floor (GROUND_OFFSET = 0.42).
 # Blender -Y maps to Bevy +Z (forward). Six spine segments carry six leg pairs.
@@ -92,8 +65,8 @@ def _build_rig():
 def _build_body(rig, mats):
     shell, ridge, belly, leg_pale, mouth, dark, fang = mats
     for name, y, z, (width, length, height) in SPINE_SEGMENTS:
-        _skin(ico(f'{name} shell', (0.0, y, z), (width, length, height), shell, 2), rig, name)
-        _skin(
+        skin(ico(f'{name} shell', (0.0, y, z), (width, length, height), shell, 2), rig, name)
+        skin(
             ico(
                 f'{name} plating',
                 (0.0, y + 0.04, z + height * 0.50),
@@ -103,7 +76,7 @@ def _build_body(rig, mats):
             rig,
             name,
         )
-        _skin(
+        skin(
             ico(
                 f'{name} underside',
                 (0.0, y - 0.02, z - height * 0.44),
@@ -125,7 +98,7 @@ def _build_body(rig, mats):
                 ridge,
             )
             spur.rotation_euler = (-0.38, side * 0.52, 0.0)
-            _skin(spur, rig, name)
+            skin(spur, rig, name)
 
     # Rear tail pincers give the silhouette a distinctly myriapod taper.
     for side, suffix in ((-1, 'R'), (1, 'L')):
@@ -137,13 +110,11 @@ def _build_body(rig, mats):
             leg_pale,
         )
         cercus.rotation_euler = (-math.pi * 0.5 - 0.08, 0.0, side * -0.32)
-        _skin(cercus, rig, 'Tail')
+        skin(cercus, rig, 'Tail')
 
     # Glowing mouth, dark cavity, and ringed fangs reused from WormPlugin's fade contract.
-    _skin(ico('Recessed throat', (0.0, -0.845, 0.05), (0.20, 0.04, 0.185), dark, 2), rig, 'Head')
-    _skin(
-        ico('Inner mouth glow', (0.0, -0.882, 0.05), (0.098, 0.022, 0.092), mouth, 2), rig, 'Head'
-    )
+    skin(ico('Recessed throat', (0.0, -0.845, 0.05), (0.20, 0.04, 0.185), dark, 2), rig, 'Head')
+    skin(ico('Inner mouth glow', (0.0, -0.882, 0.05), (0.098, 0.022, 0.092), mouth, 2), rig, 'Head')
     bpy.ops.mesh.primitive_torus_add(
         major_segments=16,
         minor_segments=6,
@@ -152,7 +123,7 @@ def _build_body(rig, mats):
         location=(0.0, -0.884, 0.05),
         rotation=(math.pi * 0.5, 0.0, 0.0),
     )
-    _skin(finish('Luminous jaws', mouth, (1.0, 1.0, 1.0)), rig, 'Head')
+    skin(finish('Luminous jaws', mouth, (1.0, 1.0, 1.0)), rig, 'Head')
     for index in range(8):
         angle = index * math.tau / 8
         radial = Vector((math.cos(angle), 0.0, math.sin(angle)))
@@ -166,7 +137,7 @@ def _build_body(rig, mats):
         tooth.rotation_euler = (
             (-radial + Vector((0.0, -0.38, 0.0))).to_track_quat('Z', 'Y').to_euler()
         )
-        _skin(tooth, rig, 'Head')
+        skin(tooth, rig, 'Head')
 
     # Anterior sensory antennae sweeping forward around the jaws.
     for side, suffix in ((-1, 'R'), (1, 'L')):
@@ -178,7 +149,7 @@ def _build_body(rig, mats):
             leg_pale,
         )
         antenna.rotation_euler = (math.pi * 0.42, side * 0.24, side * 0.26)
-        _skin(antenna, rig, 'Head')
+        skin(antenna, rig, 'Head')
 
 
 def _limb(name, start, end, r_start, r_end, mat):
@@ -208,7 +179,7 @@ def _build_legs(rig, mats):
                 0.042 if raptorial else 0.036,
                 shell,
             )
-            _skin(femur, rig, f'Leg{pair_idx}{suffix}')
+            skin(femur, rig, f'Leg{pair_idx}{suffix}')
 
             tibia = _limb(
                 f'Tibia {pair_idx}{suffix}',
@@ -218,7 +189,7 @@ def _build_legs(rig, mats):
                 0.016,
                 leg_pale,
             )
-            _skin(tibia, rig, f'Foot{pair_idx}{suffix}')
+            skin(tibia, rig, f'Foot{pair_idx}{suffix}')
 
             # Bright joint cap accentuates the articulated insectoid silhouette in low light.
             cap = ico(
@@ -227,13 +198,13 @@ def _build_legs(rig, mats):
                 (0.052, 0.046, 0.046),
                 leg_pale,
             )
-            _skin(cap, rig, f'Leg{pair_idx}{suffix}')
+            skin(cap, rig, f'Leg{pair_idx}{suffix}')
 
 
 def _add_idle_and_skitter(rig):
     specs = [('CentiwormIdle', 96, False), ('CentiwormSkitter', 30, True)]
     for name, frames, moving in specs:
-        _new_action(rig, name)
+        new_action(rig, name)
         for frame in range(frames + 1):
             phase = frame / frames * math.tau
             for seg_idx, (seg_name, _, _, _) in enumerate(SPINE_SEGMENTS):
@@ -247,7 +218,7 @@ def _add_idle_and_skitter(rig):
                     )
                 )
                 rot = Matrix.Rotation(wave * (0.18 if moving else 0.05), 3, 'Z')
-                _key_pose(rig.pose.bones[seg_name], offset, rot, frame)
+                key_pose(rig.pose.bones[seg_name], offset, rot, frame)
 
             for pair_idx in range(len(LEG_ANCHORS)):
                 for side, suffix in ((-1, 'R'), (1, 'L')):
@@ -257,14 +228,14 @@ def _add_idle_and_skitter(rig):
                     yaw = swing * (0.64 if moving else 0.045)
                     roll = side * lift * (0.42 if moving else 0.03)
                     rot_femur = Matrix.Rotation(yaw, 3, 'Z') @ Matrix.Rotation(roll, 3, 'Y')
-                    _key_pose(
+                    key_pose(
                         rig.pose.bones[f'Leg{pair_idx}{suffix}'],
                         Vector((0.0, 0.0, 0.0)),
                         rot_femur,
                         frame,
                     )
                     rot_tibia = Matrix.Rotation(-side * lift * (0.34 if moving else 0.02), 3, 'Y')
-                    _key_pose(
+                    key_pose(
                         rig.pose.bones[f'Foot{pair_idx}{suffix}'],
                         Vector((0.0, 0.0, 0.0)),
                         rot_tibia,
@@ -274,7 +245,7 @@ def _add_idle_and_skitter(rig):
 
 def _add_attack(rig):
     # 60 frames @ 60 fps = 1.0 s (windup 0.35 s = frame 21, recovery 0.65 s = frames 22..60).
-    _new_action(rig, 'CentiwormAttack')
+    new_action(rig, 'CentiwormAttack')
     frames = 60
     for frame in range(frames + 1):
         if frame <= 16:
@@ -294,7 +265,7 @@ def _add_attack(rig):
             w = max(0.0, 1.0 - seg_idx * 0.22)
             offset = Vector((0.0, -lunge * w, (0.34 * rear - 0.06 * snap) * w))
             pitch = (0.58 * rear - 0.24 * snap) * w
-            _key_pose(rig.pose.bones[seg_name], offset, Matrix.Rotation(-pitch, 3, 'X'), frame)
+            key_pose(rig.pose.bones[seg_name], offset, Matrix.Rotation(-pitch, 3, 'X'), frame)
 
         # Splay front raptorial pairs outward and upward on rear, then slash shut on strike.
         for pair_idx in range(len(LEG_ANCHORS)):
@@ -303,18 +274,18 @@ def _add_attack(rig):
                 splay = side * (-0.68 * rear + 0.14 * snap) * front_w
                 forward_rake = -side * (0.48 * rear - 0.60 * snap) * front_w
                 rot_f = Matrix.Rotation(forward_rake, 3, 'Z') @ Matrix.Rotation(splay, 3, 'Y')
-                _key_pose(
+                key_pose(
                     rig.pose.bones[f'Leg{pair_idx}{suffix}'], Vector((0.0, 0.0, 0.0)), rot_f, frame
                 )
                 rot_t = Matrix.Rotation(side * (-0.42 * rear + 0.26 * snap) * front_w, 3, 'Y')
-                _key_pose(
+                key_pose(
                     rig.pose.bones[f'Foot{pair_idx}{suffix}'], Vector((0.0, 0.0, 0.0)), rot_t, frame
                 )
 
 
 def _add_death(rig):
     # 48 frames @ 60 fps = 0.8 s: body drops onto floor and curled legs go limp.
-    _new_action(rig, 'CentiwormDeath')
+    new_action(rig, 'CentiwormDeath')
     frames = 48
     for frame in range(frames + 1):
         t = frame / frames
@@ -322,17 +293,17 @@ def _add_death(rig):
         for seg_idx, (seg_name, _, _, _) in enumerate(SPINE_SEGMENTS):
             offset = Vector((0.0, 0.0, -0.17 * ease * (1.0 - seg_idx * 0.07)))
             roll = (0.52 + seg_idx * 0.06) * ease
-            _key_pose(rig.pose.bones[seg_name], offset, Matrix.Rotation(roll, 3, 'Y'), frame)
+            key_pose(rig.pose.bones[seg_name], offset, Matrix.Rotation(roll, 3, 'Y'), frame)
 
         for pair_idx in range(len(LEG_ANCHORS)):
             for side, suffix in ((-1, 'R'), (1, 'L')):
                 curl = side * (-0.72 * ease)
                 sweep = side * (0.30 + (pair_idx % 2) * 0.14) * ease
                 rot_f = Matrix.Rotation(sweep, 3, 'Z') @ Matrix.Rotation(curl, 3, 'Y')
-                _key_pose(
+                key_pose(
                     rig.pose.bones[f'Leg{pair_idx}{suffix}'], Vector((0.0, 0.0, 0.0)), rot_f, frame
                 )
-                _key_pose(
+                key_pose(
                     rig.pose.bones[f'Foot{pair_idx}{suffix}'],
                     Vector((0.0, 0.0, 0.0)),
                     Matrix.Rotation(side * 1.15 * ease, 3, 'Y'),

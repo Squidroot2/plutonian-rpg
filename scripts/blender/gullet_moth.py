@@ -5,14 +5,8 @@ import math
 import bmesh
 import bpy
 from asset_helpers import cone, finish, ico, material, save_export
+from creature_helpers import key_pose, new_action, skin
 from mathutils import Matrix, Vector
-
-
-def _skin(obj, rig, bone):
-    group = obj.vertex_groups.new(name=bone)
-    group.add(list(range(len(obj.data.vertices))), 1.0, 'REPLACE')
-    obj.modifiers.new('Gullet moth skeleton', 'ARMATURE').object = rig
-    obj.parent = rig
 
 
 def _faceted_panel(name, outline_xy, thickness, mat):
@@ -49,26 +43,6 @@ def _spar(name, start, end, radius_start, radius_end, mat):
     obj = cone(name, mid, radius_start, delta.length, mat, top=radius_end)
     obj.rotation_euler = delta.to_track_quat('Z', 'Y').to_euler()
     return obj
-
-
-def _key_pose(bone, offset, rotation, frame):
-    """Key a world-space offset and rotation matrix onto a pose bone."""
-    rest = bone.bone.matrix_local.to_3x3()
-    bone.location = rest.inverted() @ offset
-    bone.rotation_mode = 'XYZ'
-    bone.rotation_euler = (rest.inverted() @ rotation @ rest).to_euler('XYZ')
-    bone.keyframe_insert('location', frame=frame, group=bone.name)
-    bone.keyframe_insert('rotation_euler', frame=frame, group=bone.name)
-
-
-def _new_action(rig, name):
-    previous = bpy.data.actions.get(name)
-    if previous is not None:
-        bpy.data.actions.remove(previous)
-    action = bpy.data.actions.new(name)
-    action.use_fake_user = True
-    rig.animation_data.action = action
-    return action
 
 
 def _build_rig():
@@ -128,8 +102,8 @@ def _build_torso(rig, mats):
         ('Abdomen', 0.40, -0.14, (0.28, 0.34, 0.25)),
     ]
     for name, y, z, (width, length, height) in segments:
-        _skin(ico(f'{name} shell', (0.0, y, z), (width, length, height), shell, 2), rig, name)
-        _skin(
+        skin(ico(f'{name} shell', (0.0, y, z), (width, length, height), shell, 2), rig, name)
+        skin(
             ico(
                 f'{name} plating',
                 (0.0, y + 0.05, z + height * 0.47),
@@ -139,7 +113,7 @@ def _build_torso(rig, mats):
             rig,
             name,
         )
-        _skin(
+        skin(
             ico(
                 f'{name} underside',
                 (0.0, y - 0.04, z - height * 0.44),
@@ -151,8 +125,8 @@ def _build_torso(rig, mats):
         )
 
     # Tapered curled tail stub on Abdomen.
-    _skin(ico('Tail stub', (0.0, 0.68, -0.26), (0.16, 0.22, 0.15), shell, 2), rig, 'Abdomen')
-    _skin(
+    skin(ico('Tail stub', (0.0, 0.68, -0.26), (0.16, 0.22, 0.15), shell, 2), rig, 'Abdomen')
+    skin(
         ico('Tail plating', (0.0, 0.70, -0.18), (0.13, 0.15, 0.10), ridge),
         rig,
         'Abdomen',
@@ -167,10 +141,10 @@ def _build_torso(rig, mats):
             ridge,
         )
         flap.rotation_euler = (0.0, side * 0.22, side * -0.28)
-        _skin(flap, rig, 'Gullet')
+        skin(flap, rig, 'Gullet')
 
-    _skin(ico('Recessed throat', (0.0, -0.64, 0.06), (0.27, 0.055, 0.25), dark, 2), rig, 'Gullet')
-    _skin(
+    skin(ico('Recessed throat', (0.0, -0.64, 0.06), (0.27, 0.055, 0.25), dark, 2), rig, 'Gullet')
+    skin(
         ico('Inner mouth glow', (0.0, -0.678, 0.06), (0.135, 0.028, 0.125), mouth, 2),
         rig,
         'Gullet',
@@ -183,7 +157,7 @@ def _build_torso(rig, mats):
         location=(0.0, -0.682, 0.06),
         rotation=(math.pi * 0.5, 0.0, 0.0),
     )
-    _skin(finish('Luminous jaws', mouth, (1.0, 1.0, 1.0)), rig, 'Gullet')
+    skin(finish('Luminous jaws', mouth, (1.0, 1.0, 1.0)), rig, 'Gullet')
 
     fang_count = 10
     for index in range(fang_count):
@@ -199,7 +173,7 @@ def _build_torso(rig, mats):
         tooth.rotation_euler = (
             (-radial + Vector((0.0, -0.36, 0.0))).to_track_quat('Z', 'Y').to_euler()
         )
-        _skin(tooth, rig, 'Gullet')
+        skin(tooth, rig, 'Gullet')
 
 
 def _build_wings(rig, mats):
@@ -214,12 +188,12 @@ def _build_wings(rig, mats):
             (side * 0.44, 0.42, 0.10),
             (side * 0.26, 0.24, 0.10),
         ]
-        _skin(
+        skin(
             _faceted_panel(f'Forewing inner {suffix}', inner_outline, 0.045, membrane),
             rig,
             f'WingInner{suffix}',
         )
-        _skin(
+        skin(
             _spar(
                 f'Forewing leading spar {suffix}',
                 (side * 0.27, -0.12, 0.17),
@@ -231,7 +205,7 @@ def _build_wings(rig, mats):
             rig,
             f'WingInner{suffix}',
         )
-        _skin(
+        skin(
             _spar(
                 f'Forewing frost ridge {suffix}',
                 (side * 0.32, -0.02, 0.18),
@@ -254,12 +228,12 @@ def _build_wings(rig, mats):
             (side * 0.88, 0.50, 0.15),
             (side * 0.76, 0.34, 0.16),
         ]
-        _skin(
+        skin(
             _faceted_panel(f'Forewing outer {suffix}', outer_outline, 0.038, membrane),
             rig,
             f'WingOuter{suffix}',
         )
-        _skin(
+        skin(
             _spar(
                 f'Forewing outer spar {suffix}',
                 (side * 0.78, -0.07, 0.28),
@@ -271,7 +245,7 @@ def _build_wings(rig, mats):
             rig,
             f'WingOuter{suffix}',
         )
-        _skin(
+        skin(
             _spar(
                 f'Forewing rib {suffix}',
                 (side * 0.78, 0.10, 0.24),
@@ -293,12 +267,12 @@ def _build_wings(rig, mats):
             (side * 0.44, 0.70, -0.13),
             (side * 0.22, 0.50, -0.08),
         ]
-        _skin(
+        skin(
             _faceted_panel(f'Hindwing {suffix}', hind_outline, 0.032, membrane),
             rig,
             f'HindWing{suffix}',
         )
-        _skin(
+        skin(
             _spar(
                 f'Hindwing spar {suffix}',
                 (side * 0.23, 0.20, 0.05),
@@ -327,9 +301,9 @@ def _pose_wings(rig, frame, inner_l, inner_r, outer_l, outer_r, hind_l, hind_r):
         inner_rot = Matrix.Rotation(sign * inner, 3, 'Y')
         outer_rot = Matrix.Rotation(sign * outer, 3, 'Y')
         hind_rot = Matrix.Rotation(sign * hind, 3, 'Y')
-        _key_pose(rig.pose.bones[f'WingInner{suffix}'], Vector((0.0, 0.0, 0.0)), inner_rot, frame)
-        _key_pose(rig.pose.bones[f'WingOuter{suffix}'], Vector((0.0, 0.0, 0.0)), outer_rot, frame)
-        _key_pose(rig.pose.bones[f'HindWing{suffix}'], Vector((0.0, 0.0, 0.0)), hind_rot, frame)
+        key_pose(rig.pose.bones[f'WingInner{suffix}'], Vector((0.0, 0.0, 0.0)), inner_rot, frame)
+        key_pose(rig.pose.bones[f'WingOuter{suffix}'], Vector((0.0, 0.0, 0.0)), outer_rot, frame)
+        key_pose(rig.pose.bones[f'HindWing{suffix}'], Vector((0.0, 0.0, 0.0)), hind_rot, frame)
 
 
 def _animate_idle_and_flight(rig):
@@ -337,7 +311,7 @@ def _animate_idle_and_flight(rig):
         ('MothIdle', 96, 0.085, 0.025, 0.04, 0.34, 0.06),
         ('MothFlight', 48, 0.10, 0.16, 0.24, 0.56, -0.18),
     ):
-        _new_action(rig, name)
+        new_action(rig, name)
         for frame in range(frames + 1):
             phase = frame / frames * math.tau
             z_bob = math.sin(phase) * bob_z
@@ -349,20 +323,20 @@ def _animate_idle_and_flight(rig):
                 @ Matrix.Rotation(roll, 3, 'Y')
                 @ Matrix.Rotation(speed_tilt, 3, 'X')
             )
-            _key_pose(rig.pose.bones['Root'], Vector((x_weave, 0.0, z_bob)), root_rot, frame)
-            _key_pose(
+            key_pose(rig.pose.bones['Root'], Vector((x_weave, 0.0, z_bob)), root_rot, frame)
+            key_pose(
                 rig.pose.bones['Thorax'],
                 Vector((0.0, 0.0, 0.0)),
                 Matrix.Rotation(math.sin(phase) * 0.06, 3, 'X'),
                 frame,
             )
-            _key_pose(
+            key_pose(
                 rig.pose.bones['Gullet'],
                 Vector((0.0, -0.02 * math.sin(phase * 2.0), 0.0)),
                 Matrix.Rotation(math.sin(phase * 2.0) * 0.08, 3, 'X'),
                 frame,
             )
-            _key_pose(
+            key_pose(
                 rig.pose.bones['Abdomen'],
                 Vector((0.0, 0.0, 0.0)),
                 Matrix.Rotation(-math.sin(phase) * 0.14, 3, 'X'),
@@ -380,7 +354,7 @@ def _animate_attack(rig):
     # 36..52 swoop-strike (snap wings down, dart forward along -Y)
     # 52..90 recovery hover (steadier, lower fatigued hover for melee counterplay)
     frames = 90
-    _new_action(rig, 'MothAttack')
+    new_action(rig, 'MothAttack')
     for frame in range(frames + 1):
         if frame <= 36:
             t = _smoothstep(frame / 36.0)
@@ -413,20 +387,20 @@ def _animate_attack(rig):
             wing_hind = 0.50 * (1.0 - t) + flutter * 0.5
             gullet_pitch = 0.10 * (1.0 - t)
 
-        _key_pose(
+        key_pose(
             rig.pose.bones['Root'],
             Vector((0.0, y_off, z_off)),
             Matrix.Rotation(pitch, 3, 'X'),
             frame,
         )
-        _key_pose(rig.pose.bones['Thorax'], Vector((0.0, 0.0, 0.0)), Matrix.Identity(3), frame)
-        _key_pose(
+        key_pose(rig.pose.bones['Thorax'], Vector((0.0, 0.0, 0.0)), Matrix.Identity(3), frame)
+        key_pose(
             rig.pose.bones['Gullet'],
             Vector((0.0, 0.0, 0.0)),
             Matrix.Rotation(gullet_pitch, 3, 'X'),
             frame,
         )
-        _key_pose(
+        key_pose(
             rig.pose.bones['Abdomen'],
             Vector((0.0, 0.0, 0.0)),
             Matrix.Rotation(-pitch * 0.45, 3, 'X'),
@@ -440,7 +414,7 @@ def _animate_death(rig):
     # owns the ground-probed vertical drop from hover height (1.15 m) down to resting corpse
     # height (0.36 m above walkable floor), avoiding double-drops and floor clipping.
     frames = 54
-    _new_action(rig, 'MothDeath')
+    new_action(rig, 'MothDeath')
     for frame in range(frames + 1):
         t = frame / frames
         crumple = _smoothstep(t)
@@ -450,20 +424,20 @@ def _animate_death(rig):
             @ Matrix.Rotation(0.05 * crumple, 3, 'X')
             @ Matrix.Rotation(0.22 * crumple, 3, 'Z')
         )
-        _key_pose(rig.pose.bones['Root'], Vector((0.0, y_slide, 0.0)), root_rot, frame)
-        _key_pose(
+        key_pose(rig.pose.bones['Root'], Vector((0.0, y_slide, 0.0)), root_rot, frame)
+        key_pose(
             rig.pose.bones['Thorax'],
             Vector((0.0, 0.0, 0.0)),
             Matrix.Rotation(0.05 * crumple, 3, 'X'),
             frame,
         )
-        _key_pose(
+        key_pose(
             rig.pose.bones['Gullet'],
             Vector((0.0, 0.0, 0.0)),
             Matrix.Rotation(0.06 * crumple, 3, 'X'),
             frame,
         )
-        _key_pose(
+        key_pose(
             rig.pose.bones['Abdomen'],
             Vector((0.0, 0.0, 0.0)),
             Matrix.Rotation(-0.20 * crumple, 3, 'X'),

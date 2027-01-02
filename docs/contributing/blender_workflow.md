@@ -71,6 +71,10 @@ and keep behavior that loads, spawns, or plays the asset in `crates/plutonian-ga
   the game darkens the glass, and `plutonian-assets` checks both names against the repairable IDs.
   The sky shader in [aurora_shimmer.wesl](../../assets/shaders/aurora_shimmer.wesl) repeats the curtain shape from `sky_map`, so update it alongside `firmament.py`.
 - **Skinned rigs**: `-- --export --character` and `-- --export --worm` join skinned parts in memory after saving the editable source, keeping material batches low while preserving bone weights.
+- **Creature helpers**: `scripts/blender/creature_helpers.py` holds shared rigging, action keying,
+  loop-seam and grounding checks (`assert_loop_seam`, `assert_grounded`),
+  and surface-snap placement helpers (`snap_to_surface`, `surface_frame`, `place_on_surface`)
+  for seating eyes, cheeks, crystal tufts, or markings flush on a sculpted mesh normal.
 - **Equipment and pickups**: store worn equipment in its attachment frame (`spine` for body armor, `head` for helmets, `spear_grip` / `musket_grip` / wrist sockets for weapons, matching holster sockets on `spine` for stowed gear).
   `--export` writes the bone-local `_worn.glb` and centers a base-origin pickup export from the same source.
   Recheck fit after changing the character rig.
