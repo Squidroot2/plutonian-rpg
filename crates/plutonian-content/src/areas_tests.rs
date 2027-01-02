@@ -21,17 +21,14 @@ fn shipped_areas_parse_validate_and_preserve_borders_without_bevy() {
     areas.validate().expect("shipped Area catalog validates");
 
     let nivalis_borders: Vec<_> = areas.sheet_borders(AreaId::NivalisBasin).collect();
-    assert_eq!(nivalis_borders.len(), 2);
-    assert!(
-        nivalis_borders
-            .iter()
-            .any(|border| border.neighbor == AreaId::ClaraAbbey)
-    );
-    assert!(
-        nivalis_borders
-            .iter()
-            .any(|border| border.neighbor == AreaId::TrapperRidge)
-    );
+    for neighbor in [AreaId::ClaraAbbey, AreaId::TrapperRidge, AreaId::IceVault] {
+        assert!(
+            nivalis_borders
+                .iter()
+                .any(|border| border.neighbor == neighbor),
+            "Nivalis Basin sheet borders must include {neighbor}"
+        );
+    }
 
     let encoded = serde_json::to_string(&AreaId::TrapperRidge).expect("AreaId serializes");
     assert_eq!(encoded, r#""trapper_ridge""#);

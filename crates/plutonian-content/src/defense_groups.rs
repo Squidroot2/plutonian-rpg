@@ -88,6 +88,16 @@ pub const BASIN_PATROL_GROUP: DefenseGroup = DefenseGroup {
     lifetime: AlarmLifetime::UntilRenewal(AreaId::NivalisBasin),
 };
 
+/// The disposable Clan squad holding the Ice Vault off the northeast shelf:
+/// engages on sight, and forgets its alarm when `ice_vault` renews.
+pub const ICE_VAULT_GROUP: DefenseGroup = DefenseGroup {
+    id: ContentId::new("clan_ice_vault"),
+    faction: Faction::Clan,
+    area: AreaId::IceVault,
+    engage_on_sight: true,
+    lifetime: AlarmLifetime::UntilRenewal(AreaId::IceVault),
+};
+
 /// The Clan garrison occupying the methane mine: consequential, so its
 /// alarm, deaths, and corpses persist for the rest of the run, and it
 /// engages intruders on sight.
@@ -104,6 +114,7 @@ pub const DEFENSE_GROUPS: &[DefenseGroup] = &[
     OUTPOST_GROUP,
     HUNTING_CAMP_GROUP,
     BASIN_PATROL_GROUP,
+    ICE_VAULT_GROUP,
     METHANE_MINE_GROUP,
 ];
 

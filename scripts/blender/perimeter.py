@@ -30,6 +30,8 @@ TUNNEL_RING = (
 
 # The shelf cliffs open here onto the canyon that winds west to the worm nest.
 WORM_CANYON_BREACH = ((-63, -70), (-57, -79))
+# The northeast shelf cliffs open here onto the sheltered cut-ice spur to the Ice Vault.
+ICE_VAULT_BREACH = ((22, -130.75), (34, -130.72))
 # The eastern shelf cliffs open here onto the curving northeast mountain trail.
 BEACON_TRAIL_BREACH = ((47, -84), (47, -60))
 # From the south side of the breach, around the nest cove and back to its north side.
@@ -280,6 +282,8 @@ def build():
         (-40, -130.7),
         (-13, -130.8),
         (13, -130.8),
+        (22, -130.75),
+        (34, -130.72),
         (40, -130.7),
         (46, -125),
         (47, -104),
@@ -318,7 +322,7 @@ def build():
         shelf + east[1:],
         materials,
         rng,
-        breaches=(WORM_CANYON_BREACH, BEACON_TRAIL_BREACH),
+        breaches=(WORM_CANYON_BREACH, ICE_VAULT_BREACH, BEACON_TRAIL_BREACH),
     )
     # The canyon doubles back on itself, so its walls stay thin until the cove opens out.
     cliff(

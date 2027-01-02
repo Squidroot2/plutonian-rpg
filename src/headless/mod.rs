@@ -13,6 +13,7 @@ mod content;
 mod crossing;
 mod doorway;
 mod headless;
+mod ice_vault;
 mod inn_cellar;
 mod interaction;
 mod methane_mine;

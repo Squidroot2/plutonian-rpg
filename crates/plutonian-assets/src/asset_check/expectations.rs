@@ -2,9 +2,9 @@
 
 use plutonian_asset_contracts::crossing::FLATS_MODEL;
 use plutonian_asset_contracts::models::{
-    CLARA_ABBEY_MODEL, CLARA_PASS_MODEL, INN_CELLAR_MODEL, METHANE_MINE_MODEL, OUTPOST_MODEL,
-    RELAY_MODEL, SOUTH_BASIN_MODEL, THOLIN_BURROW_MODEL, TRAPPER_PASS_MODEL, TRAPPER_RIDGE_MODEL,
-    WORM_NEST_INTERIOR_MODEL,
+    CLARA_ABBEY_MODEL, CLARA_PASS_MODEL, ICE_VAULT_MODEL, INN_CELLAR_MODEL, METHANE_MINE_MODEL,
+    OUTPOST_MODEL, RELAY_MODEL, SOUTH_BASIN_MODEL, THOLIN_BURROW_MODEL, TRAPPER_PASS_MODEL,
+    TRAPPER_RIDGE_MODEL, WORM_NEST_INTERIOR_MODEL,
 };
 use plutonian_content::ItemKind;
 
@@ -45,6 +45,8 @@ pub(super) const AREAS: &[AreaRequirements] = &[
             "Perimeter solid Gate east jamb",
             "Perimeter solid Gate west jamb",
             "Worm nest solid descent burrow",
+            "Ice vault spur solid High ice",
+            "Ice vault spur solid vault mouth",
             "Beacon trail solid High ice",
             "Beacon trail solid crags",
             "Training solid fissure walls",
@@ -261,6 +263,20 @@ pub(super) const AREAS: &[AreaRequirements] = &[
             "Mine solid Holding gallery",
             "Mine solid Side shaft",
             "Mine solid Shaft mouth",
+        ],
+        homes: &[],
+    },
+    AreaRequirements {
+        visual: ICE_VAULT_MODEL,
+        bodies: &[
+            "Ice vault solid Ice floor",
+            "Ice vault solid Ice roof",
+            "Ice vault solid Ice walls",
+            "Ice vault solid Vault mouth",
+            "Ice vault solid Ice piers",
+            "Ice vault solid Supply crates",
+            "Ice vault solid Cargo sleds",
+            "Ice vault solid Staging racks",
         ],
         homes: &[],
     },

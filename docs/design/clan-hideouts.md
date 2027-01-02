@@ -73,6 +73,10 @@ Each hideout carries a distinct physical identity, Nivalis Basin region, tactica
   favoring close-to-mid-range skirmishes against disposable Clan Hunters
   and a Clan Caster drawing on foundational and early Novice Powers (such as `Crystal Bolt`, `Frost Pulse`, and `Heal`).
 
+![The northeast shelf spur and the sheltered Ice Vault entrance](images/ice-vault-approach.jpg)
+
+![The split storage corridor, inner staging room, Clan cast telegraph without a lantern, and map sheet](images/ice-vault-interior.jpg)
+
 ### 2. The Sunken Relay *(east Listening Flats — mid Clan band)*
 
 - **Location in Nivalis Basin:**
@@ -109,8 +113,8 @@ offered by the surviving miners' foreman:
   providing plain landmark and compass directions to all three sites in the journal
   without quest markers (see [quests.md](quests.md)).
 - **Any order, early credit, and auto-completion:**
-  the quest tracks clearing each of the three hideouts using independent `Occurred` clear actions
-  with `credit_early: true` (matching the pattern used by `greet_the_caravan` in `data/quests/caravan.quest.ron`).
+  the quest tracks clearing each of the three hideouts using independent `HasFact` clear facts
+  (such as `cleared_ice_vault`) recorded permanently on the quest journal.
   Clearing the hideouts in any order — including clearing one or more before liberating the Methane Mine —
   credits cleanly, and the quest **completes automatically as soon as all three have been cleared**,
   requiring no return trip to the foreman.
@@ -127,10 +131,10 @@ offered by the surviving miners' foreman:
 ## Persistence
 
 Each hideout's Location discovery, Area renewal clock, live disposable squad state,
-and one-time clear `QuestAction` history persist across [bed checkpoints](saves.md)
+and one-time clear `Fact` history persist across [bed checkpoints](saves.md)
 under [area-residency.md](area-residency.md) and [respawning.md](respawning.md).
-Introducing the new interior Areas and `QuestAction` variants carries a relative save-version bump
-(one above the current version) when implemented.
+Clear facts and interior Area identifiers serialize through existing `Fact` and `AreaId` fields,
+so adding a hideout needs no save-version bump unless the save wire format itself changes.
 
 ## Pointers
 
